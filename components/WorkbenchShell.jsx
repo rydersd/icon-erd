@@ -62,6 +62,7 @@ export function WorkbenchShell() {
   </div>
   <div className="seg" role="group" aria-label="Theme">
     <Button className="btn sm icon" data-theme-choice="light" title="Light theme" aria-label="Light theme" data-icon-ui="sun"></Button>
+    <Button className="btn sm" data-theme-choice="stone" title="Stone theme: warm gray and indigo" aria-label="Stone theme">Stone</Button>
     <Button className="btn sm icon" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme" data-icon-ui="theme"></Button>
     <Button className="btn sm icon" id="appearanceToggle" title="Customize appearance" aria-label="Customize appearance" aria-haspopup="dialog" aria-controls="appearancePalette" aria-expanded="false">▾</Button>
   </div>
@@ -78,6 +79,7 @@ export function WorkbenchShell() {
     <Button className="btn sm pane-close" onClick={closePane}>Close pane</Button>
     <LibraryPanel />
     <div id="appIconStudio" hidden></div>
+    <div id="tracingPanel"></div>
   </div>
 
   <section id="libraryPlace" className="library-place" aria-label="Library place" hidden>
@@ -194,7 +196,7 @@ export function WorkbenchShell() {
         <svg id="rulerLeft" className="ruler left" xmlns="http://www.w3.org/2000/svg" aria-label="Left ruler: drag right to add a vertical guide"></svg>
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg" tabIndex="0" aria-label="Glyph canvas, 24 by 24 units">
           <rect id="artboard" x="0" y="0" width="24" height="24" fill="var(--canvas-bg)"></rect>
-          <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gLayers"></g><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
+          <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gTracing" pointerEvents="none"></g><g id="gLayers"></g><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
         </svg>
       </div></div>
       <div className="canvas-tools view-controls" aria-label="View controls">
@@ -229,8 +231,8 @@ export function WorkbenchShell() {
   {/* RIGHT: layers, inspector, cleanup, previews, runtime controls, context, export */}
   <div className="col-right" id="pane-right">
     <Button className="btn sm pane-close" onClick={closePane}>Close pane</Button>
-    <section className="panel" aria-labelledby="treeH">
-      <h2 id="treeH">Layers <span className="h-actions"><Button className="btn sm" id="addLayerBtn" aria-label="Add layer" data-icon-ui="plus-outline">Layer</Button></span></h2>
+    <section className="panel" id="layersPanel" aria-labelledby="treeH">
+      <h2 id="treeH">Layers <span className="h-actions"><Button className="btn sm" id="expandLayersBtn" aria-label="Expand Layers panel" aria-controls="tree" aria-pressed="false">Expand</Button><Button className="btn sm" id="addLayerBtn" aria-label="Add layer" data-icon-ui="plus-outline">Layer</Button></span></h2>
       <div className="tree" id="tree" role="tree" aria-label="Layers and booleans"></div>
       <div className="tree-tools">
         <Button className="btn sm" id="ungroupBtn" data-icon-ui="ungroup">Ungroup</Button>

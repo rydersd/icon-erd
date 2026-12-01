@@ -1,7 +1,7 @@
 // Editor appearance stays separate from icon artwork and exported libraries.
 export const APPEARANCE_SECTIONS = [
   ['Surfaces', [['bg','Page'],['panel','Panels'],['panel-2','Inset panels'],['canvas-bg','Artboard'],['canvas-out','Outside artboard'],['border','Borders'],['border-strong','Strong borders']]],
-  ['Text & accents', [['text','Primary text'],['text-2','Secondary text'],['text-3','Muted text'],['accent','Accent'],['accent-weak','Accent background'],['accent-text','Accent text']]],
+  ['Text & accents', [['text','Primary text'],['text-2','Secondary text'],['text-3','Muted text'],['accent','Accent'],['accent-weak','Accent background'],['accent-text','Accent text'],['artwork','Icon artwork']]],
   ['Grid', [['grid-minor','Minor grid'],['grid-lattice','Snap lattice'],['grid-major','Major grid'],['grid-unit2','Two-unit grid']]],
   ['Guides & overlays', [['guide','Guides'],['keyline','Keylines'],['safe','Safe area'],['live','Live geometry'],['form','Source forms'],['component','Shared forms'],['orig','Original overlay']]],
   ['Selection & cutters', [['sel','Selection'],['cutter','Cutter outline'],['cutter-fill','Cutter fill']]],
@@ -18,8 +18,8 @@ export function mountAppearance({ root, listen, openPopup, closePopup, getPopup,
   const $ = id => root.querySelector(`#${id}`), html = document.documentElement;
   const media = matchMedia('(prefers-color-scheme: dark)');
   const theme = () => html.dataset.theme || (media.matches ? 'dark' : 'light');
-  let saved = { light: {}, dark: {} };
-  try { const value = JSON.parse(localStorage.getItem('gw-appearance')); if (value && typeof value === 'object') saved = { light: value.light || {}, dark: value.dark || {} }; } catch {}
+  let saved = { light: {}, dark: {}, stone: {} };
+  try { const value = JSON.parse(localStorage.getItem('gw-appearance')); if (value && typeof value === 'object') saved = { light: value.light || {}, dark: value.dark || {}, stone: value.stone || {} }; } catch {}
   const names = APPEARANCE_SECTIONS.flatMap(([, fields]) => fields.map(([name]) => name));
   const controlled = [...names, ...APPEARANCE_NUMBERS.map(([, name]) => name)];
   const fields = new Map();
@@ -42,7 +42,7 @@ export function mountAppearance({ root, listen, openPopup, closePopup, getPopup,
     for (const [name, { color, alpha }] of fields) { const value = parse(styles.getPropertyValue(`--${name}`).trim()); color.value = value.color; alpha.value = Math.round(value.alpha * 100); }
     root.querySelectorAll('[data-theme-choice]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.themeChoice === theme())));
     root.querySelectorAll('[data-appearance-number]').forEach(input => { input.value = parseFloat(styles.getPropertyValue(`--${input.dataset.appearanceNumber}`)); });
-    $('appearanceTheme').textContent = `${theme() === 'light' ? 'Light' : 'Dark'} appearance`;
+    $('appearanceTheme').textContent = `${{ light: 'Light', dark: 'Dark', stone: 'Stone' }[theme()]} appearance`;
     renderGrid(); renderRulers();
   }
   const body = $('appearanceFields');
@@ -64,7 +64,7 @@ export function mountAppearance({ root, listen, openPopup, closePopup, getPopup,
     }
     body.appendChild(group);
   }
-  try { const value=localStorage.getItem('gw-theme');if(['light','dark'].includes(value))html.dataset.theme=value; } catch {}
+  try { const value=localStorage.getItem('gw-theme');if(['light','dark','stone'].includes(value))html.dataset.theme=value; } catch {}
   root.querySelectorAll('[data-theme-choice]').forEach(button=>listen(button,'click',()=>{html.dataset.theme=button.dataset.themeChoice;try{localStorage.setItem('gw-theme',theme());}catch{}sync();}));
   listen(media,'change',sync);
   listen($('appearanceToggle'),'click',()=>{const panel=$('appearancePalette'),button=$('appearanceToggle');if(getPopup()?.panel===panel){closePopup(true);return;}sync();const bounds=button.getBoundingClientRect();openPopup(panel,button,bounds.right-360,bounds.bottom+6,()=>button);});

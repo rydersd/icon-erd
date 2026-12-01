@@ -5,8 +5,9 @@ export function createStorage(indexedDB = globalThis.indexedDB) {
     open() {
       return new Promise(resolve => {
         try {
-          const request = indexedDB.open('glyph-workbench-open', 2);
+          const request = indexedDB.open('glyph-workbench-open', 3);
           request.onupgradeneeded = () => {
+            if (!request.result.objectStoreNames.contains('tracingAssets')) request.result.createObjectStore('tracingAssets');
             if (!request.result.objectStoreNames.contains('snapshots')) request.result.createObjectStore('snapshots', { keyPath: 'id' });
             if (!request.result.objectStoreNames.contains('edits')) request.result.createObjectStore('edits', { keyPath: 'name' });
           };

@@ -1,3 +1,4 @@
+import {validateTracingImages,decodeTracingAssets} from './tracing-images.js';
 import {validateSolidConstruction} from './solid-construction.js';
 import {validateFusion,fusionOn} from './proximity-fusion.js';
 import {validateGradient,validateReferenceImage} from './app-icon-paint.js';
@@ -32,6 +33,7 @@ export function normalizeGlyph(input) {
   if(glyph.insetConversion?.strokeBinding!=null&&!['library','override'].includes(glyph.insetConversion.strokeBinding))throw Error(`${glyph.name}: invalid stroke binding`);
   if(glyph.strokeCap!=null&&!['round','butt','square'].includes(glyph.strokeCap))throw Error(`${glyph.name}: invalid stroke cap`);
   if(glyph.strokeJoin!=null&&!['round','miter','bevel'].includes(glyph.strokeJoin))throw Error(`${glyph.name}: invalid stroke join`);
+  if(glyph.tracingImages!=null)glyph.tracingImages=validateTracingImages(glyph.tracingImages);
   if(glyph.referenceImage!=null)glyph.referenceImage=validateReferenceImage(glyph.referenceImage);
   if(glyph.solidReview!=null){const review=glyph.solidReview;if(!['candidate','approved','needs-review'].includes(review.status) || typeof review.sourceSignature!=='string' || review.sourceSignature.length>2000000 || (['candidate','approved'].includes(review.status) && !review.recipe) || (review.iou!=null && (!Number.isFinite(review.iou) || review.iou<0 || review.iou>1.0001)) || (review.topology!=null && typeof review.topology!=='boolean') || (review.recipe && (!['outside','center','inside'].includes(review.recipe.edge) || !['preserve','fill'].includes(review.recipe.holes))) || (review.reason!=null && typeof review.reason!=='string'))throw new Error(`${glyph.name}: invalid solid review`);}
   if(glyph.variantFamily!=null && (!glyph.variantFamily || glyph.variantFamily.canonical!=='outline' || !['ready','needs-review'].includes(glyph.variantFamily.status) || typeof glyph.variantFamily.reason!=='string'))throw Error(`${glyph.name}: invalid variant family`);
@@ -160,7 +162,7 @@ export function parseLibraryArchive(text) {
     glyphs.forEach(g=>g.layers.forEach(l=>check(l.node)));
   }
   const libraryProperties=validateLibraryProperties(data?.libraryProperties);
-  return { glyphs, originals, components, libraryProperties };
+  return { glyphs, originals, components, libraryProperties, tracingAssets:decodeTracingAssets(data?.tracingAssets) };
 }
 
 export function mergeLibrary(existing, incoming, mode = 'add') {

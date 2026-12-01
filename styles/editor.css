@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --ruler-text: var(--text-3); --grid-line-scale: 1; --ruler-tick-width: 1; --ruler-font-size: 9px;
+  --artwork: var(--text); --ruler-text: var(--text-3); --grid-line-scale: 1; --ruler-tick-width: 1; --ruler-font-size: 9px;
   --bg: #f2f2f1; --panel: #f2f2f1; --panel-2: #e9e9e8; --border: #dededc; --border-strong: #cfcfcc;
   --text: #161616; --text-2: #595957; --text-3: #6e6e6c;
   --accent: #2456d6; --accent-weak: #e3e9fa; --accent-text: #ffffff;
@@ -17,7 +17,7 @@
   --ui-icon-weight: 1.6; --cutter: #d9480f; --cutter-fill: rgba(217,72,15,.07);
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]):not([data-theme="stone"]) {
     color-scheme: dark;
     --bg: #1a1a1b; --panel: #1a1a1b; --panel-2: #232324; --border: #2e2e30; --border-strong: #3a3a3d;
     --text: #ececea; --text-2: #a3a3a0; --text-3: #8c8c8f;
@@ -48,6 +48,22 @@
     --guide: #ff5fa8; --ruler-bg: #171b21; --ruler-tick: #5d6773; --safe: rgba(60,200,130,.7);
   --cutter: #ff8a4c; --cutter-fill: rgba(255,138,76,.09);
 }
+:root[data-theme="stone"] {
+  color-scheme: light;
+  --bg: #e6e3dc; --panel: #eeebe5; --panel-2: #e2ded5;
+  --border: #cec9bf; --border-strong: #b8b1a4;
+  --text: #30312f; --text-2: #5d5c55; --text-3: #706d65;
+  --accent: #4d59a0; --accent-weak: #dce0f0; --accent-text: #ffffff;
+  --artwork: #485594; --icon-color-secondary: #7882aa; --icon-color-accent: #5264b4;
+  --canvas-bg: #efede7; --canvas-out: #ddd9d0;
+  --checker-a: #efede7; --checker-b: #e1ddd4;
+  --grid-minor: rgba(73,72,66,.10); --grid-major: rgba(73,72,66,.17); --grid-unit2: rgba(73,72,66,.25);
+  --grid-lattice: rgba(77,89,160,.12);
+  --sel: #4d59a0; --form: rgba(77,89,160,.45); --anchor-idle: #77766e;
+  --ruler-bg: #e6e2da; --ruler-tick: #928d80; --component: #73618d;
+}
+/* Theme artwork is a working display color; explicit paint and exports keep their colors. */
+:root[data-theme="stone"] .lib-item svg, :root[data-theme="stone"] .ui-icon { color: var(--artwork); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; }
@@ -183,6 +199,11 @@ textarea { height: auto; padding: 6px; width: 100%; resize: vertical; font-famil
 .palette .ui-icon { width: 18px; height: 18px; }
 /* tree */
 .tree { padding: 4px 0; max-height: 360px; overflow: auto; }
+#layersPanel[data-expanded="true"] .tree { max-height: none; }
+.tree-disclosure, .tree-disclosure-space { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 22px; flex: 0 0 18px; }
+.tree-disclosure { padding: 0; border: 0; border-radius: 3px; background: none; color: var(--text-2); cursor: pointer; }
+.tree-disclosure:hover { background: var(--border); }
+.tree-row[aria-expanded="false"] > .tree-disclosure .disclosure-arrow { transform: rotate(-90deg); }
 .tree-row { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 0; cursor: pointer; min-height: 26px; user-select: none; }
 .tree-row:hover { background: var(--panel-2); }
 .tree-row[aria-selected="true"] { background: var(--accent-weak); box-shadow: inset 2px 0 0 var(--accent); }
@@ -436,6 +457,9 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .studio-field { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .studio-field input[type=number] { width: 85px; }
 .studio-field select { max-width: 170px; }
+#tracingPanel fieldset { min-width: 0; margin: 0; padding: 8px; border: 1px solid var(--rule); }
+#tracingPanel legend { max-width: 100%; overflow-wrap: anywhere; font-size: 12px; }
+#tracingPanel input[type=file] { width: 100%; min-width: 0; font-size: 12px; }
 .gradient-stop { min-width: 0; margin: 0; border: 1px solid var(--border); padding: 8px; display: grid; gap: 6px; }
 
 .canvas-tools .primary-tool-row { width: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; align-items: center; min-width: 0; padding-bottom: 3px; }

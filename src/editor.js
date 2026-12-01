@@ -10,6 +10,8 @@ import {exampleState,learnedInset,geometryIdentity,contentHashes} from './recons
 import {strokeWeight,libraryStyle,layerStyleGlyph,customizedLayer,customizedIcon} from './stroke-weight.js';
 import {createInsetReview} from './inset-review.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
+import {createTracingPanel} from './tracing-panel.js';
+import {tracingAssetId,tracingAssetIds,encodeTracingAssets} from './tracing-images.js';
 import {createAppIconStudio} from './app-icon-studio.js';
 import {mountNumericScrub} from './numeric-scrub.js';
 import { formsIn, findSharedForms, linkSharedForms, publishSharedForms, remapSharedForms, collectComponents, projectComponents, makeComponent } from './shared-forms.js';
@@ -21,6 +23,7 @@ import { parseLibraryArchive, mergeLibrary, libraryDocument, normalizeGlyph } fr
 import { suggestedGroup, iconGroup } from './icon-organization.js';
 import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
+import { autoGridBands } from './canvas-grid.js';
 import { createStorage } from './storage.js';
 
 import paper from 'paper';
@@ -42,6 +45,7 @@ import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
+import { createLayerTreeView } from './layer-tree-view.js';
 export function mountEditor(root) {
 const project = new paper.Project();
 const abort = new AbortController();
@@ -97,7 +101,7 @@ try {
 } catch {}
 let penDraft = null; // { s } while the pen is placing anchors
 let areaPolygon = null;
-let appStudio=null;
+let appStudio=null,tracingPanel=null;
 let editAsDataOpen = false;
 let editAsDataFocus = null;
 try { const scope=localStorage.getItem('gw-area-scope');if(['anchors','objects'].includes(scope))S.areaScope=scope; }catch{}
@@ -562,6 +566,7 @@ function setPlace(place) {
     if (place === 'library') library.querySelector('nav [aria-current="true"]')?.focus({ preventScroll: true });
     else $('canvas')?.focus({ preventScroll: true });
   }
+  tracingPanel?.render();
   document.dispatchEvent(new CustomEvent('gw:place-change', {detail: place}));
 }
 // These controls are rendered by React. Its responsive-pane rerenders replace
@@ -734,7 +739,7 @@ function handlesFor(n, px) {
 
 // ---------- canvas ----------
 const cv = $('canvas');
-function pxPerUnit() { const r = cv.getBoundingClientRect(); return (r.width || 600) / S.view.s; }
+function pxPerUnit() { const r = cv.getBoundingClientRect(); return (Math.min(r.width, r.height) || 600) / S.view.s; }
 function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); }
 function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function gridPath(step, from = 0, to = 24, skip) {
@@ -747,13 +752,9 @@ function renderGrid() {
   const g = $('gGrid'); g.innerHTML = ''; const k = $('gKey'); k.innerHTML = '';
   if (S.show.grid) {
     const ppu = pxPerUnit();
-    const mk = (d, c, w) => el('path', Object.assign({ d, fill: 'none', stroke: c, 'stroke-width': w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-line-scale')) || 1), 'shape-rendering': 'crispEdges' }, NS), g);
+    const mk = (d, c, w) => el('path', Object.assign({ d, fill: 'none', stroke: c, 'stroke-width': w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-line-scale')) || 1) }, NS), g);
     if (S.gridStep === null) {
-      if (ppu * 0.1 >= 6) mk(gridPath(0.1, 0, 24, v => Math.abs(v / 0.3 - Math.round(v / 0.3)) < 1e-6), 'var(--grid-minor)', 1);
-      if (ppu * 0.3 >= 5) mk(gridPath(0.3), 'var(--grid-lattice)', 1);
-      if (ppu * 0.5 >= 6) mk(gridPath(0.5, 0, 24, v => Number.isInteger(v)), 'var(--grid-major)', 0.6);
-      mk(gridPath(1, 0, 24, v => v % 2 === 0), 'var(--grid-major)', 1);
-      mk(gridPath(2), 'var(--grid-unit2)', 1);
+      for (const band of autoGridBands(ppu)) mk(band.d, `var(--grid-${band.tier})`, 1);
     } else mk(gridPath(S.gridStep), 'var(--grid-major)', 1);
   }
   const kl = Object.assign({ fill: 'none', stroke: 'var(--keyline)', 'stroke-width': 1 }, NS);
@@ -862,7 +863,7 @@ function isoTargetFor(f) {
   for (let k = base; k < f.p.length; k++) { const q = f.p.slice(0, k); const n = getNode({ l: f.l, p: q }); if (n && n.children) return { l: f.l, p: q }; }
   return null;
 }
-const ROLE_CANVAS = { primary: 'var(--text)', secondary: 'var(--icon-color-secondary)', accent: 'var(--icon-color-accent)' };
+const ROLE_CANVAS = { primary: 'var(--artwork, var(--text))', secondary: 'var(--icon-color-secondary)', accent: 'var(--icon-color-accent)' };
 let formCache = [];
 function leafList() {
   const out = [];
@@ -1017,6 +1018,7 @@ function renderOverlays() {
   renderGeometryInspection();
   renderMeasurements();
   appStudio?.render();
+  tracingPanel?.render();
   $('cleanupSelectedBtn').disabled=!S.selectedAnchors.length && S.anchor==null;
   $('cleanupSelectionHint').textContent=S.selectedAnchors.length ? `${S.selectedAnchors.length} selected anchors. Undo restores the original.` : 'Select anchors to simplify. Undo restores the original.';
   renderIsoBar();
@@ -1824,21 +1826,22 @@ function finishPen(msg) {
 // ---------- rulers & guides ----------
 function renderRulers() {
   const top = $('rulerTop'), left = $('rulerLeft');
-  const W = cv.getBoundingClientRect().width || 600;
-  const k = W / S.view.s; // px per unit
+  const bounds = cv.getBoundingClientRect(), W = bounds.width || 600, H = bounds.height || 600;
+  const k = pxPerUnit(), offsetX = (W - k * S.view.s) / 2, offsetY = (H - k * S.view.s) / 2;
   const step = k >= 60 ? 1 : k >= 24 ? 2 : 4;
   const minor = k >= 30 ? 0.5 : step / 2;
   let dt = '', dl = '', tt = '', tl = '';
-  const start = Math.floor(S.view.x / minor) * minor, startY = Math.floor(S.view.y / minor) * minor;
-  for (let u = start; u <= S.view.x + S.view.s; u = r4(u + minor)) { const x = (u - S.view.x) * k; const major = Math.abs(u / step - Math.round(u / step)) < 1e-6; dt += `M${x.toFixed(1)} 20V${major ? 8 : 14}`; if (major) tt += `<text x="${(x + 2).toFixed(1)}" y="9">${u}</text>`; }
-  for (let u = startY; u <= S.view.y + S.view.s; u = r4(u + minor)) { const y = (u - S.view.y) * k; const major = Math.abs(u / step - Math.round(u / step)) < 1e-6; dl += `M20 ${y.toFixed(1)}H${major ? 8 : 14}`; if (major) tl += `<text x="9" y="${(y - 2).toFixed(1)}" transform="rotate(-90 9 ${(y - 2).toFixed(1)})">${u}</text>`; }
-  // guide markers
+  const start = Math.ceil((S.view.x - offsetX / k) / minor) * minor;
+  const startY = Math.ceil((S.view.y - offsetY / k) / minor) * minor;
+  for (let u = start; u <= S.view.x + (W - offsetX) / k; u = r4(u + minor)) { const x = offsetX + (u - S.view.x) * k; const major = Math.abs(u / step - Math.round(u / step)) < 1e-6; dt += `M${x.toFixed(1)} 20V${major ? 8 : 14}`; if (major) tt += `<text x="${(x + 2).toFixed(1)}" y="9">${u}</text>`; }
+  for (let u = startY; u <= S.view.y + (H - offsetY) / k; u = r4(u + minor)) { const y = offsetY + (u - S.view.y) * k; const major = Math.abs(u / step - Math.round(u / step)) < 1e-6; dl += `M20 ${y.toFixed(1)}H${major ? 8 : 14}`; if (major) tl += `<text x="9" y="${(y - 2).toFixed(1)}" transform="rotate(-90 9 ${(y - 2).toFixed(1)})">${u}</text>`; }
+  // Guide markers share the grid's SVG meet transform, including letterboxing.
   let gt = '', gl = '';
   for (const g of (S.glyph && S.glyph.guides) || []) {
-    if (g.axis === 'x') gt += `<path d="M${((g.pos - S.view.x) * k).toFixed(1)} 20V0" stroke="var(--guide)"/>`;
-    else gl += `<path d="M20 ${((g.pos - S.view.y) * k).toFixed(1)}H0" stroke="var(--guide)"/>`;
+    if (g.axis === 'x') gt += `<path d="M${(offsetX + (g.pos - S.view.x) * k).toFixed(1)} 20V0" stroke="var(--guide)"/>`;
+    else gl += `<path d="M20 ${(offsetY + (g.pos - S.view.y) * k).toFixed(1)}H0" stroke="var(--guide)"/>`;
   }
-  top.setAttribute('viewBox', `0 0 ${W} 20`); left.setAttribute('viewBox', `0 0 20 ${W}`);
+  top.setAttribute('viewBox', `0 0 ${W} 20`); left.setAttribute('viewBox', `0 0 20 ${H}`);
   top.innerHTML = `<path d="${dt}" stroke="var(--ruler-tick)" stroke-width="var(--ruler-tick-width)" shape-rendering="crispEdges"/>${tt}${gt}`;
   left.innerHTML = `<path d="${dl}" stroke="var(--ruler-tick)" stroke-width="var(--ruler-tick-width)" shape-rendering="crispEdges"/>${tl}${gl}`;
 }
@@ -2294,13 +2297,15 @@ function nodeMeta(n) {
   if (n.transform && core.hasTransform(n.transform)) m = uiIcon('rotate') + ' ' + m;
   return m;
 }
+const treeView = createLayerTreeView({ root, S, getNode, renderTree, selectRow, listen });
 function renderTree() {
+  treeView.prepare();
   const t = $('tree'); t.innerHTML = '';
   S.glyph.layers.forEach((L, l) => {
     const sL = { l, p: null };
     const row = document.createElement('div'); row.className = 'tree-row'; row.setAttribute('role', 'treeitem'); row.tabIndex = 0;
     row.setAttribute('aria-selected', isSel(sL)); row.style.paddingLeft = '6px';
-    const dotCol = { primary: 'var(--text)', secondary: 'var(--icon-color-secondary)', accent: 'var(--icon-color-accent)' }[L.role || 'primary'];
+    const dotCol = { primary: 'var(--artwork, var(--text))', secondary: 'var(--icon-color-secondary)', accent: 'var(--icon-color-accent)' }[L.role || 'primary'];
     row.innerHTML = `<button class="eye" aria-pressed="${L.visible !== false}" aria-label="Toggle layer visibility" title="Visibility">${uiIcon(L.visible !== false ? 'eye' : 'eye-off')}</button><span class="kind">${uiIcon('layers')}</span><span class="role-dot" style="background:${dotCol}"></span><span class="name layer"></span><span class="meta">${L.paint || 'stroke'}</span>${isoBtnHTML(sL)}`;
     if (S.iso && S.iso.l !== l) row.classList.add('dim');
     if(customizedLayer(L)){const badge=document.createElement('span');badge.className='customized-mark';badge.textContent='◇';badge.title='Customized library settings';badge.setAttribute('aria-label','Customized library settings');row.appendChild(badge);}
@@ -2310,6 +2315,7 @@ function renderTree() {
     row.onclick = e => selectRow(sL, e); row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectRow(sL, e); } };
     row.ondblclick = () => renameInline(row.querySelector('.name'), L.name || L.id, v => { L.name = v; commit(); refresh(true); });
     wireTreeMenu(row, sL); wireTreeDrag(row, sL);
+    treeView.wire(row, sL, !!L.node, 1, l+1, S.glyph.layers.length, null);
     t.appendChild(row);
     const walk = (n, p, depth, isCutter) => {
       if (!n) return;
@@ -2325,10 +2331,12 @@ function renderTree() {
       r.onclick = e => selectRow(s, e); r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectRow(s, e); } };
       r.ondblclick = () => renameInline(r.querySelector('.name'), nodeLabel(n), v => { n.name = v; commit(); refresh(true); });
       wireTreeMenu(r, s); wireTreeDrag(r, s);
+      const parent = p.length ? { l, p: p.slice(0,-1) } : sL;
+      treeView.wire(r, s, !!n.children?.length, depth+1, p.length ? p.at(-1)+1 : 1, p.length ? getNode(parent).children.length : 1, parent);
       t.appendChild(r);
-      if (n.children) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, n.op === 'subtract' && i > 0));
+      if (n.children && !treeView.isCollapsed(n)) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, n.op === 'subtract' && i > 0));
     };
-    walk(L.node, [], 1, false);
+    if (!treeView.isCollapsed(L)) walk(L.node, [], 1, false);
   });
 }
 function isoBtnHTML(s) { const on = !!(S.iso && same(S.iso, s)); return `<button class="iso" aria-pressed="${on}" aria-label="${on ? 'Exit isolation' : 'Isolate'}" title="${on ? 'Exit isolation (Esc)' : 'Isolate: dim everything else'}" data-isolate="${s.l}:${s.p === null ? 'layer' : s.p.join('.')}">${uiIcon('fit')}</button>`; }
@@ -3578,11 +3586,14 @@ for (const id of ['exportStructure','exportRoot','exportSVGs','exportPNGs']) {
   $(id).onchange=()=>{try{localStorage.setItem(`gw-${id}`,['exportSVGs','exportPNGs'].includes(id)?String($(id).checked):$(id).value);}catch{}};
 }
 const io = $('ioText');
-$('expJson').onclick = () => { if (penDraft) finishPen(); io.value = JSON.stringify(libraryDocument([S.glyph], 'one', ORIG, S.components,S.libraryProperties), null, 2); status('Editable JSON and reset original in the box — Copy, or edit and Import.'); };
+$('expJson').onclick = async () => {
+  if(penDraft)finishPen();
+  try{const document=libraryDocument([S.glyph],'one',ORIG,S.components,S.libraryProperties),assets=await encodeTracingAssets(document,getTracingAsset);if(Object.keys(assets).length)document.tracingAssets=assets;io.value=JSON.stringify(document,null,2);status('Editable JSON and reset original in the box — Copy, or edit and Import.');}catch(error){status(`Export: ${error.message}`,true);}
+};
 $('expSvg').onclick = () => {try{io.value=core.toSVG(outputGlyph(),{size:outputSize()});status('Runtime SVG at the library output variant.');}catch(error){status(error.message,true);}};
 $('expBaked').onclick = () => {try{io.value=bakedSVG(true);status('Baked SVG at the library output variant.');}catch(error){status(error.message,true);}};
 $('copyBtn').onclick = async () => {
-  if (!io.value) $('expJson').onclick();
+  if (!io.value) await $('expJson').onclick();
   try { await navigator.clipboard.writeText(io.value); status('Copied to clipboard.'); }
   catch (e) { io.focus(); io.select(); status('Clipboard blocked here — text is selected, press ⌘C.'); }
 };
@@ -3605,7 +3616,7 @@ async function exportLibrary(scope) {
     const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,renderGlyphs=variantGlyphs(glyphs,S.lib,core,output),outputAt=size=>output ? (output.profile==='custom'?size:pointSize(output.profile,size)) : size;
     const svgForGlyph=glyph=>core.toSVG(glyph,{mode:'baked',weight:strokeWeight(glyph),size:output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : glyph.exportSize || 24,useColorTokens:true});
     const variantCache=new Map(),sizeSVG=designspace?(glyph,size)=>{const source=glyph.generatedFrom?S.lib.find(candidate=>candidate.name===glyph.generatedFrom)||glyph:glyph,evaluate=candidate=>atSize(candidate,designspace,outputAt(size)),key=`${source.name}\u0000${size}`;if(!variantCache.has(key))variantCache.set(key,variantGlyphs([source],S.lib,core,output,{evaluate}));const evaluated=variantCache.get(key).find(candidate=>candidate.name===glyph.name),rendered=evaluated||evaluate(source);return core.toSVG(rendered,{mode:'baked',weight:strokeWeight(rendered),size,useColorTokens:true});}:undefined;
-    const data = await libraryZIP(libraryDocument(glyphs, scope, ORIG, S.components,S.libraryProperties), svgForGlyph, { structure: $('exportStructure').value, root: $('exportRoot').value, includeSVG: $('exportSVGs').checked,renderGlyphs,includePNG:$('exportPNGs').checked,sizeSVG,rasterize:async(svg,size)=>new Uint8Array(await (await svgToPNG(svg.replace(/var\(--[\w-]+,\s*(#[0-9a-f]{6})\)/gi,'$1'),size)).arrayBuffer()) });
+    const data = await libraryZIP(libraryDocument(glyphs, scope, ORIG, S.components,S.libraryProperties), svgForGlyph, { getTracingAsset, structure: $('exportStructure').value, root: $('exportRoot').value, includeSVG: $('exportSVGs').checked,renderGlyphs,includePNG:$('exportPNGs').checked,sizeSVG,rasterize:async(svg,size)=>new Uint8Array(await (await svgToPNG(svg.replace(/var\(--[\w-]+,\s*(#[0-9a-f]{6})\)/gi,'$1'),size)).arrayBuffer()) });
     downloadBlob(`glyph-library-${scope}-${stamp}.zip`, new Blob([data], { type: 'application/zip' }));
   } catch (error) { status(`Export: ${error.message}`, true); return; }
   status(`Exported ${glyphs.length} glyph${glyphs.length === 1 ? '' : 's'}.`);
@@ -3678,6 +3689,15 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
       archive={...archive,...cleanupResult};
       if(mode==='add'&&!useTokens&&S.libraryProperties)archive.libraryProperties=clone(S.libraryProperties);
     }
+    // Validate every referenced source before changing any icon or baseline.
+    const tracingIds=tracingAssetIds({glyphs:archive.glyphs,originals:[...archive.originals.values()]});
+    for(const id of tracingIds) {
+      const blob=archive.tracingAssets.get(id)||await getTracingAsset(id);
+      if(!blob)throw Error('Missing tracing image source; import the saved library ZIP.');
+      if(await tracingAssetId(await blob.arrayBuffer())!==id)throw Error('Tracing asset hash mismatch');
+    }
+    for(const id of tracingIds){const blob=archive.tracingAssets.get(id);if(blob){const bitmap=await createImageBitmap(blob);const tooLarge=bitmap.width*bitmap.height>32*1024*1024;bitmap.close();if(tooLarge)throw Error('Tracing image exceeds 32 megapixels');await putTracingAsset(id,blob);}}
+    archive.tracingAssets.clear();
     result = mergeLibrary(mode==='replace' ? [] : S.lib, archive.glyphs, mode==='replace' ? 'add' : mode);
   } catch (error) { status(`Import: ${error.message}`, true); return null; }
   if(cleanup){
@@ -3801,8 +3821,14 @@ listen(document, 'keydown', e => {
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });
 resizeObserver.observe(cv);
 
+const getTracingAsset=id=>DB.db?DB.run('readonly',store=>store.get(id),'tracingAssets'):Promise.resolve(null);
+const putTracingAsset=(id,blob)=>{
+  if(!DB.db)throw Error('Browser storage is unavailable; the tracing image was not stored.');
+  return DB.run('readwrite',store=>store.put(blob,id),'tracingAssets');
+};
+tracingPanel=createTracingPanel({root:$('tracingPanel'),canvas:$('gTracing'),getGlyph:()=>S.glyph,getAsset:getTracingAsset,putAsset:putTracingAsset,commit:()=>commit(),refresh:()=>refresh(true),status,isActive:()=>root.querySelector('main.app').dataset.place!=='library'});
 appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),status});
-const repairLocked=[...root.querySelectorAll('#componentsPanel,.library-panel,.set-settings,.shortcut-settings,.io,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
+const repairLocked=[...root.querySelectorAll('#componentsPanel,.library-panel,.set-settings,.shortcut-settings,.io,#appIconStudio,#tracingPanel,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
 function repairWorking(glyph){S.glyph=clone(glyph);S.sel=[];S.selectedAnchors=[];S.anchor=null;S.sourceAnchor=null;S.iso=null;penDraft=null;penHover=null;penCloseHover=null;S.rt.weight=strokeWeight(S.glyph);S.rt.cap=S.glyph.strokeCap||'round';S.rt.join=S.glyph.strokeJoin||'round';}
 const fusionDialog=createFusionDialog({root,core,getGlyph:()=>S.glyph,apply:(selection,recipe)=>{getNode({...selection,p:selection.p||[]}).fusion=recipe;commit();refresh(true);renderLibrary();},status});
 const shapeCenterline=createShapeCenterline({root,core,getGlyph:()=>S.glyph,apply:layer=>{S.glyph.layers.push(layer);S.iso=null;S.sel=[{l:S.glyph.layers.length-1,p:null}];S.anchor=null;S.selectedAnchors=[];commit();refresh(true);},status});
@@ -3812,12 +3838,13 @@ guidedRepair=createGuidedRepair({root,core,getGlyph:()=>S.glyph,getLibrary:()=>S
   replace:repairWorking,refresh:()=>{S.rt.weight=strokeWeight(S.glyph);refresh(true);updateHistoryBtns();},finishPen:()=>{if(penDraft)finishPen();},publish:applyInsetCandidate,status,listen});
 const correctionRecords=async()=>{const rows=await DB.run('readonly',store=>store.getAll(),'snapshots');return rows.filter(r=>r.id.startsWith('correction-')&&r.schemaVersion===1);};
 insetReview=createInsetReview({root:groupReview,core,getStyle:()=>S.libraryProperties?tokenStyle(S.libraryProperties):null,repair:entry=>guidedRepair.begin(entry),resume:()=>guidedRepair.resume(),hasDraft:()=>guidedRepair.hasDraft(),discardDraft:()=>guidedRepair.discardSaved(),clearExamples:async()=>{const records=await correctionRecords();await DB.run('readwrite',store=>{for(const r of records)store.delete(r.id);},'snapshots');status('Local correction examples cleared; artwork unchanged.');},suggestInset:async(source,stroke)=>learnedInset(await correctionRecords(),S.lib,source,stroke),exportExamples:async()=>{const records=await correctionRecords();downloadBlob('iconerd-correction-examples.json',new Blob([JSON.stringify({schemaVersion:1,exportedAt:new Date().toISOString(),examples:records.map(r=>({...r,state:exampleState(r,S.lib)}))},null,2)],{type:'application/json'}));status(`Exported ${records.length} local correction examples. Superseded examples are labeled.`);},getLibrary:()=>S.lib,getSelection:()=>new Set(librarySelection),activate:()=>{setPlace('icon');closeGroupReview({keepInset:true});root.querySelector('.stage').hidden=true;groupReview.hidden=false;},close:closeGroupReview,apply:applyInsetCandidate,status,download:async(candidate,source)=>{
-  try{const originals=new Map([[candidate.name,{...clone(source),name:candidate.name}]]),document=libraryDocument([candidate],'one',originals,new Map());const bytes=await libraryZIP(document,g=>core.toSVG(g,{mode:'baked'}));downloadBlob(`${candidate.name}.zip`,new Blob([bytes],{type:'application/zip'}));}catch(error){status(error.message,true);}
+  try{const originals=new Map([[candidate.name,{...clone(source),name:candidate.name}]]),document=libraryDocument([candidate],'one',originals,new Map());const bytes=await libraryZIP(document,g=>core.toSVG(g,{mode:'baked'}),{getTracingAsset});downloadBlob(`${candidate.name}.zip`,new Blob([bytes],{type:'application/zip'}));}catch(error){status(error.message,true);}
 }});
 $('insetReviewBtn').onclick=()=>{setPlace('icon');insetReview.open().catch(error=>status(error.message,true));};
 
 // ---------- boot: saved edits applied, then the last-open glyph (or camera) loaded ----------
 window.__gw = { S, core, refresh, group, addShape, commit, setTool, setOrigin, getNode, fullMatrix, loadGlyph, idx, paintUI, isoEnter, isoExit,
+  get tracingResidentCount(){return tracingPanel?.residentCount||0;},
   revert, flushSaves, linkFormGroup, findSharedForms:()=>findSharedForms(S.lib,core), exportLibrary, importLibraryText, isEdited, EDITS, ORIG, ready: false };
 const ready = (async () => {
   await loadSaved();
@@ -3846,6 +3873,7 @@ return {
     disposed = true;
     shapeCenterline.dispose();fusionDialog.dispose();
     guidedRepair?.dispose();
+    tracingPanel?.dispose();
     insetReview?.cancel();
     abort.abort(); resizeObserver.disconnect(); thumbObserver?.disconnect();
     clearTimeout(saveTimer);
