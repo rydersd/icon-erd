@@ -157,7 +157,7 @@ test('canvas keys are inert while the sheet is open', async ({ page }) => {
 
 test('Import pasted JSON closes the sheet before the import dialog opens', async ({ page }) => {
   await boot(page); await openSheet(page); await choose(page, 'icon', 'text');
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'pasted', layers: [] }));
+  await page.locator('#ioText').fill(JSON.stringify({ name: 'pasted', layers: [{ id: 'bar', name: 'Bar', paint: 'stroke', node: { shape: 'line', x1: 4, y1: 12, x2: 20, y2: 12 } }] }));
   await page.locator('#importBtn').click();
   await expect(sheet(page)).not.toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Import icons' })).toBeVisible();
