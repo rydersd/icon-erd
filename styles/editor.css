@@ -344,6 +344,11 @@ textarea { height: auto; padding: 6px; width: 100%; resize: vertical; font-famil
 #importCleanupChoices{border:1px solid var(--border);border-radius:6px;padding:10px}
 #importCleanupChoices .row{justify-content:flex-start}
 .import-dialog h2{margin:0 0 12px}.import-dialog p{margin:12px 0;line-height:1.5;overflow-wrap:anywhere}.import-dialog select{display:block;width:100%;margin-top:8px}.import-dialog .row{justify-content:flex-end}
+.gesture-sheet-section { margin: 16px 0; }
+.gesture-sheet-section h3 { margin: 0; font-size: 13px; }
+#gestureShortcuts { display: grid; gap: 6px; margin: 12px 0; }
+.gesture-shortcut-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: baseline; }
+.gesture-shortcut-row kbd { color: var(--text-2); font: inherit; }
 
 .appearance-palette{width:min(360px,calc(100vw - 16px));max-height:calc(100dvh - 32px);overflow:auto;padding:16px}
 .appearance-palette h2{margin:0 0 8px}.appearance-palette p{color:var(--text-2);margin:0 0 12px}
