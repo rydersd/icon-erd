@@ -407,8 +407,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .library-paint-row input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 .library-paint-row input[type="color"]::-webkit-color-swatch { border: 0; }
 .library-paint-row input[type="color"]::-moz-color-swatch { border: 0; }
-.library-transfer-row { position: relative; width: 100%; }
-.library-transfer-row > #impFileBtn { position: absolute; top: 0; left: 0; }
+.library-transfer-row { display: flex; width: 100%; }
 .measurement-details { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-variant-numeric: tabular-nums; }
 .measurement-details output { font-family: ui-monospace, monospace; }
 .measurement-actions { margin-top: 8px; }
