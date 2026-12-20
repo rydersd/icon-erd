@@ -412,7 +412,7 @@ async function showLibraryVersions() {
     list.appendChild(row);
   }
 }
-async function restoreLibraryVersion(version, {checkpointName, message, retainedVersions=[]} = {}) {
+async function restoreLibraryVersion(version, {checkpointName, message, retainedVersions=[], replacesLibrary=true} = {}) {
   if (penDraft) finishPen();
   await flushSaves();
   const archive = version.document.glyphs.length ? parseLibraryArchive(JSON.stringify(version.document)) : {glyphs:[],originals:new Map(),components:new Map(),libraryProperties:validateLibraryProperties(version.document.libraryProperties)};
@@ -429,6 +429,7 @@ async function restoreLibraryVersion(version, {checkpointName, message, retained
     snapshots.put({id:'library-trash',entries:[]}); snapshots.delete('library-reset'); snapshots.delete('library-organization');
   },'edits',['snapshots']);
   S.lib = archive.glyphs; ORIG.clear();for(const record of records)if(record.original)ORIG.set(record.name,clone(record.original));
+  if(replacesLibrary)forgetExportSheetPreference();
   S.libraryProperties=archive.libraryProperties || null;saveLibraryProperties();
   EDITS.clear();records.forEach(record=>EDITS.set(record.name,record));deletedIcons.clear();records.filter(r=>r.deleted).forEach(r=>deletedIcons.add(r.name));
   S.undo=[];S.redo=[];S.iconHistories={};libraryTrash=[];libraryResetBackup=null;organizationBackup=null;librarySelection.clear();
@@ -577,7 +578,7 @@ setPlace('icon');
 
 // Export is one surface, but its last choice belongs to the current library rather
 // than to the editor chrome. The browser holds one library, so one stored choice is
-// that library's; replacing the library by import forgets it (forgetExportSheetPreference).
+// that library's; restoreLibraryVersion forgets it whenever the whole library is replaced.
 const EXPORT_FORMATS = { icon: ['zip', 'svg-live', 'svg-fixed', 'png', 'json', 'text'], edited: ['zip'], library: ['zip', 'tokens'] };
 const exportSheet = $('exportSheet');
 let exportSheetOpener = null;
@@ -3751,7 +3752,7 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
       library=library.map(g=>imported.has(g.name)?auditDerivedFills([g],core)[0]:g);
       const fillProblems=library.filter(g=>imported.has(g.name)&&g.variantFamily?.status==='ready'&&g.solidReview?.status==='needs-review').length;
       const document=libraryDocument(library,'all',originals,collectComponents(library,core),archive.libraryProperties);
-      await restoreLibraryVersion({name:fileName || 'Cleaned import',current:result.names[0],document},{checkpointName:`Before importing and cleaning ${fileName || 'icons'}`,retainedVersions:[rawVersion],message:`Imported and cleaned: ${cleanupResult.paired} pairs consolidated; ${cleanupResult.outlined} editable outlines; ${cleanupResult.pending} need reconstruction; ${fillProblems} generated fills need review. Untouched import retained in Library versions.`});
+      await restoreLibraryVersion({name:fileName || 'Cleaned import',current:result.names[0],document},{checkpointName:`Before importing and cleaning ${fileName || 'icons'}`,retainedVersions:[rawVersion],replacesLibrary:mode==='replace',message:`Imported and cleaned: ${cleanupResult.paired} pairs consolidated; ${cleanupResult.outlined} editable outlines; ${cleanupResult.pending} need reconstruction; ${fillProblems} generated fills need review. Untouched import retained in Library versions.`});
       return {...result,cleanup:cleanupResult};
     }catch(error){status(`Import cleanup: ${error.message}`,true);return null;}
   }
@@ -3762,7 +3763,6 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
       await restoreLibraryVersion({name:fileName || 'Imported library',current:result.names[0],document}, {
         checkpointName:`Before replacing library with ${fileName || 'icons'}`,
         message:`Replaced library with ${result.added} icons from ${fileName || 'JSON'}; ${removed} previous icons retained in Library versions.`});
-      forgetExportSheetPreference();
       return {...result,removed};
     } catch(error) { status(`Import: ${error.message}`,true);return null; }
   }
