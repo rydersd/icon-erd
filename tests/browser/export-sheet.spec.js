@@ -84,18 +84,21 @@ test('Export ZIP for each scope downloads the same file name pattern as before',
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: JSON', async ({ page }) => {
   await boot(page); await openSheet(page); await choose(page, 'icon', 'json');
   await page.locator('#expJson').click();
+  await expect(page.locator('#ioText')).toBeVisible(); await expect(page.locator('#copyBtn')).toBeVisible();
   expect(withoutVolatileExportFields(await page.locator('#ioText').inputValue())).toEqual(withoutVolatileExportFields(await readFile(golden('json.txt'), 'utf8')));
 });
 
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: SVG, live', async ({ page }) => {
   await boot(page); await openSheet(page); await choose(page, 'icon', 'svg-live');
   await page.locator('#expSvg').click();
+  await expect(page.locator('#ioText')).toBeVisible(); await expect(page.locator('#copyBtn')).toBeVisible();
   await expect(page.locator('#ioText')).toHaveValue(await readFile(golden('svg-live.svg'), 'utf8'));
 });
 
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: SVG, fixed and Download SVG', async ({ page }) => {
   await boot(page); await openSheet(page); await choose(page, 'icon', 'svg-fixed');
   await page.locator('#expBaked').click();
+  await expect(page.locator('#ioText')).toBeVisible(); await expect(page.locator('#copyBtn')).toBeVisible();
   await expect(page.locator('#ioText')).toHaveValue(await readFile(golden('svg-fixed.svg'), 'utf8'));
   const expected = await readFile(golden('download-svg.svg'));
   const metadata = JSON.parse(await readFile(golden('download-svg.json'), 'utf8'));
