@@ -193,3 +193,13 @@ test('replacing the library forgets the remembered scope and format', async ({ p
   await showPlace(page, 'icon'); await openSheet(page);
   await expect(sheet(page).locator('input[name="exportScope"][value="icon"]')).toBeChecked();
 });
+
+for (const [mode, kept] of [['replace', false], ['add', true]]) {
+  test(`import and clean up (${mode}) ${kept ? 'keeps' : 'forgets'} the remembered scope and format`, async ({ page }) => {
+    await boot(page); await openSheet(page); await choose(page, 'library', 'tokens');
+    await page.keyboard.press('Escape');
+    await page.evaluate(async ([text, mode]) => { await window.__gw.importLibraryText(text, 'clean.json', mode, false, true); }, [extraIcon('clean-bar'), mode]);
+    await showPlace(page, 'icon'); await openSheet(page);
+    await expect(sheet(page).locator(`input[name="exportScope"][value="${kept ? 'library' : 'icon'}"]`)).toBeChecked();
+  });
+}
