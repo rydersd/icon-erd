@@ -3,6 +3,7 @@ export const SHORTCUT_ACTIONS = {
   handles: { label: 'Toggle shape / transform handles', key: 'T' }, selectAll: { label: 'Select all objects', key: 'Mod+A' },
   undo: { label: 'Undo', key: 'Mod+Z' }, redo: { label: 'Redo', key: 'Mod+Shift+Z' },
   libraryPlace: { label: 'Library place', key: 'Mod+Alt+L' },
+  exportSheet: { label: 'Export', key: 'Mod+Alt+E' },
   duplicate: { label: 'Duplicate', key: 'Mod+D' }, group: { label: 'Group', key: 'Mod+G' }, ungroup: { label: 'Ungroup', key: 'Mod+Shift+G' },
   delete: { label: 'Delete', key: 'Delete' },
 };
@@ -30,13 +31,18 @@ export function restoreShortcuts(stored = {}) {
   const saved = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
   let restored = {};
   for (const action of Object.keys(SHORTCUT_ACTIONS)) {
-    if (action === 'libraryPlace') continue;
+    if (action === 'libraryPlace' || action === 'exportSheet') continue;
     restored = setShortcut(restored, action, saved[action] ?? DEFAULT_SHORTCUTS[action]);
   }
   const requested = Object.prototype.hasOwnProperty.call(saved, 'libraryPlace') ? [saved.libraryPlace] : [DEFAULT_SHORTCUTS.libraryPlace, 'Mod+Shift+L', 'Alt+L', 'Shift+L', 'L'];
   let error;
   for (const key of requested) {
-    try { return setShortcut(restored, 'libraryPlace', key); } catch (caught) { error = caught; }
+    try { restored = setShortcut(restored, 'libraryPlace', key); break; } catch (caught) { error = caught; }
+  }
+  if (!restored.libraryPlace) throw error;
+  const exportRequested = [saved.exportSheet ?? DEFAULT_SHORTCUTS.exportSheet, 'Mod+Shift+E', 'Alt+E', 'Shift+E', 'E'];
+  for (const key of exportRequested) {
+    try { return setShortcut(restored, 'exportSheet', key); } catch (caught) { error = caught; }
   }
   throw error;
 }

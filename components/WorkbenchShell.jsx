@@ -56,6 +56,7 @@ export function WorkbenchShell() {
     <Button className="btn sm" id="placeIcon" aria-pressed="true">Icon</Button>
     <Button className="btn sm" id="placeLibrary" aria-pressed="false">Library</Button>
   </div>
+  <Button className="btn sm primary" id="exportSheetBtn" aria-haspopup="dialog" aria-controls="exportSheet">Export…</Button>
   <div className="seg" role="group" aria-label="History">
     <Button className="btn sm icon" id="undoBtn" title="Undo (⌘Z)" aria-label="Undo" data-icon-ui="undo"></Button>
     <Button className="btn sm icon" id="redoBtn" title="Redo (⇧⌘Z)" aria-label="Redo" data-icon-ui="redo"></Button>
@@ -326,18 +327,48 @@ export function WorkbenchShell() {
       <summary id="ctxH">In context</summary>
       <div className="ctx" id="ctx"></div>
     </details>
-    <details className="panel io disclosure-panel" data-collapse="ioH" aria-labelledby="ioH">
-      <summary id="ioH">Export / Import</summary>
-      <div className="row">
-        <Button className="btn sm" id="expJson" data-icon-ui="export">JSON</Button><Button className="btn sm" id="expSvg" data-icon-ui="export">SVG (runtime vars)</Button><Button className="btn sm" id="expBaked" data-icon-ui="export">SVG (baked)</Button>
-        <Button className="btn sm" id="downloadSvg" data-icon-ui="export">Download SVG</Button><Button className="btn sm" id="downloadPng" data-icon-ui="export">PNG</Button>
-        <Button className="btn sm primary" id="copyBtn" data-icon-ui="duplicate">Copy</Button><Button className="btn sm" id="importBtn" title="Parse the textarea as glyph JSON and load it" data-icon-ui="import">Import pasted JSON</Button>
-      </div>
-      <div className="pad"><textarea id="ioText" spellCheck="false" aria-label="Export / import text" rows="8"></textarea></div>
-      <div className="pad lbl mono" id="statsLine"></div>
-    </details>
   </div>
 </main>
+        <dialog id="exportSheet" className="export-sheet" aria-labelledby="exportSheetTitle">
+          <h2 id="exportSheetTitle">Export</h2>
+          <fieldset className="export-sheet-scopes"><legend>Scope</legend>
+            <label><input type="radio" name="exportScope" value="icon" defaultChecked /> This icon</label>
+            <label><input type="radio" name="exportScope" value="edited" /> Edited icons</label>
+            <label><input type="radio" name="exportScope" value="library" /> Whole library</label>
+          </fieldset>
+          <fieldset className="export-sheet-formats"><legend>Format</legend>
+            <label data-export-scope="icon edited library"><input type="radio" name="exportFormat" value="zip" defaultChecked /> ZIP</label>
+            <label data-export-scope="icon"><input type="radio" name="exportFormat" value="svg-live" /> SVG, live</label>
+            <label data-export-scope="icon"><input type="radio" name="exportFormat" value="svg-fixed" /> SVG, fixed</label>
+            <label data-export-scope="icon"><input type="radio" name="exportFormat" value="png" /> PNG</label>
+            <label data-export-scope="icon"><input type="radio" name="exportFormat" value="json" /> JSON</label>
+            <label data-export-scope="icon"><input type="radio" name="exportFormat" value="text" /> Text</label>
+            <label data-export-scope="library"><input type="radio" name="exportFormat" value="tokens" /> Tokens JSON</label>
+          </fieldset>
+          <section className="export-sheet-content" data-export-formats="zip">
+            <div className="export-settings">
+              <label htmlFor="exportStructure">Folder structure</label><select id="exportStructure"><option value="group">By primary group</option><option value="flat">Flat — all icons together</option></select>
+              <label htmlFor="exportRoot">Root folder (optional)</label><input id="exportRoot" type="text" placeholder="icons" />
+              <label><input id="exportSVGs" type="checkbox" defaultChecked /> Include SVG files</label>
+              <label><input id="exportPNGs" type="checkbox" /> Include PNG sizes / Apple assets</label>
+              <p>Unassigned icons go in Ungrouped. Editable JSON and organization metadata are always included.</p>
+            </div>
+            <Button className="btn" id="expOne" data-icon-ui="export" data-export-scope-action="icon">Export ZIP</Button>
+            <Button className="btn" id="expEdited" data-icon-ui="export" data-export-scope-action="edited">Export ZIP</Button>
+            <Button className="btn" id="expAll" data-icon-ui="export" data-export-scope-action="library">Export ZIP</Button>
+          </section>
+          <section className="export-sheet-content" data-export-formats="svg-live text"><Button className="btn" id="expSvg" data-icon-ui="export">SVG, live</Button></section>
+          <section className="export-sheet-content" data-export-formats="svg-fixed text"><Button className="btn" id="expBaked" data-icon-ui="export">SVG, fixed</Button><Button className="btn" id="downloadSvg" data-icon-ui="export">Download SVG</Button></section>
+          <section className="export-sheet-content" data-export-formats="png"><Button className="btn" id="downloadPng" data-icon-ui="export">Download PNG</Button></section>
+          <section className="export-sheet-content" data-export-formats="json text"><Button className="btn" id="expJson" data-icon-ui="export">JSON</Button></section>
+          <section className="export-sheet-content" data-export-formats="text">
+            <div className="pad"><textarea id="ioText" spellCheck="false" aria-label="Export / import text" rows="8"></textarea></div>
+            <div className="row"><Button className="btn" id="copyBtn" data-icon-ui="duplicate">Copy</Button><Button className="btn" id="importBtn" title="Parse the textarea as glyph JSON and load it" data-icon-ui="import">Import pasted JSON</Button></div>
+            <div className="pad lbl mono" id="statsLine"></div>
+          </section>
+          <section className="export-sheet-content" data-export-formats="tokens"><Button className="btn" id="exportTokensFromSheet" data-icon-ui="export">Export tokens JSON</Button></section>
+          <div className="row export-sheet-footer"><Button className="btn" id="cancelExportSheetBtn">Cancel</Button></div>
+        </dialog>
         <dialog id="importDialog" className="import-dialog" aria-labelledby="importHeading" aria-describedby="importSummary">
           <h2 id="importHeading">Import icons</h2>
           <p id="importSummary"></p>

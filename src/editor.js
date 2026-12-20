@@ -575,6 +575,60 @@ root.querySelectorAll('#libraryPlace nav [data-library-section]').forEach(button
 showLibrarySection(librarySection);
 setPlace('icon');
 
+// Export is one surface, but its last choice belongs to the current library rather
+// than to the editor chrome. The other export preferences use localStorage too.
+const EXPORT_FORMATS = { icon: ['zip', 'svg-live', 'svg-fixed', 'png', 'json', 'text'], edited: ['zip'], library: ['zip', 'tokens'] };
+const exportSheet = $('exportSheet');
+let exportSheetOpener = null;
+const exportSheetLibraryKey = () => S.lib.map(glyph => glyph.name).sort().join('\u0000');
+function readExportSheetPreference() {
+  try { return JSON.parse(localStorage.getItem('gw-export-sheet') || '{}')[exportSheetLibraryKey()] || null; } catch { return null; }
+}
+function saveExportSheetPreference(scope, format) {
+  try { const saved = JSON.parse(localStorage.getItem('gw-export-sheet') || '{}'); saved[exportSheetLibraryKey()] = { scope, format }; localStorage.setItem('gw-export-sheet', JSON.stringify(saved)); } catch {}
+}
+function syncExportSheet(scope, requestedFormat, persist = true) {
+  const formats = EXPORT_FORMATS[scope];
+  const format = formats.includes(requestedFormat) ? requestedFormat : 'zip';
+  exportSheet.querySelector(`input[name="exportScope"][value="${scope}"]`).checked = true;
+  exportSheet.querySelectorAll('[data-export-scope]').forEach(label => { label.hidden = !label.dataset.exportScope.split(' ').includes(scope); });
+  exportSheet.querySelector(`input[name="exportFormat"][value="${format}"]`).checked = true;
+  exportSheet.querySelectorAll('[data-export-formats]').forEach(section => { section.hidden = !section.dataset.exportFormats.split(' ').includes(format); });
+  exportSheet.querySelectorAll('[data-export-scope-action]').forEach(button => { button.hidden = button.dataset.exportScopeAction !== scope; });
+  if (persist) saveExportSheetPreference(scope, format);
+}
+function currentExportSheetChoice() {
+  return {
+    scope: exportSheet.querySelector('input[name="exportScope"]:checked').value,
+    format: exportSheet.querySelector('input[name="exportFormat"]:checked').value,
+  };
+}
+function closeExportSheet({ returnFocus = true } = {}) {
+  if (!exportSheet.open) return;
+  exportSheet.close();
+  if (returnFocus) exportSheetOpener?.focus?.({ preventScroll: true });
+}
+function openExportSheet() {
+  if (exportSheet.open || root.inert || guidedRepair?.active || guidedRepair?.busy) return;
+  exportSheetOpener = document.activeElement;
+  const preference = readExportSheetPreference();
+  const scope = preference && EXPORT_FORMATS[preference.scope]?.includes(preference.format) ? preference.scope : (!$('libraryPlace').hidden ? 'library' : 'icon');
+  syncExportSheet(scope, preference?.format || 'zip', false);
+  exportSheet.showModal();
+  exportSheet.querySelector(`input[name="exportScope"][value="${scope}"]`).focus({ preventScroll: true });
+}
+listen($('exportSheetBtn'), 'click', openExportSheet);
+listen($('cancelExportSheetBtn'), 'click', () => closeExportSheet());
+listen(exportSheet, 'cancel', event => { event.preventDefault(); closeExportSheet(); });
+listen(exportSheet, 'change', event => {
+  const input = event.target;
+  if (!input.matches('input[type="radio"]')) return;
+  const choice = currentExportSheetChoice();
+  syncExportSheet(input.name === 'exportScope' ? input.value : choice.scope, input.name === 'exportFormat' ? input.value : choice.format);
+});
+listen($('exportTokensFromSheet'), 'click', () => $('exportTokensBtn').click());
+syncExportSheet('icon', 'zip', false);
+
 // ---------- geometry helpers ----------
 const snapV = v => S.snap ? r4(Math.round(v / S.snap) * S.snap) : r4(Math.round(v * 1000) / 1000);
 /** grid snap, then pull onto a guide within 6px */
@@ -3586,7 +3640,7 @@ $('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(io.value); status('Copied to clipboard.'); }
   catch (e) { io.focus(); io.select(); status('Clipboard blocked here — text is selected, press ⌘C.'); }
 };
-$('importBtn').onclick = () => requestLibraryImport(io.value, 'pasted JSON');
+$('importBtn').onclick = () => { closeExportSheet(); requestLibraryImport(io.value, 'pasted JSON'); };
 const outputSize=()=>{const output=S.libraryProperties?.output;return output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : S.glyph.exportSize || 24;};
 const outputGlyph=(size=outputSize())=>{const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined;return variantGlyphs([S.glyph],S.lib,core,output,{evaluate})[0];};
 const bakedSVG = (useColorTokens=false) => {const glyph=outputGlyph();return core.toSVG(glyph, { mode: 'baked', weight:S.libraryProperties?.designspace?strokeWeight(glyph):S.rt.weight, cap: S.rt.cap, join: S.rt.join,size:outputSize(),useColorTokens });};
@@ -3739,10 +3793,11 @@ listen(document, 'keydown', e => {
   if (!root.contains(document.activeElement) && document.activeElement !== document.body) return;
   if(root.inert||guidedRepair?.busy){e.preventDefault();return;}
   const t = e.target;
+  // Dialogs own their keys. In particular, do not turn Delete, tool keys,
+  // arrows, or Undo into canvas edits while a modal is open; native Escape
+  // still reaches the dialog's cancel handler.
+  if (document.querySelector('dialog[open]')) return;
   const inLibraryPlace = !$('libraryPlace').hidden;
-  if (inLibraryPlace && e.key === 'Escape' && document.querySelector('dialog[open]')) {
-    e.preventDefault(); document.querySelector('dialog[open]').close(); return;
-  }
   if (inLibraryPlace && e.key === 'Escape' && t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) {
     e.preventDefault(); t.blur(); return;
   }
@@ -3757,6 +3812,7 @@ listen(document, 'keydown', e => {
   if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
   if (action === 'libraryPlace') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) setPlace(inLibraryPlace ? 'icon' : 'library'); return; }
+  if (action === 'exportSheet') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) openExportSheet(); return; }
   const mod = e.metaKey || e.ctrlKey;
   if(t?.closest?.('#lib')) {
     if(e.key === 'Delete' || e.key === 'Backspace'){e.preventDefault();deleteLibraryIcons();return;}
@@ -3802,13 +3858,13 @@ const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) retu
 resizeObserver.observe(cv);
 
 appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),status});
-const repairLocked=[...root.querySelectorAll('#componentsPanel,.library-panel,.set-settings,.shortcut-settings,.io,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
+const repairLocked=[...root.querySelectorAll('#componentsPanel,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
 function repairWorking(glyph){S.glyph=clone(glyph);S.sel=[];S.selectedAnchors=[];S.anchor=null;S.sourceAnchor=null;S.iso=null;penDraft=null;penHover=null;penCloseHover=null;S.rt.weight=strokeWeight(S.glyph);S.rt.cap=S.glyph.strokeCap||'round';S.rt.join=S.glyph.strokeJoin||'round';}
 const fusionDialog=createFusionDialog({root,core,getGlyph:()=>S.glyph,apply:(selection,recipe)=>{getNode({...selection,p:selection.p||[]}).fusion=recipe;commit();refresh(true);renderLibrary();},status});
 const shapeCenterline=createShapeCenterline({root,core,getGlyph:()=>S.glyph,apply:layer=>{S.glyph.layers.push(layer);S.iso=null;S.sel=[{l:S.glyph.layers.length-1,p:null}];S.anchor=null;S.selectedAnchors=[];commit();refresh(true);},status});
 guidedRepair=createGuidedRepair({root,core,getGlyph:()=>S.glyph,getLibrary:()=>S.lib,getStyle:()=>S.libraryProperties?tokenStyle(S.libraryProperties):null,
-  enter:glyph=>{repairContext={name:S.glyph.name,lastSnap,tool:S.tool,rt:clone(S.rt),original:S.show.original};setPlace('icon');closeGroupReview();root.querySelector('.stage').hidden=false;for(const el of repairLocked)el.inert=true;S.show.original=false;repairWorking(glyph);setTool('direct');setSaveState('draft');},
-  leave:name=>{for(const el of repairLocked)el.inert=false;const context=repairContext;repairContext=null;S.show.original=context.original;S.rt=context.rt;lastSnap=context.lastSnap;loadGlyph(Math.max(0,idx(name||context.name)));setTool(context.tool);setSaveState('saved');},
+  enter:glyph=>{repairContext={name:S.glyph.name,lastSnap,tool:S.tool,rt:clone(S.rt),original:S.show.original};setPlace('icon');closeGroupReview();root.querySelector('.stage').hidden=false;for(const el of repairLocked)el.inert=true;$('exportSheetBtn').disabled=true;S.show.original=false;repairWorking(glyph);setTool('direct');setSaveState('draft');},
+  leave:name=>{for(const el of repairLocked)el.inert=false;$('exportSheetBtn').disabled=false;const context=repairContext;repairContext=null;S.show.original=context.original;S.rt=context.rt;lastSnap=context.lastSnap;loadGlyph(Math.max(0,idx(name||context.name)));setTool(context.tool);setSaveState('saved');},
   replace:repairWorking,refresh:()=>{S.rt.weight=strokeWeight(S.glyph);refresh(true);updateHistoryBtns();},finishPen:()=>{if(penDraft)finishPen();},publish:applyInsetCandidate,status,listen});
 const correctionRecords=async()=>{const rows=await DB.run('readonly',store=>store.getAll(),'snapshots');return rows.filter(r=>r.id.startsWith('correction-')&&r.schemaVersion===1);};
 insetReview=createInsetReview({root:groupReview,core,getStyle:()=>S.libraryProperties?tokenStyle(S.libraryProperties):null,repair:entry=>guidedRepair.begin(entry),resume:()=>guidedRepair.resume(),hasDraft:()=>guidedRepair.hasDraft(),discardDraft:()=>guidedRepair.discardSaved(),clearExamples:async()=>{const records=await correctionRecords();await DB.run('readwrite',store=>{for(const r of records)store.delete(r.id);},'snapshots');status('Local correction examples cleared; artwork unchanged.');},suggestInset:async(source,stroke)=>learnedInset(await correctionRecords(),S.lib,source,stroke),exportExamples:async()=>{const records=await correctionRecords();downloadBlob('iconerd-correction-examples.json',new Blob([JSON.stringify({schemaVersion:1,exportedAt:new Date().toISOString(),examples:records.map(r=>({...r,state:exampleState(r,S.lib)}))},null,2)],{type:'application/json'}));status(`Exported ${records.length} local correction examples. Superseded examples are labeled.`);},getLibrary:()=>S.lib,getSelection:()=>new Set(librarySelection),activate:()=>{setPlace('icon');closeGroupReview({keepInset:true});root.querySelector('.stage').hidden=true;groupReview.hidden=false;},close:closeGroupReview,apply:applyInsetCandidate,status,download:async(candidate,source)=>{
