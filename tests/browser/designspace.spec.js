@@ -6,12 +6,12 @@
 import {test,expect} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
 import {unzipSync,strFromU8} from 'fflate';
-import {openDisclosures,showPlace} from './helpers.js';
+import {importPasted,openExport,showPlace} from './helpers.js';
 
 const FIXTURE=new URL('../fixtures/designspace-noop.json',import.meta.url);
-const ready=async page=>{await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await openDisclosures(page,'[data-collapse="ioH"]');await showPlace(page,'icon');};
+const ready=async page=>{await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await showPlace(page,'icon');};
 const properties=async page=>showPlace(page,'library','tokens');
-const exportsOpen=async page=>{await showPlace(page,'icon');await openDisclosures(page,'.export-options');};
+const exportsOpen=async page=>openExport(page,'library','zip');
 const icons=[
   {name:'thin-line',group:'Fixtures',weight:1.1,layers:[{id:'art',name:'Line',paint:'stroke',node:{shape:'line',x1:3,y1:12,x2:21,y2:12}}]},
   {name:'ring',group:'Fixtures',weight:1.1,layers:[{id:'ring',name:'Ring',paint:'stroke',node:{shape:'circle',cx:12,cy:12,r:6}}]},
@@ -20,7 +20,7 @@ const icons=[
     {id:'thin',name:'Thin',paint:'stroke',node:{shape:'line',x1:12,y1:4,x2:12,y2:20}}]},
 ];
 // Import replaces the library asynchronously; wait for it so later settings are not overwritten.
-const importFixtures=async page=>{await page.locator('#ioText').fill(JSON.stringify(icons));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();await page.waitForFunction(names=>{const lib=window.__gw.S.lib;return lib.length===names.length&&names.every(n=>lib.some(g=>g.name===n));},icons.map(i=>i.name));await expect(page.locator('#status')).toContainText('Replaced library');};
+const importFixtures=async page=>{await importPasted(page,JSON.stringify(icons));await page.locator('#confirmImportBtn').click();await page.waitForFunction(names=>{const lib=window.__gw.S.lib;return lib.length===names.length&&names.every(n=>lib.some(g=>g.name===n));},icons.map(i=>i.name));await expect(page.locator('#status')).toContainText('Replaced library');};
 const select=async(page,name)=>page.locator(`.lib-item[data-name="${name}"]`).click();
 const exportAll=async page=>{await exportsOpen(page);await page.locator('#exportSVGs').check();await page.locator('#exportPNGs').check();const pending=page.waitForEvent('download');await page.locator('#expAll').click();return unzipSync(await readFile(await (await pending).path()));};
 const svgFiles=files=>Object.fromEntries(Object.keys(files).filter(n=>n.endsWith('.svg')).sort().map(n=>[n,strFromU8(files[n])]));
@@ -34,7 +34,7 @@ async function noopSnapshot(page){
   await page.locator('#libraryOutputProfile').selectOption('menu-bar');
   const files=await exportAll(page);
   await select(page,'ring');
-  const pending=page.waitForEvent('download');await page.locator('#downloadSvg').click();
+  await openExport(page,'icon','svg-fixed');const pending=page.waitForEvent('download');await page.locator('#downloadSvg').click();
   const single=await readFile(await (await pending).path(),'utf8');
   return {files:Object.keys(files).filter(n=>!n.endsWith('.png')).sort(),svgs:svgFiles(files),single,strip:await page.locator('#pvLight').innerHTML()};
 }
@@ -73,7 +73,7 @@ test('curve round-trips JSON and ZIP',async({page})=>{
   const doc=JSON.parse(strFromU8(files['library.json']));
   expect(doc.libraryProperties.designspace.opticalSize.curve).toEqual([[18,1.2121],[24,1]]);
   await page.evaluate(()=>window.__gw.S.libraryProperties&&delete window.__gw.S.libraryProperties.designspace);
-  await page.locator('#ioText').fill(JSON.stringify(doc));await page.locator('#importBtn').click();
+  await importPasted(page,JSON.stringify(doc));
   await page.locator('#importReplace').check();await page.locator('#confirmImportBtn').click();
   await expect.poll(()=>page.evaluate(()=>window.__gw.S.libraryProperties?.designspace?.opticalSize?.curve)).toEqual([[18,1.2121],[24,1]]);
 });
@@ -101,7 +101,7 @@ test('single download equals ZIP at 18',async({page})=>{
   await page.locator('#libraryOutputProfile').selectOption('menu-bar');await setCurve(page,'18: 1.2121, 24: 1');
   const svgs=svgFiles(await exportAll(page));
   await select(page,'thin-line');
-  const pending=page.waitForEvent('download');await page.locator('#downloadSvg').click();
+  await openExport(page,'icon','svg-fixed');const pending=page.waitForEvent('download');await page.locator('#downloadSvg').click();
   const single=await readFile(await (await pending).path(),'utf8');
   expect(single).toBe(svgs['svg/Fixtures/thin-line-18.svg']);
 });

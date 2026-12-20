@@ -1,8 +1,8 @@
 import { readLibraryZIP } from '../../src/library-zip.js';
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import {openDisclosures,openDrawingControls,showPlace} from './helpers.js';
-const ready = async page => { await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready); await openDisclosures(page,'[data-collapse="libraryActions"]','.set-settings','[data-collapse="metadataH"]','[data-collapse="geometryH"]','[data-collapse="ioH"]','[data-collapse="solidPreviewH"]','[data-collapse="pvH"]'); await openDrawingControls(page); };
+import {importPasted,openDisclosures,openDrawingControls,openExport,showPlace} from './helpers.js';
+const ready = async page => { await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready); await openDisclosures(page,'[data-collapse="libraryActions"]','.set-settings','[data-collapse="metadataH"]','[data-collapse="geometryH"]','[data-collapse="solidPreviewH"]','[data-collapse="pvH"]'); await openDrawingControls(page); };
 test('fresh launch, Font Awesome controls, remembered library collapse, metadata search and top-right diagnostics', async ({ page }) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await ready(page);
@@ -33,10 +33,10 @@ test('file import add/replace library, atomic rejection, and single/all download
   await page.locator('#importReplace').check();await page.locator('#confirmImportBtn').click();
   await expect(page.locator('.lib-item')).toHaveCount(1);
   await expect.poll(()=>page.evaluate(() => window.__gw.S.lib[0].description)).toBe('Updated');
-  await page.locator('#ioText').fill(JSON.stringify([source, { name: 'invalid', layers: [{}] }])); await page.locator('#importBtn').click();
+  await importPasted(page, JSON.stringify([source, { name: 'invalid', layers: [{}] }]));
   await expect(page.locator('#status')).toContainText('Import:'); await expect(page.locator('.lib-item')).toHaveCount(1);
   for (const [id, count] of [['expOne', 1], ['expAll', 1]]) {
-    await openDisclosures(page,'.export-options');const downloadPromise = page.waitForEvent('download'); await page.locator(`#${id}`).click(); const download = await downloadPromise;
+    await openExport(page, id === 'expOne' ? 'icon' : 'library', 'zip');const downloadPromise = page.waitForEvent('download'); await page.locator(`#${id}`).click(); const download = await downloadPromise;
     const data = JSON.parse(readLibraryZIP(await readFile(await download.path()))); expect(data.count).toBe(count); expect(data.glyphs).toHaveLength(count);
   }
 });
@@ -61,10 +61,10 @@ test('app icon, per-layer colors, set settings, points and overlap diagnostics',
   await expect(page.locator('#drawingMode')).toHaveValue('app-icon'); await expect(page.locator('#exportSize')).toHaveValue('1024');
   await page.locator('[data-palette="circle"]').click();
   await page.evaluate(()=>{window.__gw.S.glyph.layers[1].color='#ff0000';window.__gw.commit();window.__gw.refresh(true);});
-  await page.locator('#expBaked').click(); const svg=await page.locator('#ioText').inputValue();
+  await openExport(page, 'icon', 'text'); await page.locator('#expBaked').click(); const svg=await page.locator('#ioText').inputValue();
   expect(svg).toContain('#ff0000');expect(svg).toContain('#0267e0');expect(svg).toContain('width="1024"');
   await expect(page.locator('#pvLight path[fill="#ff0000"]').first()).toHaveCount(1);
-  const pngPromise=page.waitForEvent('download');await page.locator('#downloadPng').click();const png=await pngPromise;const bytes=await readFile(await png.path());expect(bytes.readUInt32BE(16)).toBe(1024);expect(bytes.readUInt32BE(20)).toBe(1024);
+  await openExport(page, 'icon', 'png'); const pngPromise=page.waitForEvent('download');await page.locator('#downloadPng').click();const png=await pngPromise;const bytes=await readFile(await png.path());expect(bytes.readUInt32BE(16)).toBe(1024);expect(bytes.readUInt32BE(20)).toBe(1024);
   await showPlace(page,'library','tokens'); await page.locator('#setThicknessEnabled').check(); await page.locator('#setRoundingEnabled').check();
   await page.locator('#setEndRoundingEnabled').check();
   expect(await page.evaluate(()=>window.__gw.S.lib.every(g=>g.setStyle.thickness===1.6&&g.setStyle.rounding===0.5))).toBe(true); await showPlace(page,'icon');
@@ -74,8 +74,8 @@ test('app icon, per-layer colors, set settings, points and overlap diagnostics',
 });
 test('corner rounding controls stroke joins and caps across canvas, previews and exports, and disabling restores choices', async ({ page }) => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'rounding-check', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'path', d: 'M4 16L12 4L20 16', cap: 'butt' } }] }));
-  await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await importPasted(page, JSON.stringify({ name: 'rounding-check', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'path', d: 'M4 16L12 4L20 16', cap: 'butt' } }] }));
+  await page.locator('#confirmImportBtn').click();
   await page.locator('[data-cap="square"]').click();
   await page.locator('[data-join="miter"]').click();
   const canvas = page.locator('#gLayers path').first();
@@ -87,7 +87,7 @@ test('corner rounding controls stroke joins and caps across canvas, previews and
   await expect(canvas).toHaveAttribute('stroke-linejoin', 'round');
   const previewStyle = () => page.locator('#pvLight path').first().evaluate(path => ({ cap: getComputedStyle(path).strokeLinecap, join: getComputedStyle(path).strokeLinejoin }));
   expect(await previewStyle()).toEqual({ cap: 'butt', join: 'round' });
-  await showPlace(page,'icon'); await page.locator('#expSvg').click();
+  await showPlace(page,'icon'); await openExport(page, 'icon', 'text'); await page.locator('#expSvg').click();
   expect(await page.locator('#ioText').inputValue()).toContain('stroke-linecap:butt;stroke-linejoin:round');
   await page.locator('#expBaked').click();
   expect(await page.locator('#ioText').inputValue()).toContain('stroke-linecap="butt" stroke-linejoin="round"');
@@ -99,12 +99,12 @@ test('corner rounding controls stroke joins and caps across canvas, previews and
 });
 const importTree = async page => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'tree-check', layers: [{ id: 'art', name: 'Artwork', paint: 'fill', node: { op: 'union', name: 'Root', children: [
+  await importPasted(page, JSON.stringify({ name: 'tree-check', layers: [{ id: 'art', name: 'Artwork', paint: 'fill', node: { op: 'union', name: 'Root', children: [
     { shape: 'rect', name: 'Subject', x: 2, y: 2, w: 20, h: 20 },
     { shape: 'circle', name: 'Cutout', cx: 12, cy: 12, r: 4 },
     { op: 'union', name: 'Details', children: [{ shape: 'circle', name: 'Dot', cx: 5, cy: 5, r: 1 }] },
   ] } }] }));
-  await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await page.locator('#confirmImportBtn').click();
 };
 test('right-click targets the item, changes group type/symmetry and makes an editable cutter with undo', async ({ page }) => {
   await importTree(page);
@@ -201,10 +201,10 @@ test('View grid density changes displayed lines independently of snapping and su
 });
 test('Radius rounds joined strokes and the isolated view agrees with the canvas', async ({ page }) => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'joined-stroke', layers: [{ id: 'stroke', paint: 'stroke', node: { op: 'union', children: [
+  await importPasted(page, JSON.stringify({ name: 'joined-stroke', layers: [{ id: 'stroke', paint: 'stroke', node: { op: 'union', children: [
     { shape: 'line', x1: 4, y1: 4, x2: 16, y2: 4 }, { shape: 'line', x1: 16, y1: 4, x2: 16, y2: 20 },
   ] } }] }));
-  await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await page.locator('#confirmImportBtn').click();
   await showPlace(page,'library','tokens'); await page.locator('#setRoundingEnabled').check();
   await page.locator('#setEndRoundingEnabled').check();
   await page.locator('#setRounding').fill('2'); await page.locator('#setRounding').press('Tab');
@@ -232,8 +232,8 @@ test('desktop/mobile layout and dark theme remain readable', async ({ page }) =>
 
 test('source anchor selection and rounding tags change individual stroke tips with undo and persistence', async ({ page }) => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'tagged-tips', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'pen', name: 'Stem', pts: [{ x: 12, y: 5 }, { x: 12, y: 20 }] } }] }));
-  await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await importPasted(page, JSON.stringify({ name: 'tagged-tips', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'pen', name: 'Stem', pts: [{ x: 12, y: 5 }, { x: 12, y: 20 }] } }] }));
+  await page.locator('#confirmImportBtn').click();
   await showPlace(page,'library','tokens'); await page.locator('#setRoundingEnabled').check();
   await page.locator('#setEndRoundingEnabled').check();
   await page.locator('#setEndRounding').fill('0.1'); await page.locator('#setEndRounding').press('Tab');
@@ -277,8 +277,8 @@ test('tip radius changes rendered pixels in runtime and baked SVG', async ({ pag
 
 test('corner and line-end radii are independent', async ({ page }) => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({ name: 'independent-radii', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'pen', pts: [{ x: 4, y: 4 }, { x: 16, y: 4 }, { x: 16, y: 20 }] } }] }));
-  await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await importPasted(page, JSON.stringify({ name: 'independent-radii', layers: [{ id: 'stroke', paint: 'stroke', node: { shape: 'pen', pts: [{ x: 4, y: 4 }, { x: 16, y: 4 }, { x: 16, y: 20 }] } }] }));
+  await page.locator('#confirmImportBtn').click();
   await showPlace(page,'library','tokens'); await page.locator('#setEndRoundingEnabled').check();
   const path = page.locator('#gLayers > path').first();
   const tip = page.locator('#gLayers [data-stroke-tip] path').first();
@@ -316,7 +316,7 @@ test('Use as cutter toggles back to normal geometry from the context menu and in
 const screenPoint = (page, x, y) => page.evaluate(({x,y}) => { const svg=document.querySelector('#canvas'),point=svg.createSVGPoint();point.x=x;point.y=y;const screen=point.matrixTransform(svg.getScreenCTM());return {x:screen.x,y:screen.y}; },{x,y});
 test('Direct selection selects and moves multiple anchors independently from object selection', async ({page}) => {
   await ready(page);
-  await page.locator('#ioText').fill(JSON.stringify({name:'direct-fixture',layers:[{id:'lines',paint:'stroke',node:{op:'union',children:[{shape:'pen',name:'Bent line',pts:[{x:4,y:4},{x:12,y:4},{x:12,y:12},{x:20,y:12}]}]}}]}));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();await expect(page.locator('#hdrName')).toHaveText('direct-fixture');
+  await importPasted(page, JSON.stringify({name:'direct-fixture',layers:[{id:'lines',paint:'stroke',node:{op:'union',children:[{shape:'pen',name:'Bent line',pts:[{x:4,y:4},{x:12,y:4},{x:12,y:12},{x:20,y:12}]}]}}]}));await page.locator('#confirmImportBtn').click();await expect(page.locator('#hdrName')).toHaveText('direct-fixture');
   await page.locator('#canvas').focus();await page.keyboard.press('v');
   const start=await screenPoint(page,4,4);await page.mouse.click(start.x,start.y);
   expect(await page.evaluate(()=>window.__gw.S.sel[0].p)).toEqual([]);
@@ -334,7 +334,7 @@ test('Direct selection selects and moves multiple anchors independently from obj
   await page.keyboard.press('p');await expect(page.locator('[data-tool="pen"]')).toHaveAttribute('aria-pressed','true');
 });
 test('rounded, square and disconnected anchors have circle, square and diamond markers', async ({page}) => {
-  await ready(page);await page.locator('#ioText').fill(JSON.stringify({name:'marker-fixture',setStyle:{rounding:1,endRounding:0},layers:[{id:'stroke',paint:'stroke',node:{shape:'pen',name:'Markers',pts:[{x:4,y:4},{x:12,y:4},{x:12,y:12,in:[0,-1],out:[1,0]},{x:20,y:12}]}}]}));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await ready(page);await importPasted(page, JSON.stringify({name:'marker-fixture',setStyle:{rounding:1,endRounding:0},layers:[{id:'stroke',paint:'stroke',node:{shape:'pen',name:'Markers',pts:[{x:4,y:4},{x:12,y:4},{x:12,y:12,in:[0,-1],out:[1,0]},{x:20,y:12}]}}]}));await page.locator('#confirmImportBtn').click();
   await page.locator('[data-source-point="0::0"]').click();
   await expect(page.locator('#gSel [data-anchor="0"]')).toHaveAttribute('data-point-kind','square');
   await expect(page.locator('#gSel [data-anchor="1"]')).toHaveAttribute('data-point-kind','circle');
@@ -362,7 +362,7 @@ test('import originals reset after reload and exported archives retain baselines
   await page.locator('#iconDescription').fill('Edited description');await page.locator('#iconDescription').press('Tab');
   await page.waitForTimeout(400);await page.reload();await page.waitForFunction(()=>window.__gw?.ready);
   await expect(page.locator('#revertBtn')).toBeEnabled();
-  await openDisclosures(page,'.export-options');const pending=page.waitForEvent('download');await page.locator('#expOne').click();const archive=JSON.parse(readLibraryZIP(await readFile(await(await pending).path())));
+  await openExport(page, 'icon', 'zip');const pending=page.waitForEvent('download');await page.locator('#expOne').click();const archive=JSON.parse(readLibraryZIP(await readFile(await(await pending).path())));
   expect(archive.originals[0].description).toBeUndefined();expect(archive.glyphs[0].description).toBe('Edited description');
   await page.locator('#revertBtn').click();await expect(page.locator('#iconDescription')).toHaveValue('');await page.locator('#undoBtn').click();await expect(page.locator('#iconDescription')).toHaveValue('Edited description');
   await showPlace(page,'library','organize');await page.locator('#resetLibraryBtn').click();await expect(page.locator('#iconDescription')).toHaveValue('');
@@ -373,7 +373,7 @@ test('import originals reset after reload and exported archives retain baselines
 });
 
 test('Direct selection extends across paths without moving unselected anchors',async({page})=>{
-  await ready(page);await page.locator('#ioText').fill(JSON.stringify({name:'multiple-path-points',layers:[{id:'lines',paint:'stroke',node:{op:'union',children:[{shape:'pen',name:'Upper line',pts:[{x:4,y:4},{x:20,y:4}]},{shape:'pen',name:'Lower line',pts:[{x:4,y:20},{x:20,y:20}]}]}}]}));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();
+  await ready(page);await importPasted(page, JSON.stringify({name:'multiple-path-points',layers:[{id:'lines',paint:'stroke',node:{op:'union',children:[{shape:'pen',name:'Upper line',pts:[{x:4,y:4},{x:20,y:4}]},{shape:'pen',name:'Lower line',pts:[{x:4,y:20},{x:20,y:20}]}]}}]}));await page.locator('#confirmImportBtn').click();
   await expect(page.locator('#hdrName')).toHaveText('multiple-path-points');await page.locator('[data-source-point="0:0:0"]').click();
   const point=await screenPoint(page,4,20);await page.keyboard.down('Shift');await page.mouse.click(point.x,point.y);await page.keyboard.up('Shift');
   await expect(page.locator('#gSel [data-anchor][data-selected="true"]')).toHaveCount(2);await page.keyboard.press('ArrowRight');
@@ -409,7 +409,7 @@ test('primary groups organize library and ZIP folders; tags search, collapsed gr
  const section=page.locator('.lib-group[data-group="Navigation/Arrows"]');await section.locator('summary').click();await expect(section).not.toHaveAttribute('open');
  await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await expect(section).not.toHaveAttribute('open');await page.locator('#libSearch').fill('table');await expect(section).toHaveAttribute('open');await page.locator('#libSearch').fill('');
  await showPlace(page,'library','organize');await page.locator('#organizeLibraryBtn').click();await expect(page.locator('#organizeSummary')).toContainText('Navigation/Arrows: 3');await page.locator('#applyOrganizeBtn').click();await expect(page.locator('.lib-group')).toHaveCount(1);await expect(page.locator('#status')).toContainText('Name-based');
- await openDisclosures(page,'.export-options');await page.locator('#exportRoot').fill('icons');await page.locator('#exportRoot').press('Tab');
+ await openExport(page, 'library', 'zip');await page.locator('#exportRoot').fill('icons');await page.locator('#exportRoot').press('Tab');
  const pending=page.waitForEvent('download');await page.locator('#expAll').click();const download=await pending;expect(download.suggestedFilename()).toMatch(/\.zip$/);const bytes=await readFile(await download.path());
  const exported=JSON.parse(readLibraryZIP(bytes));expect(exported.glyphs.filter(icon=>icon.group==='Navigation/Arrows')).toHaveLength(4);
  // Import the ZIP through the real picker flow and cancel first: no library mutation.
@@ -435,7 +435,7 @@ test('library toggle selection and shown selection respect search; canvas Delete
 test('empty library stays empty across reload; restoring deleted collisions keeps newer imports',async({page})=>{
  await ready(page);const original=await page.evaluate(()=>structuredClone(window.__gw.S.lib[0]));await page.locator('#selectShownIconsBtn').click();await page.locator('#deleteIconsBtn').click();await expect(page.locator('.lib-item')).toHaveCount(0);
  await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await expect(page.locator('.lib-item')).toHaveCount(0);await expect(page.locator('#restoreIconsBtn')).toBeEnabled();
- original.description='Newer imported version';await page.locator('#ioText').fill(JSON.stringify(original));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();await expect(page.locator('.lib-item')).toHaveCount(1);
+ original.description='Newer imported version';await importPasted(page, JSON.stringify(original));await page.locator('#confirmImportBtn').click();await expect(page.locator('.lib-item')).toHaveCount(1);
  await page.locator('#restoreIconsBtn').click();await page.locator('#selectAllDeletedBtn').click();await page.locator('#restoreSelectedIconsBtn').click();await expect(page.locator('.lib-item')).toHaveCount(5);expect(await page.evaluate(()=>window.__gw.S.lib.find(icon=>icon.name==='arrow-right').description)).toBe('Newer imported version');expect(await page.evaluate(()=>window.__gw.S.lib.find(icon=>icon.name==='arrow-right-2').description)).toBeUndefined();
  await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await expect(page.locator('.lib-item')).toHaveCount(5);
 });
@@ -453,7 +453,7 @@ test('group review arrow takes over drawing plane and highlights reconstruction 
 });
 
 test('EDS reconstruction matching keeps starter arrows separate from renamed imported arrows',async({page})=>{
- await ready(page);const source=await page.evaluate(()=>structuredClone(window.__gw.S.lib[0]));source.eds={iou24:1,iou96:1};await page.locator('#ioText').fill(JSON.stringify(source));await page.locator('#importBtn').click();await page.locator('#confirmImportBtn').click();await expect(page.locator('#hdrName')).toHaveText('arrow-right-2');
+ await ready(page);const source=await page.evaluate(()=>structuredClone(window.__gw.S.lib[0]));source.eds={iou24:1,iou96:1};await importPasted(page, JSON.stringify(source));await page.locator('#confirmImportBtn').click();await expect(page.locator('#hdrName')).toHaveText('arrow-right-2');
  const report=await page.evaluate(()=>({format:'glyph-workbench-reconstruction',version:1,sourceProject:'eds-icons',entries:[{name:'arrow-right',status:'existing',reason:'Existing paths',sourceSignature:JSON.stringify(window.__gw.core.resolve(window.__gw.S.glyph).map(layer=>({id:layer.id,paint:layer.paint,d:layer.d}))),candidate:null}]}));
  await page.locator('#impFile').setInputFiles({name:'eds-review.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(report))});await page.locator('#confirmImportBtn').click();await expect(page.locator('#status')).toContainText('Attached 1');
  expect(await page.evaluate(()=>window.__gw.S.lib.find(g=>g.name==='arrow-right').reconstruction)).toBeUndefined();expect(await page.evaluate(()=>window.__gw.S.lib.find(g=>g.name==='arrow-right-2').reconstruction.status)).toBe('existing');
