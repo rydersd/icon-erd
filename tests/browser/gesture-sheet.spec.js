@@ -96,7 +96,6 @@ test('the shortcuts section shows custom bindings after a rebind', async ({ page
 
 test('? is ignored in text fields and while another dialog or menu is open', async ({ page }) => {
   await ready(page); await openWithKey(page); await expect(sheet(page)).toBeVisible(); await closeSheet(page);
-  await showPlace(page, 'library', 'icons');
   for (const locator of [page.locator('#libSearch'), page.locator('#libFilter')]) {
     await locator.focus(); await page.keyboard.press('?'); await expect(sheet(page)).not.toHaveJSProperty('open', true);
   }
@@ -107,8 +106,8 @@ test('? is ignored in text fields and while another dialog or menu is open', asy
 });
 
 test('? opens the gesture sheet in the Library place', async ({ page }) => {
-  await ready(page); await showPlace(page, 'library', 'icons');
-  await page.locator('#libraryPlace nav [data-library-section="icons"]').focus(); await page.keyboard.press('?');
+  await ready(page); await showPlace(page, 'library', 'tokens');
+  await page.locator('#libraryPlace nav [data-library-section="tokens"]').focus(); await page.keyboard.press('?');
   await expect(sheet(page)).toBeVisible();
 });
 
