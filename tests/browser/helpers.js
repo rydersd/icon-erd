@@ -30,7 +30,7 @@ export async function openExport(page, scope, format) {
   const sheetButton = page.locator('#exportSheetBtn');
   if (await sheetButton.count()) {
     const sheet = page.locator('dialog#exportSheet');
-    if (!await sheet.getAttribute('open')) await sheetButton.click();
+    if (await sheet.getAttribute('open') === null) await sheetButton.click();
     await sheet.locator(`input[name="exportScope"][value="${scope}"]`).check();
     await sheet.locator(`input[name="exportFormat"][value="${format}"]`).check();
     return sheet;
@@ -46,7 +46,10 @@ export async function importPasted(page, text) {
 
 export async function closeExport(page) {
   const sheet = page.locator('dialog#exportSheet[open]');
-  if (await sheet.count()) await page.keyboard.press('Escape');
+  if (await sheet.count()) {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog#exportSheet')?.open);
+  }
 }
 
 export async function openDrawingControls(page) {

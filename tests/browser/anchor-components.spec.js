@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {openDisclosures,openDrawingControls,openExport,showPlace} from './helpers.js';
+import {closeExport,openDisclosures,openDrawingControls,openExport,showPlace} from './helpers.js';
 const ready=async page=>{await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await openDisclosures(page,'[data-collapse="libraryActions"]');await openDrawingControls(page);};
 const screen=async(page,x,y)=>page.evaluate(({x,y})=>{const c=document.querySelector('#canvas'),p=c.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(c.getScreenCTM());return {x:q.x,y:q.y};},{x,y});
 const fixture=async page=>page.evaluate(async()=>{
@@ -27,7 +27,7 @@ test('duplicate creates a separately stored component and edits update every ins
  const placement=await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.component.origin);
  await page.evaluate(()=>{const w=window.__gw;w.S.glyph.layers[0].node.pts[1].y+=1;w.commit();w.refresh(true);});
  expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.pts[1].y)).toBe(5);expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.component.origin)).toEqual(placement);
- await page.evaluate(()=>window.__gw.flushSaves());await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await openExport(page,'icon','text');await page.locator('#expJson').click();const doc=JSON.parse(await page.locator('#ioText').inputValue());expect(doc.components).toHaveLength(1);expect(doc.components[0].node.component).toBeUndefined();
+ await page.evaluate(()=>window.__gw.flushSaves());await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await openExport(page,'icon','text');await page.locator('#expJson').click();const doc=JSON.parse(await page.locator('#ioText').inputValue());expect(doc.components).toHaveLength(1);expect(doc.components[0].node.component).toBeUndefined();await closeExport(page);
  await page.evaluate(()=>window.__gw.loadGlyph(0));await page.locator('#undoBtn').click();expect(await page.evaluate(()=>window.__gw.S.glyph.layers[0].node.pts[1].y)).toBe(4);expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.pts[1].y)).toBe(4);
 });
 test('named library checkpoints restore complete libraries and retain the pre-restore set as a safety version',async({page})=>{

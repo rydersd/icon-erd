@@ -19,6 +19,11 @@ const download = async (page, selector) => {
   return { filename: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 };
 const pngSize = bytes => ({ width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) });
+const withoutVolatileExportFields = text => {
+  const value = JSON.parse(text);
+  delete value.exportedAt;
+  return value;
+};
 
 test('Export… opens the sheet with focus on the scope and Escape returns focus to the button', async ({ page }) => {
   await boot(page);
@@ -68,17 +73,17 @@ test('ZIP options appear only for ZIP and keep their stored values after reload'
 
 test('Export ZIP for each scope downloads the same file name pattern as before', async ({ page }) => {
   await boot(page);
-  await openSheet(page);
-  for (const [scope, id] of [['icon', '#expOne'], ['edited', '#expEdited'], ['library', '#expAll']]) {
+  for (const [scope, exportScope, id] of [['icon', 'one', '#expOne'], ['edited', 'edited', '#expEdited'], ['library', 'all', '#expAll']]) {
+    await openSheet(page);
     await choose(page, scope, 'zip');
-    expect((await download(page, id)).filename).toMatch(new RegExp(`^glyph-library-${scope}-\\d{8}-\\d{6}\\.zip$`));
+    expect((await download(page, id)).filename).toMatch(new RegExp(`^glyph-library-${exportScope}-\\d{8}-\\d{6}\\.zip$`));
   }
 });
 
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: JSON', async ({ page }) => {
   await boot(page); await openSheet(page); await choose(page, 'icon', 'json');
   await page.locator('#expJson').click();
-  await expect(page.locator('#ioText')).toHaveValue(await readFile(golden('json.txt'), 'utf8'));
+  expect(withoutVolatileExportFields(await page.locator('#ioText').inputValue())).toEqual(withoutVolatileExportFields(await readFile(golden('json.txt'), 'utf8')));
 });
 
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: SVG, live', async ({ page }) => {
@@ -106,9 +111,10 @@ test('SVG, PNG, JSON and Text formats produce the same output as the old buttons
 });
 
 test('SVG, PNG, JSON and Text formats produce the same output as the old buttons: ZIP entries', async ({ page }) => {
-  await boot(page); await openSheet(page);
+  await boot(page);
   const expected = JSON.parse(await readFile(golden('zip-entries.json'), 'utf8'));
   for (const [scope, id, key] of [['icon', '#expOne', 'one'], ['edited', '#expEdited', 'edited'], ['library', '#expAll', 'all']]) {
+    await openSheet(page);
     await choose(page, scope, 'zip');
     expect(Object.keys(unzipSync((await download(page, id)).bytes)).sort()).toEqual(expected[key]);
   }
@@ -127,7 +133,7 @@ test('the export shortcut opens the sheet and is ignored while another dialog or
   await boot(page);
   await page.keyboard.press('Meta+Alt+E'); await expect(sheet(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await showPlace(page, 'library', 'versions');
   await page.locator('#libraryVersionsBtn').click(); await expect(page.locator('#libraryVersionsDialog')).toBeVisible();
   await page.keyboard.press('Meta+Alt+E'); await expect(sheet(page)).not.toBeVisible();
 });
