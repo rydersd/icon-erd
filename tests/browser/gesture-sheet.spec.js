@@ -133,9 +133,25 @@ test('the Library shortcuts link closes the sheet and shows the shortcuts sectio
   await ready(page); await page.locator('#gestureSheetBtn').click();
   await page.locator('#gestureShortcutsLink').click(); await expect(sheet(page)).not.toHaveJSProperty('open', true);
   await expect(page.locator('#libraryPlace')).toBeVisible(); await expect(page.locator('#shortcutFields')).toBeVisible();
+  await expect(page.locator('#libraryPlace nav [data-library-section="shortcuts"]')).toBeFocused();
 });
 
 test('the area status sentence is unchanged', async ({ page }) => {
   await ready(page); await page.evaluate(() => window.__gw.setTool('area'));
   await expect(page.locator('#status')).toHaveText(AREA_STATUS);
+});
+
+test('the sheet opens at its title and the button announces it', async ({ page }) => {
+  await ready(page);
+  await expect(page.locator('#gestureSheetBtn')).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(page.locator('#gestureSheetBtn')).toHaveAttribute('aria-keyshortcuts', '?');
+  await page.locator('#gestureSheetBtn').click();
+  await expect(page.locator('#gestureSheetTitle')).toBeInViewport();
+  await expect(sheet(page)).toContainText('⌘-scroll zooms');
+  expect((await sheet(page).textContent()).split('⌘-scroll zooms').length - 1).toBe(1);
+});
+
+test('the Library shortcuts link is unavailable during guided repair', async ({ page }) => {
+  await repair(page); await page.locator('#gestureSheetBtn').click();
+  await expect(page.locator('#gestureShortcutsLink')).toBeDisabled();
 });
