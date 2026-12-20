@@ -626,7 +626,10 @@ listen(exportSheet, 'change', event => {
   const choice = currentExportSheetChoice();
   syncExportSheet(input.name === 'exportScope' ? input.value : choice.scope, input.name === 'exportFormat' ? input.value : choice.format);
 });
-listen($('exportTokensFromSheet'), 'click', () => $('exportTokensBtn').click());
+listen($('exportTokensFromSheet'), 'click', () => {
+  $('exportTokensBtn').click();
+  closeExportSheet();
+});
 syncExportSheet('icon', 'zip', false);
 
 // ---------- geometry helpers ----------
@@ -3644,10 +3647,10 @@ $('importBtn').onclick = () => { closeExportSheet(); requestLibraryImport(io.val
 const outputSize=()=>{const output=S.libraryProperties?.output;return output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : S.glyph.exportSize || 24;};
 const outputGlyph=(size=outputSize())=>{const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined;return variantGlyphs([S.glyph],S.lib,core,output,{evaluate})[0];};
 const bakedSVG = (useColorTokens=false) => {const glyph=outputGlyph();return core.toSVG(glyph, { mode: 'baked', weight:S.libraryProperties?.designspace?strokeWeight(glyph):S.rt.weight, cap: S.rt.cap, join: S.rt.join,size:outputSize(),useColorTokens });};
-$('downloadSvg').onclick = () => {try{if (penDraft) finishPen();const glyph=outputGlyph();downloadBlob(`${glyph.name.replace(/[^a-z0-9_-]+/gi,'-')}.svg`, new Blob([bakedSVG(true)], { type: 'image/svg+xml' })); status('Downloaded SVG.');}catch(error){status(error.message,true);} };
+$('downloadSvg').onclick = () => {try{if (penDraft) finishPen();const glyph=outputGlyph();downloadBlob(`${glyph.name.replace(/[^a-z0-9_-]+/gi,'-')}.svg`, new Blob([bakedSVG(true)], { type: 'image/svg+xml' })); closeExportSheet(); status('Downloaded SVG.');}catch(error){status(error.message,true);} };
 $('downloadPng').onclick = async () => {
   if (penDraft) finishPen();
-  try { const size = outputSize(); downloadBlob(`${outputGlyph().name.replace(/[^a-z0-9_-]+/gi,'-')}-${size}.png`, await svgToPNG(bakedSVG(), size)); status(`Downloaded ${size} × ${size} PNG.`); }
+  try { const size = outputSize(); downloadBlob(`${outputGlyph().name.replace(/[^a-z0-9_-]+/gi,'-')}-${size}.png`, await svgToPNG(bakedSVG(), size)); closeExportSheet(); status(`Downloaded ${size} × ${size} PNG.`); }
   catch (error) { status(error.message, true); }
 };
 async function exportLibrary(scope) {
@@ -3661,6 +3664,7 @@ async function exportLibrary(scope) {
     const variantCache=new Map(),sizeSVG=designspace?(glyph,size)=>{const source=glyph.generatedFrom?S.lib.find(candidate=>candidate.name===glyph.generatedFrom)||glyph:glyph,evaluate=candidate=>atSize(candidate,designspace,outputAt(size)),key=`${source.name}\u0000${size}`;if(!variantCache.has(key))variantCache.set(key,variantGlyphs([source],S.lib,core,output,{evaluate}));const evaluated=variantCache.get(key).find(candidate=>candidate.name===glyph.name),rendered=evaluated||evaluate(source);return core.toSVG(rendered,{mode:'baked',weight:strokeWeight(rendered),size,useColorTokens:true});}:undefined;
     const data = await libraryZIP(libraryDocument(glyphs, scope, ORIG, S.components,S.libraryProperties), svgForGlyph, { structure: $('exportStructure').value, root: $('exportRoot').value, includeSVG: $('exportSVGs').checked,renderGlyphs,includePNG:$('exportPNGs').checked,sizeSVG,rasterize:async(svg,size)=>new Uint8Array(await (await svgToPNG(svg.replace(/var\(--[\w-]+,\s*(#[0-9a-f]{6})\)/gi,'$1'),size)).arrayBuffer()) });
     downloadBlob(`glyph-library-${scope}-${stamp}.zip`, new Blob([data], { type: 'application/zip' }));
+    closeExportSheet();
   } catch (error) { status(`Export: ${error.message}`, true); return; }
   status(`Exported ${glyphs.length} glyph${glyphs.length === 1 ? '' : 's'}.`);
 }

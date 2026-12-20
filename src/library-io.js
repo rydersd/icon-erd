@@ -23,7 +23,7 @@ export function normalizeGlyph(input) {
   if (!input || typeof input !== 'object' || typeof input.name !== 'string' || !input.name.trim()) throw new Error('Each icon needs a name');
   for(const layer of input.layers||[])for(const key of ['strokeWidth','rounding','endRounding'])if(layer[key]!=null&&!Number.isFinite(layer[key]))throw Error(`${input.name}: invalid layer ${key}`);
   if(input.strokeOverride!=null && (!Number.isFinite(input.strokeOverride)||input.strokeOverride<.1||input.strokeOverride>8))throw Error(`${input.name}: invalid stroke override`);
-  if (!Array.isArray(input.layers) || !input.layers.length || input.layers.length > 128) throw new Error(`${input.name}: expected 1–128 layers`);
+  if (!Array.isArray(input.layers) || input.layers.length > 128) throw new Error(`${input.name}: expected 0–128 layers`);
   const preflight=(node,depth=0)=>{if(!node||depth>32)return;if(node.fusion!=null)validateFusion(node.fusion);(node.children||[]).forEach(child=>preflight(child,depth+1));};
   input.layers.forEach(layer=>preflight(layer.node));
   const glyph = clone(input);
