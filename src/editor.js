@@ -576,16 +576,19 @@ showLibrarySection(librarySection);
 setPlace('icon');
 
 // Export is one surface, but its last choice belongs to the current library rather
-// than to the editor chrome. The other export preferences use localStorage too.
+// than to the editor chrome. The browser holds one library, so one stored choice is
+// that library's; replacing the library by import forgets it (forgetExportSheetPreference).
 const EXPORT_FORMATS = { icon: ['zip', 'svg-live', 'svg-fixed', 'png', 'json', 'text'], edited: ['zip'], library: ['zip', 'tokens'] };
 const exportSheet = $('exportSheet');
 let exportSheetOpener = null;
-const exportSheetLibraryKey = () => S.lib.map(glyph => glyph.name).sort().join('\u0000');
 function readExportSheetPreference() {
-  try { return JSON.parse(localStorage.getItem('gw-export-sheet') || '{}')[exportSheetLibraryKey()] || null; } catch { return null; }
+  try { return JSON.parse(localStorage.getItem('gw-export-sheet') || 'null'); } catch { return null; }
 }
 function saveExportSheetPreference(scope, format) {
-  try { const saved = JSON.parse(localStorage.getItem('gw-export-sheet') || '{}'); saved[exportSheetLibraryKey()] = { scope, format }; localStorage.setItem('gw-export-sheet', JSON.stringify(saved)); } catch {}
+  try { localStorage.setItem('gw-export-sheet', JSON.stringify({ scope, format })); } catch {}
+}
+function forgetExportSheetPreference() {
+  try { localStorage.removeItem('gw-export-sheet'); } catch {}
 }
 function syncExportSheet(scope, requestedFormat, persist = true) {
   const formats = EXPORT_FORMATS[scope];
@@ -3759,6 +3762,7 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
       await restoreLibraryVersion({name:fileName || 'Imported library',current:result.names[0],document}, {
         checkpointName:`Before replacing library with ${fileName || 'icons'}`,
         message:`Replaced library with ${result.added} icons from ${fileName || 'JSON'}; ${removed} previous icons retained in Library versions.`});
+      forgetExportSheetPreference();
       return {...result,removed};
     } catch(error) { status(`Import: ${error.message}`,true);return null; }
   }

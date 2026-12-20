@@ -361,7 +361,7 @@ export function WorkbenchShell() {
           <section className="export-sheet-content" data-export-formats="svg-fixed text"><Button className="btn" id="expBaked" data-icon-ui="export">SVG, fixed</Button><Button className="btn" id="downloadSvg" data-icon-ui="export">Download SVG</Button></section>
           <section className="export-sheet-content" data-export-formats="png"><Button className="btn" id="downloadPng" data-icon-ui="export">Download PNG</Button></section>
           <section className="export-sheet-content" data-export-formats="json text"><Button className="btn" id="expJson" data-icon-ui="export">JSON</Button></section>
-          <section className="export-sheet-content" data-export-formats="text">
+          <section className="export-sheet-content" data-export-formats="svg-live svg-fixed json text">
             <div className="pad"><textarea id="ioText" spellCheck="false" aria-label="Export / import text" rows="8"></textarea></div>
             <div className="row"><Button className="btn" id="copyBtn" data-icon-ui="duplicate">Copy</Button><Button className="btn" id="importBtn" title="Parse the textarea as glyph JSON and load it" data-icon-ui="import">Import pasted JSON</Button></div>
             <div className="pad lbl mono" id="statsLine"></div>
