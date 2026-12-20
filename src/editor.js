@@ -2603,22 +2603,28 @@ function renderGestureShortcuts() {
 function closeGestureSheet() {
   if (gestureSheet.open) gestureSheet.close();
 }
-function openGestureSheet() {
+function openGestureSheet(opener = document.activeElement) {
   if (document.querySelector('dialog[open], .floating-panel:not([hidden])')) return;
-  gestureSheetOpener = document.activeElement;
+  gestureSheetOpener = opener;
   renderGestureShortcuts();
+  $('gestureShortcutsLink').disabled = !!(guidedRepair?.active || guidedRepair?.busy);
   gestureSheet.showModal();
+  gestureSheet.scrollTop = 0;
+  $('gestureSheetTitle').focus({ preventScroll: true });
 }
 listen(gestureSheet, 'close', () => {
   if (gestureSheetOpener?.isConnected) gestureSheetOpener.focus({ preventScroll: true });
   gestureSheetOpener = null;
 });
-listen($('gestureSheetBtn'), 'click', openGestureSheet);
+listen($('gestureSheetBtn'), 'click', event => openGestureSheet(event.currentTarget));
 listen($('closeGestureSheetBtn'), 'click', closeGestureSheet);
 listen($('gestureShortcutsLink'), 'click', () => {
+  if (guidedRepair?.active || guidedRepair?.busy) return;
+  gestureSheetOpener = null;
   closeGestureSheet();
   setPlace('library');
   showLibrarySection('shortcuts');
+  root.querySelector('#libraryPlace nav [data-library-section="shortcuts"]')?.focus({ preventScroll: true });
 });
 $('resetShortcuts').onclick = () => { shortcuts = { ...DEFAULT_SHORTCUTS }; try { localStorage.removeItem('gw-shortcuts'); } catch {} renderShortcuts(); status('Default shortcuts restored.'); };
 renderShortcuts();
