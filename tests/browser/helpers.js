@@ -1,4 +1,5 @@
 export async function showPlace(page, place, section) {
+  await closeExport(page);
   const current = await page.locator('main.app').getAttribute('data-place');
   const libraryClosed = place === 'library' && !await page.locator('#libraryPlace').isVisible();
   if (current !== place || libraryClosed) await page.getByRole('group', { name: 'Place', exact: true }).getByRole('button', { name: place === 'library' ? 'Library' : 'Icon', exact: true }).click();
@@ -67,7 +68,8 @@ export async function revealControl(page, selector) {
     '#expJson': ['icon', 'text'], '#expSvg': ['icon', 'text'], '#expBaked': ['icon', 'text'], '#downloadSvg': ['icon', 'svg-fixed'], '#downloadPng': ['icon', 'png'],
     '#copyBtn': ['icon', 'text'], '#importBtn': ['icon', 'text'], '#ioText': ['icon', 'text'], '#statsLine': ['icon', 'text'],
   };
-  if (exportLocations[selector] && await page.locator('#exportSheetBtn').count()) await openExport(page, ...exportLocations[selector]);
+  if (exportLocations[selector] && await page.locator('#exportSheetBtn').count()) { await openExport(page, ...exportLocations[selector]); return control; }
+  await closeExport(page);
   await revealPlaceFor(page, control);
   const disclosures = control.locator('xpath=ancestor::details');
   for (let index = 0; index < await disclosures.count(); index++) {

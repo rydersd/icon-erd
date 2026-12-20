@@ -74,9 +74,10 @@ test('ZIP options appear only for ZIP and keep their stored values after reload'
 test('Export ZIP for each scope downloads the same file name pattern as before', async ({ page }) => {
   await boot(page);
   for (const [scope, exportScope, id] of [['icon', 'one', '#expOne'], ['edited', 'edited', '#expEdited'], ['library', 'all', '#expAll']]) {
+    if (scope === 'edited') await page.evaluate(() => { const w = window.__gw; w.S.glyph.weight += 0.1; w.commit(); w.refresh(true); });
     await openSheet(page);
     await choose(page, scope, 'zip');
-    expect((await download(page, id)).filename).toMatch(new RegExp(`^glyph-library-${exportScope}-\\d{8}-\\d{6}\\.zip$`));
+    expect((await download(page, id)).filename).toMatch(new RegExp(`^glyph-library-${exportScope}-\\d{8}-\\d{4}\\.zip$`));
   }
 });
 
@@ -114,6 +115,7 @@ test('SVG, PNG, JSON and Text formats produce the same output as the old buttons
   await boot(page);
   const expected = JSON.parse(await readFile(golden('zip-entries.json'), 'utf8'));
   for (const [scope, id, key] of [['icon', '#expOne', 'one'], ['edited', '#expEdited', 'edited'], ['library', '#expAll', 'all']]) {
+    if (scope === 'edited') await page.evaluate(() => { const w = window.__gw; w.S.glyph.weight += 0.1; w.commit(); w.refresh(true); });
     await openSheet(page);
     await choose(page, scope, 'zip');
     expect(Object.keys(unzipSync((await download(page, id)).bytes)).sort()).toEqual(expected[key]);

@@ -40,6 +40,7 @@ test('editor stays in the viewport while panels scroll and canvas pans', async (
 
     await closeExport(page);
     if (viewport.width <= 1180) {
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Inspector', exact: true })).toBeFocused();
       await expect(page.locator('.col-right')).toBeHidden();
     }
