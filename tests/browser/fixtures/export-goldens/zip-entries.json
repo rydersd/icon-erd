@@ -1,0 +1,20 @@
+{
+  "one": [
+    "library.json",
+    "organization.json",
+    "svg/Ungrouped/arrow-right.svg"
+  ],
+  "edited": [
+    "library.json",
+    "organization.json",
+    "svg/Ungrouped/arrow-right.svg"
+  ],
+  "all": [
+    "library.json",
+    "organization.json",
+    "svg/Ungrouped/arrow-down.svg",
+    "svg/Ungrouped/arrow-left.svg",
+    "svg/Ungrouped/arrow-right.svg",
+    "svg/Ungrouped/arrow-up.svg"
+  ]
+}

@@ -9,7 +9,7 @@ export function LibraryPanel() {
   const changeOpen = value => { setOpen(value); try { localStorage.setItem('gw-open-lib-open', value ? '1' : '0'); } catch {} };
   return <>
     <Collapsible.Root className="panel library-panel" open={open} onOpenChange={changeOpen} aria-labelledby="libH">
-      <h2 id="libH"><Collapsible.Trigger className="panel-toggle" id="libToggle"><span className="disclosure-arrow" aria-hidden="true">▾</span>Library</Collapsible.Trigger> <span className="h-actions">
+      <h2 id="libH"><Collapsible.Trigger className="panel-toggle" id="libToggle" aria-label="Toggle Library panel"><span className="disclosure-arrow" aria-hidden="true">▾</span>Library</Collapsible.Trigger> <span className="h-actions">
         <select id="tplSel" aria-label="Template"><option value="blank">Blank</option><option value="app">App icon</option><option value="document">Document</option><option value="person">Person</option></select>
         <Button className="btn sm" id="newBtn">New icon</Button></span></h2>
       <Collapsible.Panel id="libBody" keepMounted hidden={!open}>
@@ -33,18 +33,6 @@ export function LibraryPanel() {
       <div className="lib-io">
         <div className="library-transfer-row">
         <Button className="btn sm" id="impFileBtn" title="Load a ZIP library or legacy JSON file" data-icon-ui="import">Import ZIP</Button>
-        <details className="export-options"><summary className="btn sm">Export ZIP</summary>
-          <div className="export-settings">
-            <label htmlFor="exportStructure">Folder structure</label><select id="exportStructure"><option value="group">By primary group</option><option value="flat">Flat — all icons together</option></select>
-            <label htmlFor="exportRoot">Root folder (optional)</label><input id="exportRoot" type="text" placeholder="icons" />
-            <label className="row"><input id="exportSVGs" type="checkbox" defaultChecked /> Include SVG files</label>
-            <label className="row"><input id="exportPNGs" type="checkbox" /> Include PNG sizes / Apple assets</label>
-            <p>Unassigned icons go in Ungrouped. Editable JSON and organization metadata are always included.</p>
-            <Button className="btn sm" id="expOne" data-icon-ui="export">Export icon ZIP</Button>
-            <Button className="btn sm" id="expEdited" data-icon-ui="export">Export edited ZIP</Button>
-            <Button className="btn sm" id="expAll" data-icon-ui="export">Export all ZIP</Button>
-          </div>
-        </details>
         </div>
 
         <input type="file" id="impFile" accept="application/zip,.zip,application/json,.json" hidden />

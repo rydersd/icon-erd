@@ -36,6 +36,14 @@ test('library place defaults to Mod+Alt+L and Option combinations read the physi
   assert.equal(shortcutFromEvent({key:'º',code:'Digit0',altKey:true}),'Alt+0');
   assert.equal(shortcutFromEvent({key:'z',code:'KeyY',metaKey:true}),'Mod+Z');
 });
+test('export sheet defaults to Mod+Alt+E, reads the physical key, and keeps other stored shortcuts on conflict', () => {
+  assert.equal(DEFAULT_SHORTCUTS.exportSheet,'Mod+Alt+E');
+  assert.equal(shortcutFromEvent({key:'´',code:'KeyE',metaKey:true,altKey:true}),'Mod+Alt+E');
+  const restored=restoreShortcuts({duplicate:'Mod+Alt+E',direct:'X',exportSheet:'Mod+Alt+E'});
+  assert.equal(restored.duplicate,'Mod+Alt+E');
+  assert.equal(restored.direct,'X');
+  assert.equal(restored.exportSheet,'Mod+Shift+E');
+});
 test('editable archives carry reset baselines and reject malformed originals atomically', () => {
   const original=structuredClone(LIBRARY[0]),edited=structuredClone(original);edited.weight=3;
   const text=JSON.stringify(libraryDocument([edited],'one',new Map([[original.name,original]])));

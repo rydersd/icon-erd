@@ -1,0 +1,128 @@
+{
+  "components": [],
+  "originals": [
+    {
+      "name": "arrow-right",
+      "grid": 0.1,
+      "weight": 1.6,
+      "provenance": "hand-built",
+      "symmetry": {
+        "mirror": null,
+        "rotate": 1
+      },
+      "layers": [
+        {
+          "id": "arrow",
+          "name": "Arrow",
+          "role": "primary",
+          "paint": "stroke",
+          "node": {
+            "op": "union",
+            "name": "Arrow",
+            "transform": {
+              "origin": [
+                12,
+                12
+              ],
+              "rotate": 0
+            },
+            "children": [
+              {
+                "shape": "line",
+                "name": "Shaft",
+                "x1": 5,
+                "y1": 12,
+                "x2": 19,
+                "y2": 12
+              },
+              {
+                "shape": "polyline",
+                "name": "Arrowhead",
+                "pts": [
+                  [
+                    13,
+                    6
+                  ],
+                  [
+                    19,
+                    12
+                  ],
+                  [
+                    13,
+                    18
+                  ]
+                ],
+                "closed": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "format": "glyph-workbench-library",
+  "version": 1,
+  "scope": "one",
+  "exportedAt": "2026-12-20T17:07:36.077Z",
+  "count": 1,
+  "glyphs": [
+    {
+      "name": "arrow-right",
+      "grid": 0.1,
+      "weight": 1.6,
+      "provenance": "hand-built",
+      "symmetry": {
+        "mirror": null,
+        "rotate": 1
+      },
+      "layers": [
+        {
+          "id": "arrow",
+          "name": "Arrow",
+          "role": "primary",
+          "paint": "stroke",
+          "node": {
+            "op": "union",
+            "name": "Arrow",
+            "transform": {
+              "origin": [
+                12,
+                12
+              ],
+              "rotate": 0
+            },
+            "children": [
+              {
+                "shape": "line",
+                "name": "Shaft",
+                "x1": 5,
+                "y1": 12,
+                "x2": 19,
+                "y2": 12
+              },
+              {
+                "shape": "polyline",
+                "name": "Arrowhead",
+                "pts": [
+                  [
+                    13,
+                    6
+                  ],
+                  [
+                    19,
+                    12
+                  ],
+                  [
+                    13,
+                    18
+                  ]
+                ],
+                "closed": false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

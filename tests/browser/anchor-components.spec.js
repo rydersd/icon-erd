@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
-import {openDisclosures,openDrawingControls,showPlace} from './helpers.js';
-const ready=async page=>{await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await openDisclosures(page,'[data-collapse="libraryActions"]','[data-collapse="ioH"]');await openDrawingControls(page);};
+import {closeExport,openDisclosures,openDrawingControls,openExport,showPlace} from './helpers.js';
+const ready=async page=>{await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await openDisclosures(page,'[data-collapse="libraryActions"]');await openDrawingControls(page);};
 const screen=async(page,x,y)=>page.evaluate(({x,y})=>{const c=document.querySelector('#canvas'),p=c.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(c.getScreenCTM());return {x:q.x,y:q.y};},{x,y});
 const fixture=async page=>page.evaluate(async()=>{
  const w=window.__gw;await w.importLibraryText(JSON.stringify({name:'merge-fixture',weight:1.2,layers:[{id:'line',paint:'stroke',node:{name:'Bent line',shape:'pen',pts:[{x:1,y:1},{x:4,y:4,in:[-2,0],out:[0.01,0.02]},{x:6,y:6,in:[-0.01,-0.02],out:[0,-3]},{x:12,y:12}]}}]}),'merge.json');w.S.sel=[{l:0,p:[]}];w.setTool('direct');w.S.selectedAnchors=[{selection:{l:0,p:[]},index:1}];w.S.anchor=1;w.refresh(true);
@@ -27,7 +27,7 @@ test('duplicate creates a separately stored component and edits update every ins
  const placement=await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.component.origin);
  await page.evaluate(()=>{const w=window.__gw;w.S.glyph.layers[0].node.pts[1].y+=1;w.commit();w.refresh(true);});
  expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.pts[1].y)).toBe(5);expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.component.origin)).toEqual(placement);
- await page.evaluate(()=>window.__gw.flushSaves());await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await page.locator('#expJson').click();const doc=JSON.parse(await page.locator('#ioText').inputValue());expect(doc.components).toHaveLength(1);expect(doc.components[0].node.component).toBeUndefined();
+ await page.evaluate(()=>window.__gw.flushSaves());await page.reload();await page.waitForFunction(()=>window.__gw?.ready);await openExport(page,'icon','text');await page.locator('#expJson').click();const doc=JSON.parse(await page.locator('#ioText').inputValue());expect(doc.components).toHaveLength(1);expect(doc.components[0].node.component).toBeUndefined();await closeExport(page);
  await page.evaluate(()=>window.__gw.loadGlyph(0));await page.locator('#undoBtn').click();expect(await page.evaluate(()=>window.__gw.S.glyph.layers[0].node.pts[1].y)).toBe(4);expect(await page.evaluate(()=>window.__gw.S.glyph.layers[1].node.pts[1].y)).toBe(4);
 });
 test('named library checkpoints restore complete libraries and retain the pre-restore set as a safety version',async({page})=>{
