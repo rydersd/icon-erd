@@ -174,3 +174,22 @@ test('the sheet reopens on the last scope and format used for this library', asy
   await expect(sheet(page).locator('input[name="exportScope"][value="library"]')).toBeChecked();
   await expect(sheet(page).locator('input[name="exportFormat"][value="tokens"]')).toBeChecked();
 });
+
+const extraIcon = name => JSON.stringify([{ name, layers: [{ id: 'bar', name: 'Bar', paint: 'stroke', node: { shape: 'line', x1: 4, y1: 12, x2: 20, y2: 12 } }] }]);
+
+test('the remembered scope and format survive adding icons to the same library', async ({ page }) => {
+  await boot(page); await openSheet(page); await choose(page, 'library', 'tokens');
+  await page.keyboard.press('Escape');
+  await page.evaluate(async text => { await window.__gw.importLibraryText(text, 'extra.json', 'add'); }, extraIcon('extra-bar'));
+  await openSheet(page);
+  await expect(sheet(page).locator('input[name="exportScope"][value="library"]')).toBeChecked();
+  await expect(sheet(page).locator('input[name="exportFormat"][value="tokens"]')).toBeChecked();
+});
+
+test('replacing the library forgets the remembered scope and format', async ({ page }) => {
+  await boot(page); await openSheet(page); await choose(page, 'library', 'tokens');
+  await page.keyboard.press('Escape');
+  await page.evaluate(async text => { await window.__gw.importLibraryText(text, 'other.json', 'replace'); }, extraIcon('other-bar'));
+  await showPlace(page, 'icon'); await openSheet(page);
+  await expect(sheet(page).locator('input[name="exportScope"][value="icon"]')).toBeChecked();
+});
