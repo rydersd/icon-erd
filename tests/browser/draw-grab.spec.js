@@ -79,3 +79,11 @@ test('a mouse keeps its smaller target size', async ({ page }) => {
   await pen.hover(away); await expect(lit(page)).toHaveCount(1);
   await mouse.tap(away); expect(await paths(page)).toHaveLength(2);
 });
+
+test('touching an end point and stopping leaves the path and undo as they were', async ({ page }) => {
+  const { point, pen } = await boot(page, THREE), steps = await undoSteps(page), before = await paths(page);
+  for (const [x, y] of [[5, 5], [19, 5]]) {
+    await page.evaluate(() => window.__gw.setTool('pen')); await pen.tap(await point(x, y)); await page.keyboard.press('Escape');
+    expect(await paths(page)).toEqual(before); expect(await undoSteps(page)).toBe(steps);
+  }
+});

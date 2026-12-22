@@ -254,6 +254,7 @@ function commit(peerHistory = [], libraryBefore) {
   if (gesture) gesture.start = gestureState();
 }
 function publish(peerHistory, libraryBefore) {
+  if (penDraft) penDraft.turned = false;
   if(guidedRepair?.active){ensureLayerNames(S.glyph);guidedRepair.recordCommit();updateHistoryBtns();return;}
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
@@ -1110,8 +1111,9 @@ function startPenGrab(target, pos, ev) {
     S.anchor = i; drag = { kind: 'anchor', s, i, Mi: inv(fullMatrix(s)), from: pos, moved: false };
     status(`Anchor ${i + 1}: drag to move it.`);
   } else {
-    if (i === 0 && n.pts.length > 1) reversePath(n);
-    S.sel = [s]; S.anchor = null; penDraft = { s };
+    const turned = i === 0 && n.pts.length > 1;
+    if (turned) reversePath(n);
+    S.sel = [s]; S.anchor = null; penDraft = { s, turned }; // finishPen turns it back unless something was drawn
     drag = { kind: 'continue', from: pos, moved: false };
     status('Continuing this path. Drag away, or tap where the next anchor goes.');
   }
@@ -1959,7 +1961,7 @@ function endDrag(ev) {
     drag=null;refresh(true);return;
   }
   if (drag.kind === 'pen') { penUp(); drag = null; renderMergePreview(); return; }
-  if (drag.kind === 'continue') { commit(); drag = null; refresh(true); return; }
+  if (drag.kind === 'continue') { if (drag.moved) commit(); drag = null; refresh(true); return; }
   if (drag.kind === 'axis-move' || drag.kind === 'axis-rot') { commit(); refresh(true); drag = null; return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') {
     const g = S.glyph.guides[drag.i];
@@ -2045,6 +2047,7 @@ function penUp() {
 function finishPen(msg) {
   if (!penDraft) return;
   const n = getNode(penDraft.s);
+  if (n && penDraft.turned) reversePath(n);
   if (n && n.pts.length < 2) { del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
   penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
