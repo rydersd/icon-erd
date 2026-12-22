@@ -23,6 +23,7 @@ import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { createTouchRules, pinchView } from './touch-gestures.js';
+import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
 import paper from 'paper';
 import { downloadBlob, svgToPNG } from './downloads.js';
@@ -539,7 +540,7 @@ function loadGlyph(i) {
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
-  S.cur = i; S.glyph = clone(S.lib[i] || TEMPLATES.blank()); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  S.cur = i; S.glyph = clone(S.lib[i] || TEMPLATES.blank()); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
   ensureLayerNames(S.glyph); lastSnap = JSON.stringify(S.glyph); alignIconTimeline();
@@ -1086,12 +1087,51 @@ function renderHandleHover() {
 }
 let penHover = null;
 let penCloseHover = null;
-function penClosingPoint(pos) {
+const grabReach = ev => (GRAB_REACH[ev?.pointerType] || GRAB_REACH.mouse) / pxPerUnit();
+/** the anchor a Pen press takes hold of instead of adding another: {s, i, x, y, action: 'continue' | 'move'} */
+function penGrab(pos, ev) {
+  const draft = penDraft && getNode(penDraft.s);
+  const forms = draft ? [{ s: penDraft.s, n: draft }] : formCache.filter(f => f.n.shape === 'pen' && !f.n.deform?.length && !f.n.hidden && S.glyph.layers[f.l].visible !== false && inIso(f.l, f.p) && (!f.cut || cutterVisible(f.l, f.cut))).map(f => ({ s: { l: f.l, p: f.p }, n: f.n }));
+  const anchors = forms.flatMap(({ s, n }) => {
+    const M = fullMatrix(s), last = n.pts.length - 1;
+    return n.pts.map((q, i) => ({ s, i, ...ap(M, q), action: !n.closed && (i === last || i === 0 && !draft) ? 'continue' : 'move' }));
+  });
+  const best = nearestTarget(anchors, pos, grabReach(ev));
+  if (!best || draft && best.i === 0 && draft.pts.length > 1) return null; // the first anchor of the path in progress closes it
+  // A curve handle of the selection that is nearer than the anchor keeps its own press; a corner's rounding handle does not.
+  const away = q => Math.hypot(q.x - pos.x, q.y - pos.y);
+  return !draft && activeHandles.some(h => h.kind === 'ctrl' && away(h) < away(best)) ? null : best;
+}
+function startPenGrab(target, pos, ev) {
+  grabHover = insertHover = penHover = null;
+  const { s, i } = target, n = getNode(s);
+  if (target.action === 'move') {
+    if (!penDraft) S.sel = [s];
+    S.anchor = i; drag = { kind: 'anchor', s, i, Mi: inv(fullMatrix(s)), from: pos, moved: false };
+    status(`Anchor ${i + 1}: drag to move it.`);
+  } else {
+    if (i === 0 && n.pts.length > 1) reversePath(n);
+    S.sel = [s]; S.anchor = null; penDraft = { s };
+    drag = { kind: 'continue', from: pos, moved: false };
+    status('Continuing this path. Drag away, or tap where the next anchor goes.');
+  }
+  cv.setPointerCapture(ev.pointerId); refresh(true);
+}
+/** drawing away from an end point: the next anchor follows until the lift */
+function continueDrag(pos, ev) {
+  const n = getNode(penDraft?.s); if (!n) return;
+  if (!drag.moved && Math.hypot(pos.x - drag.from.x, pos.y - drag.from.y) <= grabReach(ev)) return;
+  const q = ap(inv(fullMatrix(penDraft.s)), snapPt(pos)), next = { x: r4(q.x), y: r4(q.y) };
+  if (drag.moved) n.pts[n.pts.length - 1] = next; else n.pts.push(next);
+  drag.moved = true; refresh(false);
+}
+function penClosingPoint(pos, ev) {
   const node=penDraft && getNode(penDraft.s);
   if(!node?.pts || node.pts.length<2)return null;
   const first=ap(fullMatrix(penDraft.s),node.pts[0]);
-  return Math.hypot(first.x-pos.x,first.y-pos.y)<=8/pxPerUnit() ? first : null;
+  return Math.hypot(first.x-pos.x,first.y-pos.y)<=grabReach(ev) ? first : null;
 }
+let grabHover = null; // pen tool near an anchor: what a press would take hold of
 let insertHover = null; // pen tool over an outline: where a click would add an anchor
 /** selection-dependent overlays: forms, symmetry ghosts, axes, isolation bar */
 function renderOverlays() {
@@ -1446,6 +1486,10 @@ function renderSelection() {
     el('circle', Object.assign({ cx: insertHover.x, cy: insertHover.y, r: sz * 1.1, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5, 'data-insert': '1' }, NS), gS);
     el('path', Object.assign({ d: `M${insertHover.x - sz * .6} ${insertHover.y}H${insertHover.x + sz * .6}M${insertHover.x} ${insertHover.y - sz * .6}V${insertHover.y + sz * .6}`, stroke: 'var(--sel)', 'stroke-width': 1.2 }, NS), gS);
   }
+  if (grabHover && S.tool === 'pen') {
+    el('circle', Object.assign({ cx: grabHover.x, cy: grabHover.y, r: sz * 2.5, fill: 'var(--sel)', 'fill-opacity': 0.2, stroke: 'var(--sel)', 'stroke-width': 2, 'data-grab': grabHover.action }, NS), gS);
+    if (grabHover.action === 'continue') el('circle', Object.assign({ cx: grabHover.x, cy: grabHover.y, r: sz, fill: 'var(--sel)' }, NS), gS);
+  }
   // pen draft feedback
   if (penDraft && S.tool === 'pen') {
     const pn = getNode(penDraft.s);
@@ -1595,7 +1639,7 @@ const touchRules = createTouchRules();
 /** what a press can change before it is published */
 function gestureState() {
   return clone({ glyph: S.glyph, sel: S.sel, anchor: S.anchor, selectedAnchors: S.selectedAnchors, sourceAnchor: S.sourceAnchor, iso: S.iso, hmode: S.hmode,
-    rt: S.rt, guides: S.show.guides, penDraft, penHover, penCloseHover, insertHover, areaPolygon, lastDown });
+    rt: S.rt, guides: S.show.guides, penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown });
 }
 /**
  * One pointer owns a gesture until it lifts. Finger and Pencil edits show at once, but commit() waits for the lift, so
@@ -1618,7 +1662,7 @@ function cancelGesture() {
   gesture = null; drag = null; handlePointer = null;
   S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
   S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
-  ({ penDraft, penHover, penCloseHover, insertHover, areaPolygon, lastDown } = start);
+  ({ penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown } = start);
   cv.classList.remove('panning'); $('anchorMarquee')?.remove();
   syncToggles(); refresh(true); renderGuides(); renderRulers(); renderMergePreview();
   if (areaPolygon) renderArea(areaPolygon.points);
@@ -1698,6 +1742,8 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: axh.kind, sc: axh.sc, sym, start: a, Mi: inv(axh.sc.M), from: pos, moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
+  const grab = S.tool === 'pen' && !ev.altKey && penGrab(pos, ev);
+  if (grab) { startPenGrab(grab, pos, ev); return; }
   if (S.tool === 'pen' && (penDraft || !hit)) {
     if (!penDraft) { const o = hitOutline(pos); if (o) { insertAnchor(o, ev); return; } }
     penDown(pos, ev); return;
@@ -1783,7 +1829,13 @@ listen(cv, 'pointermove', ev => {
   handlePointer = pos; renderHandleHover();
   if (!drag) {
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
-    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || snapPt(pos);renderSelection(); }
+    if (S.tool === 'pen') {
+      const lit = penGrab(pos, ev), changed = lit?.x !== grabHover?.x || lit?.y !== grabHover?.y;
+      grabHover = lit; if (changed && lit) status(lit.action === 'continue' ? 'End point: press to continue this path.' : `Anchor ${lit.i + 1}: press and drag to move it.`);
+      if (lit) { penHover = penCloseHover = insertHover = null; cv.classList.remove('insert'); if (changed) renderSelection(); return; }
+      if (changed) renderSelection();
+    }
+    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || snapPt(pos);renderSelection(); }
     else if (S.tool === 'pen') { const o = hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
     return;
   }
@@ -1813,6 +1865,7 @@ listen(cv, 'pointermove', ev => {
   }
   if (drag.pan) { const k = S.view.s / cv.getBoundingClientRect().width; S.view.x = drag.v.x - (ev.clientX - drag.x) * k; S.view.y = drag.v.y - (ev.clientY - drag.y) * k; applyView(); renderGuides(); return; }
   if (drag.kind === 'pen') { penDrag(pos, ev); return; }
+  if (drag.kind === 'continue') { continueDrag(pos, ev); return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; g.pos = snapV(g.axis === 'x' ? pos.x : pos.y); drag.moved = true; drag.ev = ev; renderGuides(); renderRulers(); return; }
   const n = drag.s ? getNode(drag.s) : null;
   if (drag.kind === 'handle') {
@@ -1906,6 +1959,7 @@ function endDrag(ev) {
     drag=null;refresh(true);return;
   }
   if (drag.kind === 'pen') { penUp(); drag = null; renderMergePreview(); return; }
+  if (drag.kind === 'continue') { commit(); drag = null; refresh(true); return; }
   if (drag.kind === 'axis-move' || drag.kind === 'axis-rot') { commit(); refresh(true); drag = null; return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') {
     const g = S.glyph.guides[drag.i];
@@ -1919,7 +1973,7 @@ function endDrag(ev) {
 listen(cv, 'pointerup', ev => { if (!endPress(ev)) return; handlePointer = ev.pointerType === 'touch' ? null : toUnits(ev); renderHandleHover(); });
 listen(cv, 'pointercancel', ev => { if (endPress(ev, true)) renderHandleHover(); });
 listen(cv, 'lostpointercapture', ev => { if (ev.target === cv) endPress(ev, true); });
-listen(cv, 'pointerleave', () => { handlePointer = null; renderHandleHover(); if (penHover || insertHover) { penHover = null;penCloseHover=null; insertHover = null; renderSelection(); } });
+listen(cv, 'pointerleave', () => { handlePointer = null; renderHandleHover(); if (penHover || insertHover || grabHover) { penHover = null;penCloseHover=null; grabHover = insertHover = null; renderSelection(); } });
 listen(cv,'dblclick',()=>{if(S.tool==='area' && S.areaMode==='polygon')finishAreaPolygon();});
 // double-click is detected from pointerdowns: the canvas re-renders between the two clicks, so the native
 // dblclick (which needs both clicks on the same element) is unreliable here
@@ -1956,7 +2010,7 @@ function penDown(pos, ev) {
     const n = getNode(penDraft.s);
     if (!n) { penDraft = null; return penDown(pos, ev); }
     const M = fullMatrix(penDraft.s);
-    if (penClosingPoint(pos)) {
+    if (penClosingPoint(pos, ev)) {
       n.closed = true; commit(); finishPen('Path closed.'); return;
     }
     const raw = ap(inv(M), p); n.pts.push({ x: r4(raw.x), y: r4(raw.y) });
@@ -1993,7 +2047,7 @@ function finishPen(msg) {
   const n = getNode(penDraft.s);
   if (n && n.pts.length < 2) { del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
-  penDraft = null; penHover = null;penCloseHover=null; refresh(true);
+  penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
 }
 
 // ---------- rulers & guides ----------
