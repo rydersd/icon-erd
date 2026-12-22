@@ -7,7 +7,7 @@ function nodeHasGeometry(node) {
 export function redrawState(glyph) {
   if (glyph?.source?.project !== 'illdraw') return null;
   // Published is display-only in this slice; no action here changes publication.
-  if (Object.hasOwn(glyph, 'published')) return 'published';
+  if (glyph.published?.version >= 1) return 'published';
   return (glyph.layers || []).some(layer => nodeHasGeometry(layer?.node)) ? 'in-progress' : 'needs-drawing';
 }
 

@@ -15,7 +15,9 @@ const icon = (name, extra = {}) => ({ name, source: { project: 'illdraw' }, laye
 test('redraw status distinguishes empty, drawn, published, and non-illdraw icons', () => {
   assert.equal(redrawState(icon('empty')), 'needs-drawing');
   assert.equal(redrawState(icon('drawn', { layers: [artwork] })), 'in-progress');
-  assert.equal(redrawState(icon('published', { layers: [artwork], published: false })), 'published');
+  assert.equal(redrawState(icon('published', { layers: [artwork], published: { version: 1 } })), 'published');
+  assert.equal(redrawState(icon('erased later', { published: { version: 2 } })), 'published');
+  for (const published of [false, null, {}, { version: 0 }]) assert.equal(redrawState(icon('no version', { published })), 'needs-drawing');
   assert.equal(redrawState({ ...icon('local'), source: { project: 'other' } }), null);
 });
 
