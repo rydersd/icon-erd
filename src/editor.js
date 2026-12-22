@@ -333,8 +333,13 @@ function restoreHistory(from,to) {
   journalSharedChanges(entry.peers.map(g=>g.name));
   alignIconTimeline();pruneSel();renderAll();markCurrent();saveHistory();updateHistoryBtns();
 }
-function undo() {cancelGesture();restoreHistory(S.undo,S.redo);}
-function redo() {cancelGesture();restoreHistory(S.redo,S.undo);}
+function undo() {stepHistory(S.undo,S.redo);}
+function redo() {stepHistory(S.redo,S.undo);}
+function stepHistory(from,to) {
+  if (gesture?.deferred) cancelGesture();
+  restoreHistory(from,to);
+  if (gesture) gesture.start = gestureState(); // a mouse drag carries on from the restored icon
+}
 async function restoreLibraryIconHistory(from,to) {
   insetApplyActive=true;
   try {
@@ -530,7 +535,7 @@ function status(msg, err) { const el = $('status'); el.textContent = msg || ''; 
 
 // ---------- load ----------
 function loadGlyph(i) {
-  cancelGesture();
+  if (gesture?.deferred) cancelGesture(); else gesture = null;
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
@@ -2033,9 +2038,22 @@ for (const [id, axis] of [['rulerTop', 'y'], ['rulerLeft', 'x']]) {
   for (const type of ['pointercancel', 'lostpointercapture']) listen(r, type, ev => endPress(ev, true));
 }
 
-// A mouse may be released outside the canvas, and a finger may leave the canvas to use a panel. Neither leaves a gesture open.
-listen(window, 'pointerup', ev => { if (gesture?.id === ev.pointerId) gesture = null; });
-listen(document, 'pointerdown', ev => { if (gesture?.touch && !ev.target.closest?.('#canvas, .ruler')) cancelGesture(); }, true);
+// Input elsewhere must not leave a gesture open or be swallowed by it.
+listen(window, 'pointerup', ev => endPress(ev));
+listen(window, 'pointercancel', ev => endPress(ev, true));
+const palmOnPanel = target => !!gesture?.deferred && !gesture.touch && !target.closest?.('#canvas, .ruler');
+listen(document, 'pointerdown', ev => {
+  if (!gesture?.deferred || ev.target.closest?.('#canvas, .ruler')) return;
+  if (ev.pointerType === 'touch' && palmOnPanel(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+  else cancelGesture();
+}, { capture: true });
+// Preventing the touch is what stops a resting palm from becoming a click on the panel under it.
+listen(document, 'touchstart', ev => { if (ev.cancelable && palmOnPanel(ev.target)) ev.preventDefault(); }, { capture: true, passive: false });
+listen(document, 'keydown', ev => {
+  if (!gesture?.deferred || ['Shift', 'Alt', 'Meta', 'Control'].includes(ev.key)) return;
+  cancelGesture();
+  if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+}, { capture: true });
 
 // ---------- floating view palette and item menus ----------
 let popup = null;

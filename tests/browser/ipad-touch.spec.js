@@ -180,3 +180,37 @@ test('a cancelled gesture during guided repair leaves the repair draft unchanged
   await t.cancel(); expect(await glyph(page)).toBe(before); expect(await draft()).toBe(saved);
   await t.down(p); await t.up(); expect(await draft()).not.toBe(saved); // a finished press is still recorded
 });
+
+const eye = page => page.evaluate(() => { const b = document.querySelector('.col-right [aria-label^="Hide"], .col-right [title^="Hide"], .col-right .eye').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+const hidden = page => page.evaluate(() => { const l = window.__gw.S.glyph.layers[0]; return l.visible === false || !!l.node.hidden; });
+const left = page => page.evaluate(() => window.__gw.S.glyph.layers[0].node.x);
+
+test('a palm on a side panel neither presses it nor stops the Pencil stroke', async ({ page }) => {
+  const t = await boot(page), a = await at(page, 12, 12), panel = await eye(page), steps = await undoSteps(page);
+  await t.penDown(a); await t.penMove(by(a, 30)); await t.down(panel); await t.up(); await t.penMove(by(a, 60)); await t.penUp(by(a, 60));
+  expect(await hidden(page)).toBe(false); expect(await left(page)).toBeGreaterThan(6); expect(await undoSteps(page)).toBe(steps + 1);
+  await t.down(panel); await t.up(); expect(await hidden(page)).toBe(true); // the panel answers again once the Pencil is up
+});
+
+test('using a side panel cancels a finger drag and keeps the panel change', async ({ page }) => {
+  const t = await boot(page), a = await at(page, 12, 12), panel = await eye(page), steps = await undoSteps(page);
+  await t.down(a); await t.move(by(a, 60)); expect(await left(page)).toBeGreaterThan(6);
+  await t.start([{ ...by(a, 60), id: 0 }, { ...panel, id: 1 }]); expect(await left(page)).toBe(6);
+  await t.lift({ ...panel, id: 1 }); await t.up();
+  await t.down(panel); await t.up(); expect(await hidden(page)).toBe(true); expect(await left(page)).toBe(6); expect(await undoSteps(page)).toBe(steps + 1);
+});
+
+test('a key pressed during a finger drag cancels the drag and keeps the key edit', async ({ page }) => {
+  const t = await boot(page), a = await at(page, 12, 12); await t.down(a); await t.up(); const steps = await undoSteps(page);
+  await page.waitForTimeout(450); await t.down(a); await t.move(by(a, 60)); await page.keyboard.press('ArrowRight');
+  const nudged = await left(page); expect(nudged).toBeGreaterThan(6); expect(nudged).toBeLessThan(6.6); expect(await undoSteps(page)).toBe(steps + 1);
+  await t.cancel(); expect(await left(page)).toBe(nudged); expect(await undoSteps(page)).toBe(steps + 1);
+});
+
+test('undo during a mouse drag keeps the drag going', async ({ page }) => {
+  await boot(page); const a = await at(page, 12, 12), steps = await undoSteps(page);
+  await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x, a.y + 60, { steps: 3 }); await page.mouse.up();
+  await page.waitForTimeout(450); await page.mouse.down(); await page.mouse.move(a.x + 30, a.y + 60); await page.keyboard.press('ControlOrMeta+z');
+  await page.mouse.move(a.x + 60, a.y + 60); await page.mouse.up();
+  expect(await left(page)).toBeGreaterThan(6); expect(await undoSteps(page)).toBe(steps + 1);
+});
