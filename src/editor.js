@@ -42,6 +42,8 @@ import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
+import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
+import { redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
 const project = new paper.Project();
 const abort = new AbortController();
@@ -795,6 +797,7 @@ function handlesFor(n, px) {
 
 // ---------- canvas ----------
 const cv = $('canvas');
+const resolveRedrawReference = createRedrawReferenceResolver((glyph, runtime) => core.resolve(glyph, runtime));
 function pxPerUnit() { const r = cv.getBoundingClientRect(); return (r.width || 600) / S.view.s; }
 function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); }
 function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -936,7 +939,7 @@ function leafList() {
 }
 function renderCanvas() {
   applyView();
-  $('gReference').innerHTML=referenceSVG(S.glyph,true);
+  renderRedrawReference();
   guidedRepair?.drawGuide();
   const gL = $('gLayers'); gL.innerHTML = '';
   gL.setAttribute('opacity', S.show.original && ORIG.has(S.glyph.name) ? 0.45 : 1);
@@ -992,6 +995,28 @@ function renderCanvas() {
   formCache = leafList().map(f => { let fm = null; try { fm = core.form(f.n, f.anc); } catch (e) {} return Object.assign(f, { fm }); });
   renderGuides();
   renderSelection();
+}
+function renderRedrawReference() {
+  const group = $('gReference');
+  // This group also carries the older bitmap reference, which remains independent of redraw art.
+  group.innerHTML = referenceSVG(S.glyph, true);
+  const reference = S.glyph.redrawReference;
+  if (!reference || reference.hidden) return;
+  const cached = resolveRedrawReference(reference);
+  for (const layer of cached.layers) {
+    if (!layer.visible || !layer.d) continue;
+    const styled = layerStyleGlyph(cached.glyph, layer), weight = layer.strokeWidth ?? REDRAW_REFERENCE_RUNTIME.weight;
+    for (const part of layer.parts) {
+      const stroke = !part.fusion && layer.paint !== 'fill', fill = !!part.fusion || layer.paint !== 'stroke';
+      const attrs = { d: part.d, fill: fill ? 'var(--redraw-reference)' : 'none', opacity: layer.opacity ?? 1, 'pointer-events': 'none' };
+      if (stroke) {
+        const style = core.strokeStyle(styled, REDRAW_REFERENCE_RUNTIME, part.cap);
+        Object.assign(attrs, { stroke: 'var(--redraw-reference)', 'stroke-width': weight, 'stroke-linecap': style.cap, 'stroke-linejoin': style.join });
+      }
+      el('path', attrs, group);
+      if (stroke) group.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight, fixedWidth: true, color: 'var(--redraw-reference)', opacity: layer.opacity }));
+    }
+  }
 }
 // ---------- cutters: the later children of a subtract group, drawn dashed when their group or they are selected ----------
 function cutterActive(l, opPath) {
@@ -3281,7 +3306,20 @@ async function attachReconstructionReport(report) {
   await flushSaves();renderLibrary();loadGlyph(Math.max(0,idx(current)));status(`Attached ${attached} reconstruction results${changed?`; ${changed} changed drawings flagged`:''}. Original drawings retained; review a group to compare candidates.`);
 }
 function tileTitle(g) {
-  return [g.name, PROV_LABEL[g.provenance] || 'new', isEdited(g) ? 'edited (saved in this browser)' : '', customizedIcon(g)?'customized library settings':'', ...libraryProblems(g)].filter(Boolean).join(' · ');
+  return [g.name, redrawStateLabel(redrawState(g)), PROV_LABEL[g.provenance] || 'new', isEdited(g) ? 'edited (saved in this browser)' : '', customizedIcon(g)?'customized library settings':'', ...libraryProblems(g)].filter(Boolean).join(' · ');
+}
+function redrawTileState(tile, glyph) {
+  const state = redrawState(glyph), marks = { 'needs-drawing': '○', 'in-progress': '◐', published: '✓' };
+  if (state) tile.dataset.redrawState = state; else delete tile.dataset.redrawState;
+  const marker = tile.querySelector('.redraw-state-mark');
+  marker.hidden = !state; marker.textContent = state ? marks[state] : '';
+  marker.setAttribute('aria-label', redrawStateLabel(state));
+}
+function renderRedrawStateCounts() {
+  const counts = { 'needs-drawing': 0, 'in-progress': 0, published: 0 };
+  for (const glyph of S.lib) { const state = redrawState(glyph); if (state) counts[state]++; }
+  const labels = Object.entries(counts).filter(([, count]) => count).map(([state, count]) => `${redrawStateLabel(state)}: ${count}`);
+  const target = $('libRedrawStates'); target.hidden = !labels.length; target.textContent = labels.join(' · ');
 }
 function renderLibrary() {
   const box = $('lib'); box.innerHTML = ''; LIBEL.clear();
@@ -3300,10 +3338,11 @@ function renderLibrary() {
     if (LIBEL.has(g.name)) continue;
     const b = document.createElement('button'); b.className = 'lib-item'; b.type = 'button'; b.dataset.name = g.name;
     b.setAttribute('aria-current', String(S.glyph ? g.name === S.glyph.name : false));
-    b.innerHTML = `<i class="prov-dot" data-p="${g.provenance || ''}"></i><span class="edited" hidden>●</span><span class="customized-mark library-customized" hidden title="Customized library settings" aria-label="Customized library settings">◇</span><span class="thumb"></span><span class="lbl-name"></span><span class="library-pick" role="checkbox" aria-checked="false" tabindex="-1"></span>`;
+    b.innerHTML = `<i class="prov-dot" data-p="${g.provenance || ''}"></i><span class="edited" hidden>●</span><span class="customized-mark library-customized" hidden title="Customized library settings" aria-label="Customized library settings">◇</span><span class="redraw-state-mark"></span><span class="thumb"></span><span class="lbl-name"></span><span class="library-pick" role="checkbox" aria-checked="false" tabindex="-1"></span>`;
     b.querySelector('.lbl-name').textContent = g.name.replace(/^ui-/, '');
     if(iconProblems(g).length)b.classList.add('needs-reconstruction-review');
     b.querySelector('.library-customized').hidden=!customizedIcon(g);
+    redrawTileState(b, g);
     b.title = tileTitle(g); b.querySelector('.edited').hidden = !isEdited(g);
     b.onclick = event => selectLibraryIcon(g.name,event,event.target.closest('.library-pick') != null);
     wireLibraryMenu(b, g.name);
@@ -3311,6 +3350,7 @@ function renderLibrary() {
     if (thumbObserver) thumbObserver.observe(b); else paintThumb(b);
   }
   box.appendChild(frag);
+  renderRedrawStateCounts();
   applyLibFilter();syncLibrarySelection();
 }
 function updateLibItem(name) {
@@ -3318,6 +3358,7 @@ function updateLibItem(name) {
   const g = S.lib[idx(name)]; if (!g) return;
   thumbCache.delete(g); // Shared forms publish into existing peer objects; cached thumbnails must follow.
   b.querySelector('.library-customized').hidden=!customizedIcon(g);
+  redrawTileState(b, g); renderRedrawStateCounts();
   b.querySelector('.edited').hidden = !isEdited(g); b.title = tileTitle(g);b.classList.toggle('needs-reconstruction-review',iconProblems(g).length>0);
   if (b.dataset.painted) paintThumb(b);
 }
@@ -3389,6 +3430,9 @@ function refresh(full) {
   $('exportSize').value=output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : S.glyph.exportSize || (S.glyph.kind==='app-icon'?1024:24);
   $('exportSize').disabled=!!output;$('exportSize').title=output?'Managed by Library properties → Output target':'';
   renderIconSection(output);
+  const redrawControls = $('redrawReferenceControls'), redrawReference = S.glyph.redrawReference;
+  redrawControls.hidden = !redrawReference;
+  if (redrawReference) $('toggleRedrawReferenceBtn').textContent = redrawReference.hidden ? 'Show redraw reference' : 'Hide redraw reference';
   $('modeHint').textContent = S.glyph.kind === 'app-icon' ? 'App icon · 24-unit canvas · scalable export' : 'Interface icon · 24-unit canvas';
   if (document.activeElement !== $('iconDescription')) $('iconDescription').value = S.glyph.description || '';
   if (document.activeElement !== $('iconGroup')) $('iconGroup').value = S.glyph.group || '';
@@ -3792,6 +3836,15 @@ $('expAll').onclick = () => exportLibrary('all');
 $('impFileBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async () => { const f = $('impFile').files[0]; if (!f) return; try { const bytes = new Uint8Array(await f.arrayBuffer()); const text = /\.zip$/i.test(f.name) || (bytes[0] === 80 && bytes[1] === 75) ? readLibraryZIP(bytes) : new TextDecoder().decode(bytes); requestLibraryImport(text, f.name); } catch (error) { status(`Import: ${error.message}`, true); } finally { $('impFile').value = ''; } };
 $('revertBtn').onclick = revert;
+$('toggleRedrawReferenceBtn').onclick = () => {
+  const reference = S.glyph.redrawReference; if (!reference) return;
+  if (reference.hidden) delete reference.hidden; else reference.hidden = true;
+  commit(); refresh(true);
+};
+$('deleteRedrawReferenceBtn').onclick = () => {
+  if (!S.glyph.redrawReference) return;
+  delete S.glyph.redrawReference; commit(); refresh(true);
+};
 $('makeCutterBtn').onclick = cutterAction;
 $('libSearch').oninput = applyLibFilter;
 $('libFilter').onchange = () => { applyLibFilter(); try { localStorage.setItem('gw-lib-filter', $('libFilter').value); } catch (e) {} };

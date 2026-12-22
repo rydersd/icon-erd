@@ -5,7 +5,7 @@
   --text: #161616; --text-2: #595957; --text-3: #6e6e6c;
   --accent: #2456d6; --accent-weak: #e3e9fa; --accent-text: #ffffff;
   --checker-a: #ffffff; --checker-b: #e8e8e6;
-  --canvas-bg: #ffffff; --canvas-out: #eef0f3;
+  --canvas-bg: #ffffff; --canvas-out: #eef0f3; --redraw-reference: #9be8f2;
   --grid-minor: rgba(29,36,48,.05); --grid-lattice: rgba(2,103,224,.12); --grid-major: rgba(29,36,48,.13); --grid-unit2: rgba(29,36,48,.22);
   --keyline: rgba(214,51,132,.55); --live: rgba(214,51,132,.8);
   --form: rgba(2,103,224,.45); --sel: #0267e0; --anchor-idle: #68717d; --orig: rgba(230,70,40,.22);
@@ -23,7 +23,7 @@
     --text: #ececea; --text-2: #a3a3a0; --text-3: #8c8c8f;
     --accent: #6e98ff; --accent-weak: #1d2742; --accent-text: #0b1220;
     --checker-a: #2a2a2c; --checker-b: #232325;
-    --canvas-bg: #12161b; --canvas-out: #0c0f13;
+    --canvas-bg: #12161b; --canvas-out: #0c0f13; --redraw-reference: #4aa9b5;
     --grid-minor: rgba(230,234,240,.05); --grid-lattice: rgba(75,148,240,.16); --grid-major: rgba(230,234,240,.12); --grid-unit2: rgba(230,234,240,.2);
     --keyline: rgba(240,110,170,.5); --live: rgba(240,110,170,.8);
     --form: rgba(75,148,240,.55); --sel: #4b94f0; --anchor-idle: #a9b2bd; --orig: rgba(255,110,80,.25);
@@ -39,7 +39,7 @@
   --text: #ececea; --text-2: #a3a3a0; --text-3: #8c8c8f;
   --accent: #6e98ff; --accent-weak: #1d2742; --accent-text: #0b1220;
   --checker-a: #2a2a2c; --checker-b: #232325;
-  --canvas-bg: #12161b; --canvas-out: #0c0f13;
+  --canvas-bg: #12161b; --canvas-out: #0c0f13; --redraw-reference: #4aa9b5;
   --grid-minor: rgba(230,234,240,.05); --grid-lattice: rgba(75,148,240,.16); --grid-major: rgba(230,234,240,.12); --grid-unit2: rgba(230,234,240,.2);
   --keyline: rgba(240,110,170,.5); --live: rgba(240,110,170,.8);
   --form: rgba(75,148,240,.55); --sel: #4b94f0; --anchor-idle: #a9b2bd; --orig: rgba(255,110,80,.25);
@@ -90,6 +90,9 @@ header.bar .spacer { flex: 1; }
 .icon-field input, .icon-field select { width: 100%; }
 .icon-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .icon-fields .size-source, .icon-fields .stroke-source { grid-column: 1 / -1; margin: -4px 0 0; color: var(--text-2); }
+.redraw-reference-controls { grid-column: 1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:2px; }
+.redraw-reference-controls[hidden] { display:none; }
+.redraw-reference-controls .lbl { flex-basis:100%; margin:0; }
 .responsive-pane-controls, .btn.pane-backdrop, .btn.pane-close { display: none; }
 .btn.canvas-options-toggle { display: inline-flex; }
 .canvas-options-content { display: none; flex-wrap: wrap; gap: 8px 12px; padding-top: 8px; }
@@ -150,7 +153,7 @@ textarea { height: auto; padding: 6px; width: 100%; resize: vertical; font-famil
 .lib-search .ui-icon { position: absolute; left: 6px; color: var(--text-3); pointer-events: none; }
 .lib-search input { width: 100%; padding-left: 26px; height: 26px; }
 .lib-tools select { max-width: 112px; }
-.lib-meta { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; font-size: 11px; color: var(--text-3); }
+.lib-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px 0; font-size: 11px; color: var(--text-3); }
 .lib-meta .legend { margin-left: auto; display: flex; gap: 8px; }
 .lib-meta .legend span { display: inline-flex; align-items: center; gap: 3px; }
 .prov-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; background: var(--text-3); }
@@ -164,6 +167,8 @@ textarea { height: auto; padding: 6px; width: 100%; resize: vertical; font-famil
 .lib-item .thumb { width: 24px; height: 24px; display: block; }
 .lib-item .prov-dot { position: absolute; top: 4px; left: 4px; }
 .lib-item .edited { position: absolute; top: 2px; right: 4px; font-size: 9px; font-weight: 600; color: var(--warn); line-height: 1; }
+.redraw-state-mark { position:absolute; left:4px; top:16px; font-size:10px; line-height:1; }
+#libRedrawStates { flex-basis:100%; }
 .lib-empty { grid-column: 1 / -1; color: var(--text-3); font-size: 12px; padding: 8px 2px; }
 .lib-io { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; }
 .save-state { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }
