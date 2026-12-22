@@ -61,3 +61,36 @@ test('a detail moved across the center stays in the drawing', async ({ page }) =
   expect(await right()).toBeCloseTo(18, 1); await page.evaluate(() => { const w = window.__gw; w.S.glyph.layers[0].node.children[0].cx = 16; w.commit(); w.refresh(true); });
   expect(await right()).toBeCloseTo(17, 1);
 });
+
+test('the drawing side is the side that shows more, whatever a cutter covers', async ({ page }) => {
+  await boot(page, icon([{ op: 'subtract', children: [{ shape: 'circle', cx: 7, cy: 12, r: 2 }, { shape: 'circle', cx: 18, cy: 12, r: 6 }] }])); await mirror(page);
+  expect(await page.evaluate(() => { const w = window.__gw; return [w.S.glyph.symmetry.oneSided, w.core.resolve(w.S.glyph)[0].d.length > 0]; })).toEqual(['left', true]);
+});
+
+test('switching to another symmetry ends one-sided mirroring for good', async ({ page }) => {
+  await boot(page, icon([pen([5, 6], [9, 6], [9, 12]), pen([19, 16], [17, 16])])); const start = await recipe(page);
+  const state = () => page.evaluate(() => ({ side: window.__gw.S.glyph.symmetry.oneSided, marks: JSON.stringify(window.__gw.S.glyph).split('beforeMirror').length - 1 }));
+  await mirror(page); expect(await state()).toEqual({ side: 'left', marks: 1 });
+  await page.locator('[data-rot="2"]').click(); expect(await state()).toEqual({ side: undefined, marks: 0 }); expect(await recipe(page)).toEqual(start);
+  await page.locator('[data-rot="1"]').click(); expect(await state()).toEqual({ side: undefined, marks: 0 });
+});
+
+test('Mirror in the inspector draws one side too, and draw half replaces it', async ({ page }) => {
+  await boot(page, icon([pen([6, 8], [15, 8], [15, 16])])); await page.evaluate(() => { const w = window.__gw; w.S.sel = []; w.refresh(true); });
+  await page.locator('#insp label, #insp .f').filter({ hasText: /^mirror/ }).locator('select').selectOption('x');
+  expect(await page.evaluate(() => window.__gw.S.glyph.symmetry.oneSided)).toBe('right'); // 11 units of the line are there, 6 on the left
+  expect(await drawn(page)).toEqual(['9,16 9,8 12,8 15,8 15,16']);
+  await page.locator('#insp label, #insp .f').filter({ hasText: /draw half/ }).locator('input').check();
+  expect(await page.evaluate(() => [window.__gw.S.glyph.symmetry.half, window.__gw.S.glyph.symmetry.oneSided])).toEqual([true, undefined]);
+});
+
+test('a layer without symmetry keeps points beside the center where they were put', async ({ page }) => {
+  await boot(page); await mirror(page); await page.evaluate(() => { const w = window.__gw; w.S.glyph.layers[0].symmetry = false; w.commit(); w.refresh(true); });
+  await stroke(page, [11.7, 5], [11.7, 15]); expect(await drawn(page)).toEqual(['11.7,5 11.7,15']);
+});
+
+test('a component made from a mirrored drawing keeps its look when the icon stops mirroring', async ({ page }) => {
+  await boot(page, icon([pen([5, 6], [9, 6], [9, 12]), pen([19, 16], [17, 16])])); await mirror(page); const look = await drawn(page);
+  await page.evaluate(() => { const w = window.__gw, g = w.S.glyph, l = g.layers[0]; l.node = { op: 'union', symmetry: JSON.parse(JSON.stringify(g.symmetry)), symmetryStage: 'layer', children: [l.node] }; l.symmetry = false; w.commit(); w.refresh(true); });
+  expect(await drawn(page)).toEqual(look); await mirror(page); expect(await drawn(page)).toEqual(look);
+});

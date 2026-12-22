@@ -488,7 +488,7 @@ export function createGlyphCore(paper) {
   // reflection. A form drawn mostly on the other side is folded over, and what still crosses the axis is cut there, so
   // nothing shows twice. The recipe keeps every form where it was drawn. Forms marked beforeMirror were already on the
   // other side when the mirror was turned on; they are cut away instead, and return when it is turned off.
-  function oneSide(sym) { return sym && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && (sym.oneSided === 'left' || sym.oneSided === 'right') ? sym.oneSided : null; }
+  function oneSide(sym) { return sym && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half && (sym.oneSided === 'left' || sym.oneSided === 'right') ? sym.oneSided : null; }
   /** signed distance from the mirror line: negative on its left */
   function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y)).x; }
   function sideRegion(sym, side) {
@@ -517,21 +517,23 @@ export function createGlyphCore(paper) {
       return { ...n, foldMatrix: space.inverted().append(reflection).append(space) }; // only in the evaluated copy
     });
   }
-  /** Turns on one-sided mirroring for the icon, on the side that holds more of the drawing. */
+  /** Turns on one-sided mirroring for the icon, on the side that shows more of the drawing. */
   function startOneSided(glyph) {
-    const sym = glyph.symmetry, forms = [];
-    for (const layer of glyph.layers) if (layer.symmetry !== false) eachFold(layer.node, new paper.Matrix(), (n, space) => {
-      const r = evalNode(n), b = resultBounds(r);
-      if (b) forms.push({ n, at: middleFromAxis(sym, n, space), size: r.open.reduce((t, o) => t + o.length, 0) + Math.abs(r.closed ? r.closed.area : 0) });
+    const sym = glyph.symmetry, layers = glyph.layers.filter(layer => layer.symmetry !== false);
+    const shown = side => layers.reduce((total, layer) => {
+      const { closed, open } = evalNode(layer.node), region = sideRegion(sym, side);
+      return total + (closed ? Math.abs(closed.intersect(region).area || 0) : 0) + open.flatMap(o => clipOpen(o, region)).reduce((t, o) => t + o.length, 0);
+    }, 0);
+    sym.oneSided = shown('right') > shown('left') + 1e-6 ? 'right' : 'left';
+    for (const layer of layers) eachFold(layer.node, new paper.Matrix(), (n, space) => {
+      if (middleFromAxis(sym, n, space) * (sym.oneSided === 'left' ? 1 : -1) > 1e-3) n.beforeMirror = true;
       return n;
     });
-    const weigh = sign => forms.reduce((t, f) => t + (f.at * sign > 1e-3 ? f.size : 0), 0);
-    sym.oneSided = weigh(1) > weigh(-1) + 1e-6 ? 'right' : 'left';
-    for (const f of forms) if (f.at * (sym.oneSided === 'left' ? 1 : -1) > 1e-3) f.n.beforeMirror = true;
   }
   function stopOneSided(glyph) {
     delete glyph.symmetry.oneSided;
-    const clear = n => { if (!n) return; delete n.beforeMirror; (n.children || []).forEach(clear); };
+    // a component made from the mirrored drawing keeps its own side and marks
+    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; (n.children || []).forEach(clear); };
     glyph.layers.forEach(layer => clear(layer.node));
   }
   function clipOpen(o, region) {
