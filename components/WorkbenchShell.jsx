@@ -1,37 +1,11 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
 import { Button } from '@base-ui/react/button';
 import { LibraryPanel } from './LibraryPanel';
+import { PaneControls, closePane } from './PaneControls';
 
 // React owns the shell. The editor controller owns children of its empty canvas/tree/inspector slots.
+// It keeps no state: drawing it again would replace the onclick handlers the controller has set on its buttons.
 export function WorkbenchShell() {
-  const [openPane, setOpenPane] = useState(null);
-  const paneTrigger = useRef(null);
-  function closePane() { setOpenPane(null); paneTrigger.current?.focus({ preventScroll: true }); }
-  useEffect(() => {
-    const compact = window.matchMedia('(max-width: 1180px)');
-    const resize = () => { if (!compact.matches) setOpenPane(null); };
-    compact.addEventListener('change', resize);
-    return () => compact.removeEventListener('change', resize);
-  }, []);
-  useEffect(() => {
-    if (!openPane) return;
-    document.querySelector(`#pane-${openPane} .pane-close`)?.focus({ preventScroll: true });
-    const escape = event => {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open], .floating-panel:not([hidden])')) return;
-      event.preventDefault(); event.stopImmediatePropagation(); closePane();
-    };
-    document.addEventListener('keydown', escape, true);
-    return () => document.removeEventListener('keydown', escape, true);
-  }, [openPane]);
-  useEffect(() => {
-    const placeChange = event => { if (event.detail === 'library') setOpenPane(null); };
-    document.addEventListener('gw:place-change', placeChange);
-    const main = document.querySelector('main.app');
-    const placeObserver = new MutationObserver(() => { if (main?.dataset.place === 'library') setOpenPane(null); });
-    if (main) placeObserver.observe(main, {attributes: true, attributeFilter: ['data-place']});
-    return () => { document.removeEventListener('gw:place-change', placeChange); placeObserver.disconnect(); };
-  }, []);
   return <>
 <header className="bar">
   <h1>ICONERD <span className="app-version" aria-label={`Version ${process.env.NEXT_PUBLIC_ICONERD_VERSION}`}>{process.env.NEXT_PUBLIC_ICONERD_VERSION}</span></h1><a className="lbl credits-link" href="/third-party-notices.txt" target="_blank" rel="noreferrer">Credits</a>
@@ -44,9 +18,6 @@ export function WorkbenchShell() {
     <div className="history-ends"><span>Oldest retained</span><span>Latest</span></div>
     <output id="historyPosition" htmlFor="historyScrubber"></output>
     <p className="history-note">Stopping keeps this state. A new edit replaces later states for this icon.</p>
-  </div>
-  <div className="responsive-pane-controls" role="group" aria-label="Editor panes">
-    {[['left', 'Icons'], ['right', 'Inspector']].map(([pane, label]) => <Button key={pane} className="btn sm" aria-controls={`pane-${pane}`} aria-expanded={openPane === pane} onClick={event => { if (pane === 'right') document.dispatchEvent(new CustomEvent('gw:set-place', { detail: 'icon' })); paneTrigger.current = event.currentTarget; setOpenPane(openPane === pane ? null : pane); }}>{label}</Button>)}
   </div>
   <span className="spacer"></span>
   <span className="lbl" id="modeHint"></span>
@@ -70,9 +41,10 @@ export function WorkbenchShell() {
     <h2 id="appearanceTheme">Appearance</h2><p>Colors and opacity (%) for this theme.</p>
     <div id="appearanceFields"></div><Button className="btn sm" id="resetAppearance">Reset this theme</Button>
   </div>
+  <PaneControls />
 </header>
 
-<main className="app" data-open-pane={openPane || undefined}>
+<main className="app">
   <Button className="btn pane-backdrop" aria-label="Close editor pane" onClick={closePane} />
   {/* LEFT: library */}
   <div className="col-left" id="pane-left">

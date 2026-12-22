@@ -1,18 +1,27 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Button } from '@base-ui/react/button';
 import { Collapsible } from '@base-ui/react/collapsible';
 
-export function LibraryPanel() {
+const OpenContext = createContext(true);
+/** Holds the open state, so that folding the panel does not draw its buttons again and drop the controller's onclick handlers. */
+function LibraryRoot({ children }) {
   const [open, setOpen] = useState(true);
   useEffect(() => { try { setOpen(localStorage.getItem('gw-open-lib-open') !== '0'); } catch {} }, []);
   const changeOpen = value => { setOpen(value); try { localStorage.setItem('gw-open-lib-open', value ? '1' : '0'); } catch {} };
+  return <OpenContext.Provider value={open}><Collapsible.Root className="panel library-panel" open={open} onOpenChange={changeOpen} aria-labelledby="libH">{children}</Collapsible.Root></OpenContext.Provider>;
+}
+function LibraryBody({ children }) {
+  return <Collapsible.Panel id="libBody" keepMounted hidden={!useContext(OpenContext)}>{children}</Collapsible.Panel>;
+}
+
+export function LibraryPanel() {
   return <>
-    <Collapsible.Root className="panel library-panel" open={open} onOpenChange={changeOpen} aria-labelledby="libH">
+    <LibraryRoot>
       <h2 id="libH"><Collapsible.Trigger className="panel-toggle" id="libToggle" aria-label="Toggle Library panel"><span className="disclosure-arrow" aria-hidden="true">▾</span>Library</Collapsible.Trigger> <span className="h-actions">
         <select id="tplSel" aria-label="Template"><option value="blank">Blank</option><option value="app">App icon</option><option value="document">Document</option><option value="person">Person</option></select>
         <Button className="btn sm" id="newBtn">New icon</Button></span></h2>
-      <Collapsible.Panel id="libBody" keepMounted hidden={!open}>
+      <LibraryBody>
       <div className="lib-tools">
         <label className="lib-search"><span className="sr">Search glyphs</span><span id="libSearchIcon"></span><input type="search" id="libSearch" placeholder="Search" autoComplete="off" spellCheck="false" /></label>
         <select id="libFilter" aria-label="Filter by provenance">
@@ -37,7 +46,7 @@ export function LibraryPanel() {
 
         <input type="file" id="impFile" accept="application/zip,.zip,application/json,.json" hidden />
       </div>
-      </Collapsible.Panel>
+      </LibraryBody>
       {/* Dialogs stay inside .library-panel (guided-repair lock) but outside any disclosure. */}
       <dialog id="organizeDialog" className="import-dialog" aria-labelledby="organizeHeading"><h2 id="organizeHeading">Suggested groups</h2><p>Based on icon names, not verified product usage. Only unassigned icons will change.</p><div id="organizeSummary"></div><div className="row"><Button className="btn" id="cancelOrganizeBtn">Cancel</Button><Button className="btn" id="applyOrganizeBtn">Apply groups</Button></div></dialog>
       <dialog id="sharedFormsDialog" className="import-dialog shared-forms-dialog" aria-labelledby="sharedFormsHeading">
@@ -46,6 +55,6 @@ export function LibraryPanel() {
       <div id="sharedFormsList"></div><Button className="btn" id="closeSharedFormsBtn">Close</Button>
       </dialog>
       <dialog id="libraryVersionsDialog" className="import-dialog" aria-labelledby="versionsHeading"><h2 id="versionsHeading">Library versions</h2><p>Named checkpoints include all icons, components, groups and reset originals. Restore saves the current set as a safety version first. Download a ZIP for a backup outside this browser.</p><label htmlFor="versionName">Version name</label><input id="versionName" type="text" placeholder="Before cloud cleanup" /><Button className="btn" id="saveLibraryVersionBtn">Save checkpoint</Button><div id="libraryVersionsList"></div><Button className="btn" id="closeLibraryVersionsBtn">Close</Button></dialog>
-    </Collapsible.Root>
+    </LibraryRoot>
   </>;
 }

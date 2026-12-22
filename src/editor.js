@@ -3727,7 +3727,7 @@ const sw = () => { const st = $('pvGrid').style; st.setProperty('--sw-secondary-
 ['swSecL', 'swSecD', 'swAccL', 'swAccD'].forEach(id => $(id).oninput = sw);
 mountAppearance({ root, listen, openPopup, closePopup, getPopup: () => popup, renderGrid, renderRulers });
 $('drawingMode').onchange = () => { S.glyph.kind = $('drawingMode').value === 'app-icon' ? 'app-icon' : 'interface'; S.glyph.exportSize = S.glyph.kind === 'app-icon' ? 1024 : 24; commit(); refresh(true);
-  if(S.glyph.kind==='app-icon'){const button=root.querySelector('.responsive-pane-controls [aria-controls="pane-left"]');if(matchMedia('(max-width:1180px)').matches && button?.getAttribute('aria-expanded')!=='true')button?.click();requestAnimationFrame(()=>appStudio?.revealFill());}
+  if(S.glyph.kind==='app-icon'){const button=root.querySelector('.responsive-pane-controls [aria-controls="pane-left"]');if(button?.getAttribute('aria-expanded')!=='true')button?.click();requestAnimationFrame(()=>appStudio?.revealFill());}
 };
 $('exportSize').onchange = () => { S.glyph.exportSize = Math.max(16, Math.min(4096, Math.round(+$('exportSize').value || 24))); commit(); refresh(true); };
 $('newBtn').onclick = () => {
