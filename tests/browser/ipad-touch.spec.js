@@ -192,11 +192,12 @@ test('a palm on a side panel neither presses it nor stops the Pencil stroke', as
   await t.down(panel); await t.up(); expect(await hidden(page)).toBe(true); // the panel answers again once the Pencil is up
 });
 
-test('using a side panel cancels a finger drag and keeps the panel change', async ({ page }) => {
+test('touching a side panel cancels a finger drag and the panel works on the next tap', async ({ page }) => {
   const t = await boot(page), a = await at(page, 12, 12), panel = await eye(page), steps = await undoSteps(page);
   await t.down(a); await t.move(by(a, 60)); expect(await left(page)).toBeGreaterThan(6);
   await t.start([{ ...by(a, 60), id: 0 }, { ...panel, id: 1 }]); expect(await left(page)).toBe(6);
-  await t.lift({ ...panel, id: 1 }); await t.up();
+  await t.lift({ ...panel, id: 1 }); await t.up(); // browsers send no click for a second finger, so this touch only cancels
+  expect(await hidden(page)).toBe(false); expect(await undoSteps(page)).toBe(steps);
   await t.down(panel); await t.up(); expect(await hidden(page)).toBe(true); expect(await left(page)).toBe(6); expect(await undoSteps(page)).toBe(steps + 1);
 });
 
