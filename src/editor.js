@@ -22,6 +22,7 @@ import { suggestedGroup, iconGroup } from './icon-organization.js';
 import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
+import { createTouchRules, pinchView } from './touch-gestures.js';
 
 import paper from 'paper';
 import { downloadBlob, svgToPNG } from './downloads.js';
@@ -142,6 +143,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
 function setSaveState(state, detail) {
   const el = $('saveState'); el.dataset.state = state;
@@ -246,6 +248,11 @@ function saveHistory() {
   DB.run('readwrite', (store)=>{ store.put({id:'component-definitions',components:[...S.components.values()].map(clone)}); return store.put(snapshot); }, 'snapshots').catch(error=>status(`Undo history could not be saved: ${error.message}`,true));
 }
 function commit(peerHistory = [], libraryBefore) {
+  if (gesture?.deferred && !peerHistory.length && libraryBefore === undefined) { gesture.unpublished = true; return; }
+  publish(peerHistory, libraryBefore);
+  if (gesture) gesture.start = gestureState();
+}
+function publish(peerHistory, libraryBefore) {
   if(guidedRepair?.active){ensureLayerNames(S.glyph);guidedRepair.recordCommit();updateHistoryBtns();return;}
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
@@ -326,8 +333,13 @@ function restoreHistory(from,to) {
   journalSharedChanges(entry.peers.map(g=>g.name));
   alignIconTimeline();pruneSel();renderAll();markCurrent();saveHistory();updateHistoryBtns();
 }
-function undo() {restoreHistory(S.undo,S.redo);}
-function redo() {restoreHistory(S.redo,S.undo);}
+function undo() {stepHistory(S.undo,S.redo);}
+function redo() {stepHistory(S.redo,S.undo);}
+function stepHistory(from,to) {
+  if (gesture?.deferred) cancelGesture();
+  restoreHistory(from,to);
+  if (gesture) gesture.start = gestureState(); // a mouse drag carries on from the restored icon
+}
 async function restoreLibraryIconHistory(from,to) {
   insetApplyActive=true;
   try {
@@ -523,6 +535,7 @@ function status(msg, err) { const el = $('status'); el.textContent = msg || ''; 
 
 // ---------- load ----------
 function loadGlyph(i) {
+  if (gesture?.deferred) cancelGesture(); else gesture = null;
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
@@ -1578,9 +1591,83 @@ function overRuler(ev, axis) { const r = cv.getBoundingClientRect(); return axis
 
 // ---------- pointer interaction ----------
 let drag = null;
+const touchRules = createTouchRules();
+/** what a press can change before it is published */
+function gestureState() {
+  return clone({ glyph: S.glyph, sel: S.sel, anchor: S.anchor, selectedAnchors: S.selectedAnchors, sourceAnchor: S.sourceAnchor, iso: S.iso, hmode: S.hmode,
+    rt: S.rt, guides: S.show.guides, penDraft, penHover, penCloseHover, insertHover, areaPolygon, lastDown });
+}
+/**
+ * One pointer owns a gesture until it lifts. Finger and Pencil edits show at once, but commit() waits for the lift, so
+ * a cancelled gesture has nothing to unsave. A mouse publishes as it goes and only loses what it had not published.
+ */
+function beginGesture(ev, target) {
+  const deferred = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+  const line = $('status');
+  gesture = { status: [line.textContent, line.classList.contains('err')], id: ev.pointerId, touch: ev.pointerType === 'touch', deferred, unpublished: false, start: gestureState() };
+  if (deferred) target.setPointerCapture(ev.pointerId);
+}
+function finishGesture(ev) {
+  const unpublished = gesture?.unpublished;
+  gesture = null; endDrag(ev);
+  if (unpublished) { commit(); refresh(true); }
+}
+function cancelGesture() {
+  if (!gesture) return;
+  const { start, status: line } = gesture, changed = JSON.stringify(S.glyph) !== JSON.stringify(start.glyph);
+  gesture = null; drag = null; handlePointer = null;
+  S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
+  S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
+  ({ penDraft, penHover, penCloseHover, insertHover, areaPolygon, lastDown } = start);
+  cv.classList.remove('panning'); $('anchorMarquee')?.remove();
+  syncToggles(); refresh(true); renderGuides(); renderRulers(); renderMergePreview();
+  if (areaPolygon) renderArea(areaPolygon.points);
+  if (changed) status('Gesture cancelled. Nothing changed.'); else status(...line);
+}
+/** true when this press may edit; otherwise it moves the view or is ignored */
+function claimPress(ev, target) {
+  if (ev.pointerType === 'touch') {
+    if (gesture && !gesture.deferred && drag) return false;
+    const role = touchRules.down(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    target.setPointerCapture(ev.pointerId); // redrawing removes the pressed element, which would lose the finger
+    if (role === 'view') { cancelGesture(); touchView = clone(S.view); }
+    if (role !== 'edit') return false;
+  } else if (ev.pointerType === 'pen') {
+    cancelGesture(); touchRules.pencilDown(ev.pointerId); syncPencilOnly();
+  } else if (gesture?.deferred) return false;
+  beginGesture(ev, target);
+  return true;
+}
+let touchView = null; // the view when the second finger landed
+/** true when the move belongs to a view move or to a pointer that owns nothing */
+function claimMove(ev) {
+  if (ev.pointerType === 'touch') {
+    const fingers = touchRules.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers) {
+      const m = cv.getScreenCTM(), size = m.a * S.view.s;
+      S.view = pinchView(fingers.from, fingers.to, touchView, { left: m.e + m.a * S.view.x, top: m.f + m.d * S.view.y, size });
+      renderGrid(); renderCanvas();
+    }
+    return gesture?.id !== ev.pointerId;
+  }
+  return !!gesture && gesture.id !== ev.pointerId;
+}
+/** true when the pointer that lifted, was cancelled or lost its capture owned the gesture */
+function endPress(ev, cancelled) {
+  if (ev.pointerType === 'touch') touchRules.up(ev.pointerId);
+  else if (ev.pointerType === 'pen') touchRules.pencilUp(ev.pointerId);
+  if (gesture?.id !== ev.pointerId) return false;
+  if (cancelled) cancelGesture(); else finishGesture(ev);
+  return true;
+}
+function syncPencilOnly() {
+  $('pencilOnlyBtn').hidden = !touchRules.pencilSeen;
+  $('pencilOnlyBtn').setAttribute('aria-pressed', String(touchRules.pencilOnly));
+}
+$('pencilOnlyBtn').onclick = () => { touchRules.pencilOnly = !touchRules.pencilOnly; syncPencilOnly(); };
 function restore(n, snap) { Object.keys(n).forEach(k => delete n[k]); Object.assign(n, clone(snap)); }
 listen(cv, 'pointerdown', ev => {
-  if(ev.button === 2)return;
+  if(ev.button === 2 || !claimPress(ev, cv))return;
   handlePointer = null; renderHandleHover();
   if (ev.button === 1 || ev.altKey && S.tool === 'select' && !activeHandles.length) { drag = { pan: true, x: ev.clientX, y: ev.clientY, v: Object.assign({}, S.view) }; cv.classList.add('panning'); cv.setPointerCapture(ev.pointerId); return; }
   const pos = toUnits(ev); const px = 1 / pxPerUnit();
@@ -1691,6 +1778,7 @@ listen(cv, 'pointerdown', ev => {
   cv.setPointerCapture(ev.pointerId);
 });
 listen(cv, 'pointermove', ev => {
+  if (claimMove(ev)) return;
   const pos = toUnits(ev);
   handlePointer = pos; renderHandleHover();
   if (!drag) {
@@ -1828,8 +1916,9 @@ function endDrag(ev) {
   if (drag.moved || drag.kind === 'anchor') { const merged = mergeDraggedAnchors(); commit(); refresh(true); if (merged) status(`Merged ${merged} neighboring anchor pair${merged === 1 ? '' : 's'} at their average position.`); }
   drag = null; renderMergePreview();
 }
-listen(cv, 'pointerup', ev => { endDrag(ev); handlePointer = toUnits(ev); renderHandleHover(); });
-listen(cv, 'pointercancel', ev => { endDrag(ev); handlePointer = null; renderHandleHover(); });
+listen(cv, 'pointerup', ev => { if (!endPress(ev)) return; handlePointer = ev.pointerType === 'touch' ? null : toUnits(ev); renderHandleHover(); });
+listen(cv, 'pointercancel', ev => { if (endPress(ev, true)) renderHandleHover(); });
+listen(cv, 'lostpointercapture', ev => { if (ev.target === cv) endPress(ev, true); });
 listen(cv, 'pointerleave', () => { handlePointer = null; renderHandleHover(); if (penHover || insertHover) { penHover = null;penCloseHover=null; insertHover = null; renderSelection(); } });
 listen(cv,'dblclick',()=>{if(S.tool==='area' && S.areaMode==='polygon')finishAreaPolygon();});
 // double-click is detected from pointerdowns: the canvas re-renders between the two clicks, so the native
@@ -1931,6 +2020,7 @@ function renderRulers() {
 function rulerDown(axis) {
   return ev => {
     ev.preventDefault();
+    if (!claimPress(ev, ev.currentTarget)) return;
     S.glyph.guides = S.glyph.guides || [];
     const pos = toUnits(ev);
     S.glyph.guides.push({ axis, pos: snapV(axis === 'x' ? pos.x : pos.y) });
@@ -1943,9 +2033,27 @@ function rulerDown(axis) {
 for (const [id, axis] of [['rulerTop', 'y'], ['rulerLeft', 'x']]) {
   const r = $(id);
   listen(r, 'pointerdown', rulerDown(axis));
-  listen(r, 'pointermove', ev => { if (drag && drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; const pos = toUnits(ev); g.pos = snapV(axis === 'x' ? pos.x : pos.y); drag.moved = true; renderGuides(); renderRulers(); } });
-  listen(r, 'pointerup', endDrag);
+  listen(r, 'pointermove', ev => { if (claimMove(ev)) return; if (drag && drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; const pos = toUnits(ev); g.pos = snapV(axis === 'x' ? pos.x : pos.y); drag.moved = true; renderGuides(); renderRulers(); } });
+  listen(r, 'pointerup', ev => endPress(ev));
+  for (const type of ['pointercancel', 'lostpointercapture']) listen(r, type, ev => endPress(ev, true));
 }
+
+// Input elsewhere must not leave a gesture open or be swallowed by it.
+listen(window, 'pointerup', ev => endPress(ev));
+listen(window, 'pointercancel', ev => endPress(ev, true));
+const palmOnPanel = target => !!gesture?.deferred && !gesture.touch && !target.closest?.('#canvas, .ruler');
+listen(document, 'pointerdown', ev => {
+  if (!gesture?.deferred || ev.target.closest?.('#canvas, .ruler')) return;
+  if (ev.pointerType === 'touch' && palmOnPanel(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+  else cancelGesture();
+}, { capture: true });
+// Preventing the touch is what stops a resting palm from becoming a click on the panel under it.
+listen(document, 'touchstart', ev => { if (ev.cancelable && palmOnPanel(ev.target)) ev.preventDefault(); }, { capture: true, passive: false });
+listen(document, 'keydown', ev => {
+  if (!gesture?.deferred || ['Shift', 'Alt', 'Meta', 'Control'].includes(ev.key)) return;
+  cancelGesture();
+  if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+}, { capture: true });
 
 // ---------- floating view palette and item menus ----------
 let popup = null;
@@ -2219,6 +2327,7 @@ function convertAnchorToRounded(selection,index) {
   status('Corner rounded. Drag the arc-marked radius handle to adjust; Undo restores the corner.');
 }
 function openCanvasMenu(event) {
+  if(gesture?.deferred)cancelGesture();
   event.preventDefault();drag=null;lastDown=null;areaPolygon=null;$('anchorMarquee')?.remove();
   const keyboard=event.type==='keydown';
   if(!keyboard) {
@@ -2564,6 +2673,7 @@ function nudge(dx, dy) {
   nodes.forEach(s => translateSel(s, dx, dy)); commit(); refresh(true); return true;
 }
 function setTool(t) {
+  if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
   S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; }
