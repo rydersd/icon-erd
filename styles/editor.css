@@ -116,6 +116,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 .btn:hover { background: var(--panel-2); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.sm { height: 24px; padding: 0 6px; font-size: 12px; }
+.btn.pencil-only { min-height: 32px; }
 .btn.icon { width: 28px; padding: 0; }
 .btn.sm.icon { width: 24px; }
 .btn[aria-pressed="true"] { background: var(--border); border-color: var(--border-strong); color: var(--text); }

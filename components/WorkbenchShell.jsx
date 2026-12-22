@@ -220,7 +220,7 @@ export function WorkbenchShell() {
         </div>
         <div className="row"><div className="seg" role="group" aria-label="Zoom">
           <Button className="btn sm icon" id="zoomOut" aria-label="Zoom out" title="Zoom out" data-icon-ui="zoom-out"></Button><Button className="btn sm" id="zoomFit" data-icon-ui="fit">Fit</Button><Button className="btn sm icon" id="zoomIn" aria-label="Zoom in" title="Zoom in" data-icon-ui="zoom-in"></Button>
-        </div><span className="lbl mono" id="zoomLbl"></span></div>
+        </div><Button className="btn pencil-only" id="pencilOnlyBtn" aria-pressed="false" hidden>Pencil only</Button><span className="lbl mono" id="zoomLbl"></span></div>
       </div>
       <div className="status" id="status" role="status" aria-live="polite"></div>
       <div className="hint-line">Double-click an object to isolate it (Esc exits) · Pen on an outline adds an anchor (primitives convert to vectors); Alt-click an anchor removes it; double-click an anchor for corner / smooth, ⌫ deletes it · drag the mirror axis by its square, turn it by its circle (snaps 0 / 45 / 90°) · Drag a form to move · Select a subtract group to see its cutters (dashed orange); click a cutter to drag it or pull its radius handle · Shape handles resize, round corners (inner dot), taper (◆) · Transform handles: corners scale, ○ rotates, ⊕ is the anchor point · Pen: click / drag anchors, click the first to close, Enter ends · drag from a ruler for a guide, back onto it to delete · arrows nudge (⇧ ×10) · ⌘Z ⇧⌘Z ⌘D ⌫ · ⌘-scroll zooms</div>
