@@ -15,6 +15,7 @@ function validateSymmetry(sym) {
   if (typeof sym !== 'object' || Array.isArray(sym)) throw new Error('Invalid symmetry');
   if (sym.axis) for (const key of ['x','y','angle']) if (sym.axis[key] != null && !Number.isFinite(sym.axis[key])) throw new Error('Invalid symmetry axis');
   if (sym.mirror != null && !['x', 'y', 'xy'].includes(sym.mirror)) throw new Error('Invalid mirror axis');
+  if (sym.oneSided != null && !['left', 'right'].includes(sym.oneSided)) throw new Error('Invalid mirror drawing side');
   if (sym.rotate != null && (!Number.isInteger(sym.rotate) || sym.rotate < 1 || sym.rotate > 32)) throw new Error('Radial copies must be an integer from 1 to 32');
 }
 

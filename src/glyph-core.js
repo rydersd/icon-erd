@@ -316,6 +316,7 @@ export function createGlyphCore(paper) {
       const b = n.transform.origin ? null : resultBounds(r);
       applyMatrix(r, transformMatrix(n.transform, b ? b.center : null));
     }
+    if (n.foldMatrix) applyMatrix(r, n.foldMatrix);
     return r;
   }
   // ---------- fillet: round the sharp corners of a boolean result ----------
@@ -483,6 +484,56 @@ export function createGlyphCore(paper) {
     for (const rg of regions) { const v = score(rg); if (v > bs + 1e-6) { bs = v; best = rg; } }
     return best;
   }
+  // One-sided mirroring: the icon is drawn on one side of a left/right mirror and the other side only ever shows its
+  // reflection. A form drawn mostly on the other side is folded over, and what still crosses the axis is cut there, so
+  // nothing shows twice. The recipe keeps every form where it was drawn. Forms marked beforeMirror were already on the
+  // other side when the mirror was turned on; they are cut away instead, and return when it is turned off.
+  function oneSide(sym) { return sym && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && (sym.oneSided === 'left' || sym.oneSided === 'right') ? sym.oneSided : null; }
+  /** signed distance from the mirror line: negative on its left */
+  function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y)).x; }
+  function sideRegion(sym, side) {
+    const L = 1000, r = new paper.Path.Rectangle({ point: [side === 'left' ? -L : 0, -L], size: [L, 2 * L], insert: false });
+    r.transform(axisFrame(sym)); return r;
+  }
+  /** how far the middle of a node's result is from the mirror line, or 0 when it draws nothing; space: node to glyph */
+  function middleFromAxis(sym, node, space) {
+    const r = evalNode(node); if (!r.closed && !r.open.length) return 0;
+    applyMatrix(r, axisFrame(sym).inverted().append(space)); return resultBounds(r).center.x;
+  }
+  /** calls visit for each form that is folded as a whole: a shape, or a group with symmetry of its own */
+  function eachFold(node, space, visit, path = []) {
+    if (!node || node.hidden) return node;
+    if (node.shape || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
+    const inner = space.clone().append(new paper.Matrix(...nodeMatrix(node)));
+    let changed = false;
+    const children = (node.children || []).map((child, i) => { const next = eachFold(child, inner, visit, path.concat(i)); changed ||= next !== child; return next; });
+    return changed ? { ...node, children } : node;
+  }
+  function foldNode(node, sym) {
+    const side = oneSide(sym); if (!side) return node;
+    const reflection = symMatrices(sym)[1];
+    return eachFold(node, new paper.Matrix(), (n, space) => {
+      if (n.beforeMirror || middleFromAxis(sym, n, space) * (side === 'left' ? 1 : -1) <= 1e-3) return n;
+      return { ...n, foldMatrix: space.inverted().append(reflection).append(space) }; // only in the evaluated copy
+    });
+  }
+  /** Turns on one-sided mirroring for the icon, on the side that holds more of the drawing. */
+  function startOneSided(glyph) {
+    const sym = glyph.symmetry, forms = [];
+    for (const layer of glyph.layers) if (layer.symmetry !== false) eachFold(layer.node, new paper.Matrix(), (n, space) => {
+      const r = evalNode(n), b = resultBounds(r);
+      if (b) forms.push({ n, at: middleFromAxis(sym, n, space), size: r.open.reduce((t, o) => t + o.length, 0) + Math.abs(r.closed ? r.closed.area : 0) });
+      return n;
+    });
+    const weigh = sign => forms.reduce((t, f) => t + (f.at * sign > 1e-3 ? f.size : 0), 0);
+    sym.oneSided = weigh(1) > weigh(-1) + 1e-6 ? 'right' : 'left';
+    for (const f of forms) if (f.at * (sym.oneSided === 'left' ? 1 : -1) > 1e-3) f.n.beforeMirror = true;
+  }
+  function stopOneSided(glyph) {
+    delete glyph.symmetry.oneSided;
+    const clear = n => { if (!n) return; delete n.beforeMirror; (n.children || []).forEach(clear); };
+    glyph.layers.forEach(layer => clear(layer.node));
+  }
   function clipOpen(o, region) {
     const r = o.intersect(region, { trace: false });
     const parts = (r.children ? r.children.slice() : [r]).filter(q => q.segments && q.segments.length > 1 && q.length > 1e-4);
@@ -493,10 +544,12 @@ export function createGlyphCore(paper) {
     const Ms = symMatrices(sym);
     if (Ms.length < 2) return base;
     let closed = base.closed, open = base.open;
-    if (sym.half && sym.mirror) {
-      const rg = halfRegion(sym, closed, open);
+    const side = oneSide(sym);
+    if (side || sym.half && sym.mirror) {
+      const rg = side ? sideRegion(sym, side) : halfRegion(sym, closed, open);
       if (closed) closed = closed.intersect(rg);
-      open = open.flatMap(o => clipOpen(o, rg));
+      // A line that runs along the axis is on both sides, so it is kept whole.
+      open = open.flatMap(o => side && Math.max(...o.segments.map(s => Math.abs(fromAxis(sym, s.point)))) < 1e-3 && !o.curves.some(c => c.hasHandles()) ? [o] : clipOpen(o, rg));
     }
     const cl = [], op = [];
     for (const M of Ms) {
@@ -617,10 +670,11 @@ export function createGlyphCore(paper) {
     // A promoted component retains the original layer-stage symmetry order:
     // fillet closed source contours first, then mirror the complete form.
     const deferred = layer.node.symmetryStage === 'layer';
-    const source = deferred ? {...layer.node,symmetry:false,transform:undefined} : layer.node;
+    const drawn = deferred ? {...layer.node,symmetry:false,transform:undefined} : layer.node;
+    const source = foldNode(drawn, deferred ? layer.node.symmetry : layer.symmetry === false ? null : glyph.symmetry);
     const base = evalNode(source);
     const rounding = Math.max(0, num(layer.rounding ?? glyph.setStyle?.rounding));
-    const excluded = roundingExcluded(layer.node);
+    const excluded = roundingExcluded(deferred ? layer.node : source);
     if (rounding > 0) {
       if (base.closed) base.closed = fillet(base.closed, radiusAt(rounding, deferred ? roundingExcluded(source) : excluded));
     }
@@ -791,5 +845,5 @@ export function createGlyphCore(paper) {
   function scaleD(d, scale) { const cp = new paper.CompoundPath(d); cp.scale(scale, P(0,0)); return itemD(cp); }
   function translateD(d, dx, dy) { const cp = new paper.CompoundPath(d); cp.translate(P(dx, dy)); return itemD(cp); }
 
-  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
+  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
 }

@@ -667,6 +667,14 @@ function snapPt(p) {
   }
   return out;
 }
+/** snapPt for a drawn point: with one-sided mirroring, a point whose stroke would touch its reflection lands on the mirror line */
+function drawPt(p) {
+  const out = snapPt(p), sym = S.glyph.symmetry;
+  if (!core.oneSide(sym)) return out;
+  const a = core.axisOf(sym), t = a.angle * Math.PI / 180, across = { x: Math.cos(t), y: Math.sin(t) };
+  const d = (out.x - a.x) * across.x + (out.y - a.y) * across.y;
+  return Math.abs(d) < strokeWeight(S.glyph) / 2 ? { x: r4(out.x - d * across.x), y: r4(out.y - d * across.y) } : out;
+}
 function translateNode(n, dx, dy) {
   if(n?.component) n.component.origin = [r4(n.component.origin[0]+dx),r4(n.component.origin[1]+dy)];
   if (!n) return;
@@ -866,7 +874,8 @@ const symObj = sc => (sc.key === 'glyph' ? S.glyph.symmetry : getNode(sc.s).symm
 /** every symmetry image of leaf (l, p) other than itself, as glyph-space matrices (inner scopes first) */
 function ghostMatrices(scopes, l, p) {
   let imgs = [ID];
-  const mine = scopes.filter(sc => sc.covers(l, p)).sort((a, b) => (b.s ? b.s.p.length : -1) - (a.s ? a.s.p.length : -1));
+  // One-sided mirroring shows both halves in the artwork itself; an outline of the whole form would show parts that are cut.
+  const mine = scopes.filter(sc => sc.covers(l, p) && !(sc.key === 'glyph' && core.oneSide(sc.sym))).sort((a, b) => (b.s ? b.s.p.length : -1) - (a.s ? a.s.p.length : -1));
   for (const sc of mine) {
     const Mi = inv(sc.M);
     const Ts = core.symmetryMatrices(sc.sym).map(T => mul(sc.M, mul(T, Mi)));
@@ -1123,7 +1132,7 @@ function startPenGrab(target, pos, ev) {
 function continueDrag(pos, ev) {
   const n = getNode(penDraft?.s); if (!n) return;
   if (!drag.moved && Math.hypot(pos.x - drag.from.x, pos.y - drag.from.y) <= grabReach(ev)) return;
-  const q = ap(inv(fullMatrix(penDraft.s)), snapPt(pos)), next = { x: r4(q.x), y: r4(q.y) };
+  const q = ap(inv(fullMatrix(penDraft.s)), drawPt(pos)), next = { x: r4(q.x), y: r4(q.y) };
   if (drag.moved) n.pts[n.pts.length - 1] = next; else n.pts.push(next);
   drag.moved = true; refresh(false);
 }
@@ -1837,7 +1846,7 @@ listen(cv, 'pointermove', ev => {
       if (lit) { penHover = penCloseHover = insertHover = null; cv.classList.remove('insert'); if (changed) renderSelection(); return; }
       if (changed) renderSelection();
     }
-    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || snapPt(pos);renderSelection(); }
+    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || drawPt(pos);renderSelection(); }
     else if (S.tool === 'pen') { const o = hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
     return;
   }
@@ -1861,7 +1870,7 @@ listen(cv, 'pointermove', ev => {
     drag.moved = true; refresh(false); renderInspectorAxisOnly(); return;
   }
   if (drag.kind === 'anchor') {
-    const n = getNode(drag.s); const q = ap(drag.Mi, snapPt(pos));
+    const n = getNode(drag.s); const q = ap(drag.Mi, drawPt(pos));
     n.pts[drag.i].x = r4(q.x); n.pts[drag.i].y = r4(q.y);
     drag.moved = true; refresh(false); return;
   }
@@ -1872,7 +1881,7 @@ listen(cv, 'pointermove', ev => {
   const n = drag.s ? getNode(drag.s) : null;
   if (drag.kind === 'handle') {
     restore(n, drag.start);
-    const sp = snapPt(pos); const raw = ap(drag.h.Mi, sp);
+    const sp = drag.h.kind === 'pt' ? drawPt(pos) : snapPt(pos); const raw = ap(drag.h.Mi, sp);
     drag.h.set(n, drag.start, { x: r4(raw.x), y: r4(raw.y) }, ev);
     drag.moved = true; refresh(false);
   } else if (drag.kind === 'tscale' || drag.kind === 'trotate' || drag.kind === 'torigin') {
@@ -2007,7 +2016,7 @@ $('zoomFit').onclick = () => { S.view = { x: -1, y: -1, s: 26 }; renderGrid(); r
 
 // ---------- pen tool ----------
 function penDown(pos, ev) {
-  const p = snapPt(pos);
+  const p = drawPt(pos);
   if (penDraft) {
     const n = getNode(penDraft.s);
     if (!n) { penDraft = null; return penDown(pos, ev); }
@@ -3699,7 +3708,10 @@ root.querySelectorAll('[data-mirror]').forEach(b => b.onclick = () => {
   const sym = target.symmetry = target.symmetry || { mirror: null, rotate: 1 };
   const set = new Set((sym.mirror || '').split('').filter(Boolean)); const k = b.dataset.mirror;
   if (set.has(k)) set.delete(k); else set.add(k);
-  sym.mirror = set.size === 2 ? 'xy' : set.size ? [...set][0] : null; commit(); refresh(true);
+  if (target === S.glyph) core.stopOneSided(S.glyph);
+  sym.mirror = set.size === 2 ? 'xy' : set.size ? [...set][0] : null;
+  if (target === S.glyph && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half) core.startOneSided(S.glyph);
+  commit(); refresh(true);
 });
 root.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => { const target = symmetryTarget(); if (!target) { status('Select a group in the Layers tree first.', true); return; } target.symmetry ||= { mirror: null }; target.symmetry.rotate = +b.dataset.rot; commit(); refresh(true); });
 $('symScope').onchange = syncToggles;
