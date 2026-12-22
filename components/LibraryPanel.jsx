@@ -19,7 +19,7 @@ export function LibraryPanel() {
           <option value="all">Everything</option><option value="hand-built">Hand-built</option><option value="converted-stroke">Converted stroke</option><option value="imported-fill">Imported fill</option><option value="imported-stroke">Imported stroke</option><option value="edited">Edited</option><option value="problems">Problems</option>
         </select>
       </div>
-      <div className="lib-meta"><span id="libCount" aria-live="polite"></span><span className="legend" aria-hidden="true"><span><i className="prov-dot" data-p="hand-built"></i>hand</span><span><i className="prov-dot" data-p="converted-stroke"></i>stroke</span><span><i className="prov-dot" data-p="imported-fill"></i>fill</span></span></div>
+      <div className="lib-meta"><span id="libCount" aria-live="polite"></span><span id="libRedrawStates" hidden aria-live="polite"></span><span className="legend" aria-hidden="true"><span><i className="prov-dot" data-p="hand-built"></i>hand</span><span><i className="prov-dot" data-p="converted-stroke"></i>stroke</span><span><i className="prov-dot" data-p="imported-fill"></i>fill</span></span></div>
       <span id="librarySelectionCount" className="library-selection-count" aria-live="polite">0 selected</span>
       <details className="panel-sub lib-actions" data-collapse="libraryActions">
         <summary>Library actions</summary>

@@ -252,6 +252,11 @@ export function WorkbenchShell() {
           <label className="icon-check" htmlFor="iconThicknessOverride">Override<input id="iconThicknessOverride" type="checkbox" aria-describedby="strokeSource" /></label>
           <label className="icon-field" htmlFor="iconThickness">Stroke weight<input id="iconThickness" type="number" min="0.1" max="8" step="0.1" defaultValue="1.2" aria-describedby="strokeSource" /></label>
           <p className="lbl stroke-source" id="strokeSource" aria-live="polite"></p>
+          <div id="redrawReferenceControls" className="redraw-reference-controls" hidden>
+            <p className="lbl" id="redrawReferenceNote">Cyan redraw reference</p>
+            <Button className="btn sm" id="toggleRedrawReferenceBtn" aria-describedby="redrawReferenceNote">Hide redraw reference</Button>
+            <Button className="btn sm" id="deleteRedrawReferenceBtn">Delete redraw reference</Button>
+          </div>
         </div>
       </section>
       <section className="panel" aria-labelledby="inspH">

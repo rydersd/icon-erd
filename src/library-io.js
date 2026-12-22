@@ -116,6 +116,17 @@ export function normalizeGlyph(input) {
   if (!Number.isFinite(glyph.grid) || glyph.grid < 0 || !Number.isFinite(glyph.weight) || glyph.weight <= 0) throw new Error(`${glyph.name}: invalid grid or weight`);
   glyph.symmetry ??= { mirror: null, rotate: 1 };
   if (!PROVENANCE.has(glyph.provenance)) glyph.provenance = 'hand-built';
+  if (glyph.redrawReference != null) {
+    const reference = glyph.redrawReference;
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference) || !Array.isArray(reference.layers)) throw new Error(`${glyph.name}: invalid redraw reference`);
+    if (reference.hidden != null && typeof reference.hidden !== 'boolean') throw new Error(`${glyph.name}: invalid redraw reference`);
+    try {
+      // Validate reference layers with the same schema without making them artwork or changing their data.
+      normalizeGlyph({ name: glyph.name, layers: reference.layers });
+    } catch (error) {
+      throw new Error(`${glyph.name}: invalid redraw reference${error.message ? ` (${error.message.replace(`${glyph.name}: `, '')})` : ''}`);
+    }
+  }
   return ensureLayerNames(glyph);
 }
 
