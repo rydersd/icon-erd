@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { itemsOf, listsItems, locate, objectPath, ownLayer } from '../src/layer-objects.js';
+import { itemsOf, listsItems, locate, objectPath, ownLayers } from '../src/layer-objects.js';
 import { nextSnapStep, snapDots, wantsDrawLayout } from '../src/draw-layout.js';
 import { createTouchRules } from '../src/touch-gestures.js';
 
@@ -17,12 +17,14 @@ test('a plain list holds an object per item; a Boolean, mirrored or linked group
   assert.deepEqual(itemsOf({ id: 'empty' }), []);
 });
 
-test('an object gets a layer of its own below, with the style and group transform it had', () => {
-  const [x, y] = [shape('x'), shape('y')], source = layer({ op: 'union', transform: { rotate: 10 }, children: [x, y] }, { role: 'accent', opacity: 0.5 }), glyph = { layers: [layer(shape('z'), { id: 'a-2' }), source] };
-  const own = ownLayer(glyph, source, [y]);
-  assert.deepEqual(glyph.layers.map(l => l.id), ['a-2', 'a-3', 'a']); assert.equal(own.role, 'accent'); assert.equal(own.opacity, 0.5); assert.equal(own.node.transform.rotate, 10); assert.notEqual(own.node.transform, source.node.transform);
-  assert.deepEqual(source.node.children, [x]); assert.deepEqual(locate(glyph, y), { l: 1, p: [0] }); assert.deepEqual(locate(glyph, x), { l: 2, p: [0] }); assert.equal(locate(glyph, shape('w')), null);
-  assert.equal(ownLayer(glyph, source, [x]), source); assert.equal(glyph.layers.length, 3);
+test('objects get layers of their own in place, with the style and group transform they had', () => {
+  const [w, x, y, z] = ['w', 'x', 'y', 'z'].map(shape), source = layer({ op: 'union', transform: { rotate: 10 }, children: [w, x, y, z] }, { role: 'accent', opacity: 0.5 }), glyph = { layers: [layer(shape('other'), { id: 'a-2' }), source] };
+  const own = ownLayers(glyph, source, [x, z]);
+  assert.deepEqual(glyph.layers.map(l => itemsOf(l).map(n => n.name)), [['other'], ['w'], ['x'], ['y'], ['z']]); assert.equal(glyph.layers[1], source); assert.deepEqual(own, [glyph.layers[2], glyph.layers[4]]);
+  assert.equal(new Set(glyph.layers.map(l => l.id)).size, 5);
+  for (const one of own) { assert.equal(one.role, 'accent'); assert.equal(one.opacity, 0.5); assert.equal(one.node.transform.rotate, 10); assert.notEqual(one.node.transform, source.node.transform); }
+  assert.deepEqual(locate(glyph, y), { l: 3, p: [0] }); assert.equal(locate(glyph, shape('w')), null);
+  assert.deepEqual(ownLayers(glyph, source, [w]), [source]); assert.equal(glyph.layers.length, 5);
 });
 
 test('the draw layout turns on for a touch screen of iPad size unless the full editor was chosen', () => {

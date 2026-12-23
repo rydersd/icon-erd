@@ -133,6 +133,32 @@ test('half a shape drawn with Mirror on closes with its reflection and can be so
   await expect(notice).toBeHidden({ timeout: 6000 });
 });
 
+test('Solid and thickness on everything in a layer, selected in the full editor, duplicate nothing', async ({ page }) => {
+  await boot(page); await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [] }]; window.__gw.refresh(true); });
+  await button(page, 'Outline').tap(); expect((await forms(page)).map(n => n.closed)).toEqual([true, false]);
+  await button(page, 'Undo').tap(); await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [] }]; window.__gw.refresh(true); }); await button(page, 'Thicker').tap();
+  const { layers } = await glyph(page); expect(layers.map(l => [l.strokeWidth, l.node.children.length])).toEqual([[1.8, 2]]);
+});
+
+test('a shape that is made solid keeps its place above the shapes drawn before it, and a new line goes on top', async ({ page }) => {
+  const { at, pencil, finger } = await boot(page, [icon('one', [LINE, BOX])]); await finger.tap(await at(12, 5)); await button(page, 'Outline').tap();
+  const paints = async () => (await glyph(page)).layers.map(l => [l.paint, l.node.children.length]); expect(await paints()).toEqual([['stroke', 1], ['both', 1]]);
+  await pencil.tap(await at(8, 10)); await pencil.tap(await at(16, 10)); expect(await paints()).toEqual([['stroke', 1], ['both', 1], ['stroke', 1]]);
+});
+
+test('one point and Finish leaves the icon as it was, without an empty layer', async ({ page }) => {
+  const solid = icon('one', [BOX]); solid.layers[0].paint = 'both'; const { at, pencil } = await boot(page, [solid]); const before = (await glyph(page)).layers;
+  await pencil.tap(await at(2, 2)); await button(page, 'Finish').tap(); expect((await glyph(page)).layers).toEqual(before);
+});
+
+test('an icon with the most layers allowed can still change, and only a change that needs one more is refused', async ({ page }) => {
+  const full = icon('one', []); full.layers = Array.from({ length: 128 }, (_, i) => ({ id: `l${i}`, name: `l${i}`, paint: 'stroke', node: { op: 'union', children: i ? [LINE] : [BOX, LINE] } })); await boot(page, [full]);
+  const pick = sel => page.evaluate(sel => { window.__gw.S.sel = [sel]; window.__gw.refresh(true); }, sel);
+  await pick({ l: 5, p: [0] }); await button(page, 'Thicker').tap(); expect((await glyph(page)).layers[5].strokeWidth).toBe(1.8);
+  const before = await glyph(page), steps = await undoSteps(page); await pick({ l: 0, p: [0] }); await button(page, 'Thicker').tap();
+  await expect(page.locator('#status.err')).toBeVisible(); expect(await glyph(page)).toEqual(before); expect(await undoSteps(page)).toBe(steps);
+});
+
 test('a filled icon turned to outline goes back to the same solid', async ({ page }) => {
   const filled = icon('one', [BOX]); filled.layers[0].paint = 'fill'; await boot(page, [filled]); const before = (await glyph(page)).layers.map(l => [l.paint, l.node]);
   await button(page, 'Solid').tap(); expect((await glyph(page)).layers[0].paint).toBe('stroke');

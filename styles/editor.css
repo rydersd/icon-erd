@@ -529,7 +529,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .workbench[data-layout="draw"] .canvas-wrap { padding: 0; }
 .workbench[data-layout="draw"] .stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .workbench[data-layout="draw"] #canvas { background: none; outline: 0; }
-.workbench[data-layout="draw"] #gKeyOver { display: inline; opacity: .6; }
+.workbench[data-layout="draw"] #gKeyOver { display: inline; }
 .workbench[data-layout="draw"] .status { display: none; }
 .workbench[data-layout="draw"] .status.err { display: block; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 10px 14px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 13px; pointer-events: none; animation: draw-notice 4s forwards; }
 @keyframes draw-notice { 90% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }

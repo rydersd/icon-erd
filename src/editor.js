@@ -24,7 +24,7 @@ import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { createTouchRules, pinchView } from './touch-gestures.js';
 import { createDrawLayout, snapDots } from './draw-layout.js';
-import { itemsOf, objectPath, ownLayer, listsItems, locate } from './layer-objects.js';
+import { itemsOf, objectPath, ownLayers, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
 import paper from 'paper';
@@ -2057,7 +2057,7 @@ $('zoomFit').onclick = () => { S.view = { x: -1, y: -1, s: 26 }; renderGrid(); r
 
 // ---------- pen tool ----------
 function penDown(pos, ev) {
-  if (drawLayout?.on && !penDraft && !guidedRepair?.active) drawInOutline();
+  const added = drawLayout?.on && !penDraft && !guidedRepair?.active ? drawInOutline() : null;
   const p = drawPt(pos, penDraft?.s || primarySel()); // the form a new path is inserted beside
   if (penDraft) {
     const n = getNode(penDraft.s);
@@ -2073,7 +2073,7 @@ function penDown(pos, ev) {
     // Compound fill groups close open children; redraw strokes need an independent layer.
     if(guidedRepair?.active)addLayer(false);
     insertNode(n);
-    penDraft = { s: primarySel() };
+    penDraft = { s: primarySel(), layer: added };
     const raw = ap(inv(fullMatrix(penDraft.s)), p); n.pts.push({ x: r4(raw.x), y: r4(raw.y) });
     status('Pen: click to add anchors, drag to pull curve handles, click the first anchor to close, Enter or Esc to finish.');
   }
@@ -2099,7 +2099,7 @@ function finishPen(msg) {
   if (!penDraft) return;
   const n = getNode(penDraft.s);
   if (n && penDraft.turned) reversePath(n);
-  if (n && n.pts.length < 2) { del(); status('Pen path needs two anchors — removed.'); }
+  if (n && n.pts.length < 2) { if (penDraft.layer && layerOf(penDraft.s)?.id === penDraft.layer && S.glyph.layers.length > 1) S.sel = [{ l: penDraft.s.l, p: null }]; del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
   penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
 }
@@ -4153,20 +4153,21 @@ function targetObjects() {
   if (!pickedLayer()) { for (const layer of S.glyph.layers) if (layer.visible !== false) out.set(layer, itemsOf(layer)); return out; }
   for (const s of S.sel) {
     const layer = S.glyph.layers[s.l]; if (!layer?.node) continue;
-    const items = s.p === null ? itemsOf(layer) : [getNode({ l: s.l, p: objectPath(layer, s.p) })];
+    const items = s.p?.length ? [getNode({ l: s.l, p: objectPath(layer, s.p) })] : itemsOf(layer);
     out.set(layer, [...new Set([...(out.get(layer) || []), ...items])]);
   }
   return out;
 }
 /** changes layers through change(layer, items) => true, giving objects their own layer where needed; the selection follows them */
 function changeObjects(change) {
-  const targets = targetObjects();
-  if (S.glyph.layers.length + targets.size > 128) { status('This icon has too many layers to give a shape its own.', true); return true; }
-  const picked = S.sel.map(s => s.p === null ? { layer: S.glyph.layers[s.l] } : { node: getNode(s) }), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
+  const targets = targetObjects(), before = clone(S.glyph);
+  const picked = S.sel.map(s => ({ s, layer: S.glyph.layers[s.l], node: getNode(s), items: s.p?.length ? null : itemsOf(S.glyph.layers[s.l]) })), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
   let changed = false;
   for (const [layer, items] of targets) if (items.length && change(layer, items)) changed = true;
   if (!changed) return false;
-  S.sel = picked.map(({ layer, node }) => layer ? { l: S.glyph.layers.indexOf(layer), p: null } : locate(S.glyph, node)).filter(Boolean);
+  if (S.glyph.layers.length > 128) { S.glyph = before; refresh(true); status('This icon has too many layers to give a shape its own.', true); return true; }
+  // A whole layer that was divided stays selected as the items it had.
+  S.sel = picked.flatMap(({ s, layer, node, items }) => !items ? locate(S.glyph, node) : items.every(item => itemsOf(layer).includes(item)) ? { ...s, l: S.glyph.layers.indexOf(layer) } : items.map(item => locate(S.glyph, item))).filter(Boolean);
   S.selectedAnchors = anchors.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection);
   commit(); refresh(true); return true;
 }
@@ -4179,9 +4180,10 @@ function toggleSolid() {
     const paint = layer.paint || 'stroke';
     if (solid === (paint === 'stroke')) return false;
     const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
-    const own = ownLayer(S.glyph, layer, chosen);
     // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
-    if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
+    for (const own of ownLayers(S.glyph, layer, chosen)) {
+      if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
+    }
     return true;
   });
   if (!changed) status(scoped ? 'Only a closed shape can be solid.' : 'There is no closed shape to fill yet.', true);
@@ -4190,22 +4192,20 @@ function changeThickness(by) {
   changeObjects((layer, items) => {
     const weight = layerWeight(layer); if (weight == null) return false;
     const next = r4(Math.max(.2, Math.min(8, weight + by))); if (next === weight) return false;
-    ownLayer(S.glyph, layer, items).strokeWidth = next; return true;
+    for (const own of ownLayers(S.glyph, layer, items)) own.strokeWidth = next;
+    return true;
   });
 }
-/** a new path is a line: it goes to the top outline layer, never into a solid, a cutter group or a layer with its own thickness */
+/** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
-  let l = S.glyph.layers.length - 1;
-  while (l >= 0) {
-    const layer = S.glyph.layers[l];
-    if (layer.visible !== false && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) break;
-    l--;
-  }
-  if (l < 0) addLayer(false); else S.sel = [{ l, p: null }];
+  const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) { S.sel = [{ l, p: null }]; return null; }
+  addLayer(false); return S.glyph.layers.at(-1).id;
 }
 drawLayout = createDrawLayout({ root, S, listen, api: {
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
+    if (gesture) cancelGesture();
     touchRules.fingersSelect = on;
     if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
     if (!S.glyph) return;

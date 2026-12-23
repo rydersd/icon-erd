@@ -10,15 +10,25 @@ export function listsItems(layer) {
 export const itemsOf = layer => listsItems(layer) ? layer.node.children : layer?.node ? [layer.node] : [];
 export const objectPath = (layer, path) => listsItems(layer) ? path.slice(0, 1) : [];
 
-/** The layer that holds just these items of `layer`: itself when they are all it has, otherwise a new one below it. */
-export function ownLayer(glyph, layer, items) {
-  if (!listsItems(layer) || items.length === layer.node.children.length) return layer;
-  const { node, name, ...style } = layer, ids = new Set(glyph.layers.map(other => other.id));
-  let copy = 2; while (ids.has(`${layer.id}-${copy}`)) copy++;
-  const own = { ...structuredClone(style), id: `${layer.id}-${copy}`, name: items[0].name || `${name || 'Layer'} ${copy}`, node: { ...structuredClone({ ...node, children: [] }), children: items } };
-  node.children = node.children.filter(child => !items.includes(child));
-  glyph.layers.splice(glyph.layers.indexOf(layer), 0, own);
-  return own;
+/**
+ * The layers that hold just these items of `layer`: itself when they are all it has. Otherwise the layer is divided where
+ * chosen and other items meet, so that everything stays above and below what it was; `layer` keeps the first other items.
+ */
+export function ownLayers(glyph, layer, items) {
+  if (!listsItems(layer) || items.length === layer.node.children.length) return [layer];
+  const runs = [];
+  for (const child of layer.node.children) { const chosen = items.includes(child); if (runs.at(-1)?.chosen === chosen) runs.at(-1).children.push(child); else runs.push({ chosen, children: [child] }); }
+  const { node, name, ...style } = layer, ids = new Set(glyph.layers.map(other => other.id)), kept = runs.find(run => !run.chosen);
+  let copy = 2;
+  for (const run of runs) {
+    if (run === kept) { run.layer = layer; continue; }
+    while (ids.has(`${layer.id}-${copy}`)) copy++;
+    ids.add(`${layer.id}-${copy}`);
+    run.layer = { ...structuredClone(style), id: `${layer.id}-${copy}`, name: run.children[0].name || `${name || 'Layer'} ${copy}`, node: { ...structuredClone({ ...node, children: [] }), children: run.children } };
+  }
+  node.children = kept.children;
+  glyph.layers.splice(glyph.layers.indexOf(layer), 1, ...runs.map(run => run.layer));
+  return runs.filter(run => run.chosen).map(run => run.layer);
 }
 
 /** where a node of the icon is now, as {l, p}, or null */
