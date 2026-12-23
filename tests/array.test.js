@@ -55,8 +55,15 @@ test('erasing on a copy that Mirror folds over changes only the original', () =>
   const glyph = icon([pen([[3, 4], [3, 20]], { array: row(2, 16) })], { symmetry: { mirror: 'x', oneSided: 'left' } }, 'stroke'), eraser = createEraser(glyph, core, paper); eraser.add({ x: 5, y: 12 }); eraser.apply(); // the copy at 19 shows at 5
   const { children } = glyph.layers[0].node; assert.deepEqual(children.map(n => n.pts.map(p => p.x)), [[3, 3], [3, 3]]); assert.equal(core.resolve(glyph)[0].d.match(/M/g).length, 8);
 });
+test('a tagged corner is treated in the mirrored half of a shape with symmetry of its own', () => {
+  const glyph = icon([{ ...pen([[2, 2], [6, 2], [6, 6], [2, 6]]), closed: true, roundingAnchors: [0], symmetry: { mirror: 'x' } }], { corner: { style: 'chamfer', size: 1 } }); assert.deepEqual(new paper.CompoundPath(core.resolve(glyph)[0].d).children.map(p => p.segments.length), [5, 5]);
+});
 test('values stay in range and files are checked', () => {
   const start = newArray([0, 0, 4, 4], { x: 12, y: 12 }); assert.deepEqual([start.kind, start.count, start.spacing], ['row', 3, 5.5]);
   assert.equal(changeArray(start, { count: 99 }).count, 24); assert.equal(changeArray(start, { kind: 'grid', count: 99 }).count, 8); assert.equal(changeArray(start, { count: 0 }).count, 2); assert.equal(changeArray(start, { angle: -15 }).angle, 345); assert.equal(changeArray(start, { sweep: 400 }).sweep, 360); assert.equal(changeArray(start, { spacing: 0 }).spacing, .5);
   for (const bad of [{ kind: 'spiral', count: 2 }, { kind: 'row', count: 2.5 }, { kind: 'row', count: 999 }, { kind: 'row', count: 2, spacing: 'x' }, { kind: 'grid', count: 24, rows: 12 }]) assert.throws(() => icon([box(0, 0, 1, 1, { array: bad })]), /array/);
+});
+test('tagged corners follow a shape through its own symmetry, turn and array', () => {
+  const node = { ...pen([[2, 2], [6, 2], [6, 6], [2, 6]]), closed: true, roundingAnchors: [0], symmetry: { mirror: 'x' }, transform: { rotate: 90 }, array: { kind: 'row', count: 2, rows: 2, spacing: 40, angle: 0, sweep: 360, x: 12, y: 12 } };
+  const glyph = icon([node], { corner: { style: 'chamfer', size: 1 } }); assert.deepEqual(new paper.CompoundPath(core.resolve(glyph)[0].d).children.map(p => p.segments.length), [5, 5, 5, 5]);
 });

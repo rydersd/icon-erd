@@ -79,3 +79,9 @@ test('the rail and the strip fit in both orientations, every control at least 44
     const strip = await page.locator('#drawArray').boundingBox(), art = await page.locator('#canvas').boundingBox(); expect(art.y + art.height).toBeLessThanOrEqual(strip.y + 1);
   }
 });
+
+test('shapes moved together take the middle of an Around array along', async ({ page }) => {
+  await boot(page, icon([{ ...DOT, cx: 12, cy: 4, array: { kind: 'around', count: 4, rows: 2, spacing: 4, angle: 0, sweep: 360, x: 12, y: 12 } }, BOX]));
+  await button(page, 'Object').tap(); await page.evaluate(() => { const { S } = window.__gw; S.sel = [{ l: 0, p: [0] }, { l: 1, p: [0] }]; window.__gw.refresh(true); });
+  await page.locator('#canvas').focus(); await page.keyboard.press('ArrowRight'); const { first, arrays } = await state(page); expect(first.cx).toBeGreaterThan(12); expect(arrays[0][0]).toMatchObject({ x: first.cx, y: 12 });
+});

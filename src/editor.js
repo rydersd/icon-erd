@@ -701,8 +701,13 @@ function translateNode(n, dx, dy) {
     case 'path': try { n.d = core.translateD(n.d, dx, dy); } catch (e) {} break;
   }
 }
-/** move a node by a display-space delta, accounting for transformed ancestors */
-function translateSel(s, dx, dy) { const v = apv(inv(parentMatrix(s)), { x: dx, y: dy }); translateNode(getNode(s), r4(v.x), r4(v.y)); }
+/** move a node by a display-space delta, accounting for transformed ancestors; one shape moves toward or away from
+    the middle of its own Around array, several shapes together take that middle along */
+function translateSel(s, dx, dy, together = false) {
+  const v = apv(inv(parentMatrix(s)), { x: dx, y: dy }), node = getNode(s), by = { dx: r4(v.x), dy: r4(v.y) };
+  if (together && node) placeArray(node, by);
+  translateNode(node, by.dx, by.dy);
+}
 const deg = (x, y, cx, cy) => { const a = Math.atan2(y - cy, x - cx) * 180 / Math.PI + 90; return r4(Math.round(a * 10) / 10); };
 const norm = (x, y) => { const l = Math.hypot(x, y); return l > 1e-9 ? { x: x / l, y: y / l, l } : { x: 0, y: 0, l: 0 }; };
 const atDeg = (cx, cy, r, d) => { const a = (d - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
@@ -1985,7 +1990,7 @@ listen(cv, 'pointermove', ev => {
   } else if (drag.kind === 'move') {
     const dx = snapV(pos.x - drag.from.x), dy = snapV(pos.y - drag.from.y);
     if (!dx && !dy && !drag.moved) return;
-    for (const st of drag.starts) { const m = getNode(st.s); restore(m, st.n); translateSel(st.s, dx, dy); }
+    for (const st of drag.starts) { const m = getNode(st.s); restore(m, st.n); translateSel(st.s, dx, dy, drag.starts.length > 1); }
     drag.moved = true; refresh(false);
   }
 });
@@ -2838,7 +2843,7 @@ function nudge(dx, dy) {
     commit(); refresh(true); return true;
   }
   const nodes = S.sel.filter(s => s.p !== null); if (!nodes.length) return false;
-  nodes.forEach(s => translateSel(s, dx, dy)); commit(); refresh(true); return true;
+  nodes.forEach(s => translateSel(s, dx, dy, nodes.length > 1)); commit(); refresh(true); return true;
 }
 function setTool(t) {
   if (gesture?.deferred) cancelGesture();

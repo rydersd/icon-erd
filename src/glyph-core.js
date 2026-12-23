@@ -701,10 +701,20 @@ export function createGlyphCore(paper) {
     if (!node || node.hidden) return [];
     if (!node.shape) return (node.children || []).flatMap(child => cornerPoints(child, tagged, ancestors.concat(node)));
     if (!Array.isArray(node.roundingAnchors)) return [];
-    const places = node.array && arrayOf(node), result = evalNode(places ? { ...node, array: null } : node);
+    // The anchors are those of the shape as drawn; its own symmetry and array repeat them.
+    const mirrored = symmetryGroup(node.symmetry).length > 1, places = node.array && arrayOf(node);
+    const result = mirrored ? evalRaw(node) : evalNode(places ? { ...node, array: null } : node);
     let points = [...(result.closed ? result.closed.children || [result.closed] : []), ...result.open].flatMap(path => path.segments.map(segment => segment.point.clone()));
     points = points.filter((point, index) => node.roundingAnchors.includes(index) === tagged);
+    if (mirrored) {
+      const images = symMatrices(node.symmetry); points = points.flatMap(point => images.map(image => image.transform(point)));
+      if (hasTransform(node.transform)) {
+        const bounds = node.transform.origin ? null : resultBounds(applySym(result, node.symmetry)), matrix = transformMatrix(node.transform, bounds ? bounds.center : null);
+        points = points.map(point => matrix.transform(point));
+      }
+    }
     if (places) points = points.flatMap(point => places.map(place => place.transform(point)));
+    if (mirrored && node.foldMatrix) points = points.map(point => node.foldMatrix.transform(point));
     for (const ancestor of ancestors.slice().reverse()) {
       points = points.flatMap(point => symMatrices(ancestor.symmetry).map(matrix => matrix.transform(point)));
       const matrix = new paper.Matrix(...nodeMatrix(ancestor)), places = arrayOf(ancestor).map(place => place.append(matrix));
