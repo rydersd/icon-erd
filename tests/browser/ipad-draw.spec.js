@@ -146,6 +146,13 @@ test('a shape that is made solid keeps its place above the shapes drawn before i
   await pencil.tap(await at(8, 10)); await pencil.tap(await at(16, 10)); expect(await paints()).toEqual([['stroke', 1], ['both', 1], ['stroke', 1]]);
 });
 
+test('a shape in a turned group stays where it is when it gets thicker or a line is added', async ({ page }) => {
+  const turned = icon('one', [pen([[4, 4], [8, 4], [8, 7]]), pen([[14, 15], [20, 15], [20, 19]])]); turned.layers[0].node.transform = { rotate: 90 };
+  const { at, pencil } = await boot(page, [turned]), places = () => page.evaluate(() => window.__gw.S.resolved.flatMap(l => l.d.split(/(?=M)/)).sort()), before = await places();
+  await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [1] }]; window.__gw.refresh(true); }); await button(page, 'Thicker').tap(); expect((await glyph(page)).layers).toHaveLength(2); expect(await places()).toEqual(before);
+  await button(page, 'Undo').tap(); expect(await places()).toEqual(before); await pencil.tap(await at(2, 2)); await pencil.tap(await at(2, 22)); expect(await places()).toEqual(expect.arrayContaining(before));
+});
+
 test('one point and Finish leaves the icon as it was, without an empty layer', async ({ page }) => {
   const solid = icon('one', [BOX]); solid.layers[0].paint = 'both'; const { at, pencil } = await boot(page, [solid]); const before = (await glyph(page)).layers;
   await pencil.tap(await at(2, 2)); await button(page, 'Finish').tap(); expect((await glyph(page)).layers).toEqual(before);

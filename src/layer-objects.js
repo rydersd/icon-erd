@@ -5,17 +5,24 @@ const mirrored = symmetry => !!symmetry && (!!symmetry.mirror || (symmetry.rotat
 /** true when the layer only lists its items, so each item is an object of its own; any other layer is one object */
 export function listsItems(layer) {
   const node = layer?.node;
-  return !!node?.children && (node.op || 'union') === 'union' && !node.component && !node.fusion && !mirrored(node.symmetry);
+  return !!node?.children && (node.op || 'union') === 'union' && !node.component && !node.fusion && !node.deform?.length && !mirrored(node.symmetry);
 }
 export const itemsOf = layer => listsItems(layer) ? layer.node.children : layer?.node ? [layer.node] : [];
 export const objectPath = (layer, path) => listsItems(layer) ? path.slice(0, 1) : [];
+
+/** A group turns around the middle of what it holds unless its origin is set; this sets it, so that changing what it holds moves nothing. */
+export function pinOrigin(node, boundsOf) {
+  if (!node?.transform || node.transform.origin?.length === 2) return;
+  const bounds = boundsOf(node); if (bounds) node.transform.origin = [bounds[0] + bounds[2] / 2, bounds[1] + bounds[3] / 2];
+}
 
 /**
  * The layers that hold just these items of `layer`: itself when they are all it has. Otherwise the layer is divided where
  * chosen and other items meet, so that everything stays above and below what it was; `layer` keeps the first other items.
  */
-export function ownLayers(glyph, layer, items) {
+export function ownLayers(glyph, layer, items, boundsOf) {
   if (!listsItems(layer) || items.length === layer.node.children.length) return [layer];
+  pinOrigin(layer.node, boundsOf);
   const runs = [];
   for (const child of layer.node.children) { const chosen = items.includes(child); if (runs.at(-1)?.chosen === chosen) runs.at(-1).children.push(child); else runs.push({ chosen, children: [child] }); }
   const { node, name, ...style } = layer, ids = new Set(glyph.layers.map(other => other.id)), kept = runs.find(run => !run.chosen);

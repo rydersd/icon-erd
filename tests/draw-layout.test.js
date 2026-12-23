@@ -10,7 +10,7 @@ const layer = (node, more = {}) => ({ id: 'a', name: 'a', paint: 'stroke', ...mo
 test('a plain list holds an object per item; a Boolean, mirrored or linked group is one object', () => {
   const list = layer({ op: 'union', children: [shape('x'), shape('y')] });
   assert.equal(itemsOf(list).length, 2); assert.deepEqual(objectPath(list, [1, 0]), [1]);
-  for (const extra of [{ op: 'subtract' }, { symmetry: { mirror: 'x' } }, { component: { id: 'c' } }]) {
+  for (const extra of [{ op: 'subtract' }, { symmetry: { mirror: 'x' } }, { component: { id: 'c' } }, { deform: [{ type: 'taper' }] }]) {
     const one = layer({ op: 'union', children: [shape('x'), shape('y')], ...extra });
     assert.equal(listsItems(one), false); assert.deepEqual(objectPath(one, [1]), []); assert.deepEqual(itemsOf(one), [one.node]);
   }
@@ -19,10 +19,10 @@ test('a plain list holds an object per item; a Boolean, mirrored or linked group
 
 test('objects get layers of their own in place, with the style and group transform they had', () => {
   const [w, x, y, z] = ['w', 'x', 'y', 'z'].map(shape), source = layer({ op: 'union', transform: { rotate: 10 }, children: [w, x, y, z] }, { role: 'accent', opacity: 0.5 }), glyph = { layers: [layer(shape('other'), { id: 'a-2' }), source] };
-  const own = ownLayers(glyph, source, [x, z]);
+  const own = ownLayers(glyph, source, [x, z], () => [2, 4, 6, 8]);
   assert.deepEqual(glyph.layers.map(l => itemsOf(l).map(n => n.name)), [['other'], ['w'], ['x'], ['y'], ['z']]); assert.equal(glyph.layers[1], source); assert.deepEqual(own, [glyph.layers[2], glyph.layers[4]]);
   assert.equal(new Set(glyph.layers.map(l => l.id)).size, 5);
-  for (const one of own) { assert.equal(one.role, 'accent'); assert.equal(one.opacity, 0.5); assert.equal(one.node.transform.rotate, 10); assert.notEqual(one.node.transform, source.node.transform); }
+  for (const one of own) { assert.equal(one.role, 'accent'); assert.equal(one.opacity, 0.5); assert.deepEqual(one.node.transform, { rotate: 10, origin: [5, 8] }); assert.notEqual(one.node.transform, source.node.transform); }
   assert.deepEqual(locate(glyph, y), { l: 3, p: [0] }); assert.equal(locate(glyph, shape('w')), null);
   assert.deepEqual(ownLayers(glyph, source, [w]), [source]); assert.equal(glyph.layers.length, 5);
 });

@@ -24,7 +24,7 @@ import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { createTouchRules, pinchView } from './touch-gestures.js';
 import { createDrawLayout, snapDots } from './draw-layout.js';
-import { itemsOf, objectPath, ownLayers, listsItems, locate } from './layer-objects.js';
+import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
 import paper from 'paper';
@@ -4181,7 +4181,7 @@ function toggleSolid() {
     if (solid === (paint === 'stroke')) return false;
     const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
     // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
-    for (const own of ownLayers(S.glyph, layer, chosen)) {
+    for (const own of ownLayers(S.glyph, layer, chosen, core.rawBounds)) {
       if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
     }
     return true;
@@ -4192,14 +4192,14 @@ function changeThickness(by) {
   changeObjects((layer, items) => {
     const weight = layerWeight(layer); if (weight == null) return false;
     const next = r4(Math.max(.2, Math.min(8, weight + by))); if (next === weight) return false;
-    for (const own of ownLayers(S.glyph, layer, items)) own.strokeWidth = next;
+    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) own.strokeWidth = next;
     return true;
   });
 }
 /** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
   const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
-  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) { S.sel = [{ l, p: null }]; return null; }
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
   addLayer(false); return S.glyph.layers.at(-1).id;
 }
 drawLayout = createDrawLayout({ root, S, listen, api: {
