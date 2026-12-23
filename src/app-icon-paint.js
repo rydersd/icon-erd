@@ -1,6 +1,6 @@
 import paper from 'paper';
 // App-icon paints are layer-local; component definitions continue to own geometry.
-export const MOST_SHAPES=500, MOST_OUTLINE=200000; // an SVG's shapes are saved with its icon
+const MOST_SHAPES=500, MOST_OUTLINE=200000; // an SVG's shapes are saved with its icon
 const hex=/^#[0-9a-f]{6}$/i;
 export function validateGradient(value) {
   if(!value || !['linear','radial'].includes(value.type))throw Error('Invalid gradient type');
@@ -24,6 +24,12 @@ export function gradientSVG(layer,glyph,prefix,mono=false) {
   const stops=g.stops.map(s=>`<stop offset="${s.offset}" stop-color="${s.color}" stop-opacity="${s.opacity}"/>`).join('');
   return {fill:`url(#${id})`,defs:`<${tag} id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${transform}" ${attrs}>${stops}</${tag}>`};
 }
+/** what an SVG was made of, saved with its picture so it can become editable shapes later */
+export function validShapes({width,height,paths}) {
+  const size=v=>Number.isFinite(v) && v>=1e-3 && v<=1e6;
+  return size(width) && size(height) && Array.isArray(paths) && paths.length>0 && paths.length<=MOST_SHAPES && paths.every(p=>typeof p?.d==='string') && paths.reduce((sum,p)=>sum+p.d.length,0)<=MOST_OUTLINE
+    && paths.every(p=>/^[MmLlHhVvCcSsQqTtAaZz\d\s.,eE+-]+$/.test(p.d) && (p.d.match(/[\d.]+(?:e[+-]?\d+)?/gi)||[]).every(n=>+n<=1e7) && ['fill','stroke'].includes(p.paint) && (p.paint==='fill' || size(p.strokeWidth)) && (p.rule==null || p.rule==='evenodd'));
+}
 export function validateReferenceImage(ref) {
   if(!ref || typeof ref.src!=='string' || ref.src.length>12*1024*1024 || !/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(ref.src))throw Error('Reference must be an embedded PNG, JPEG or WebP');
   for(const k of ['x','y','width','height','opacity'])if(!Number.isFinite(ref[k]))throw Error('Invalid reference placement');
@@ -32,11 +38,7 @@ export function validateReferenceImage(ref) {
   if(typeof ref.name!=='string' || ref.name.length>256)throw Error('Invalid reference name');
   if(ref.crop!=null){const c=ref.crop;if(typeof c!=='object' || !['l','t','r','b'].every(k=>Number.isFinite(c[k]) && c[k]>=0) || c.l+c.r>=1 || c.t+c.b>=1)throw Error('Invalid reference crop');}
   if(ref.credit!=null && (typeof ref.credit!=='string' || ref.credit.length>300))throw Error('Invalid reference credit');
-  if(ref.shapes!=null){ // what an SVG was made of, so it can become editable shapes later
-    const {width,height,paths}=ref.shapes;
-    if(!(width>0) || !(height>0) || !Number.isFinite(width+height) || !Array.isArray(paths) || !paths.length || paths.length>MOST_SHAPES || paths.reduce((sum,p)=>sum+(p?.d?.length ?? NaN),0)>MOST_OUTLINE)throw Error('Invalid reference shapes');
-    for(const p of paths)if(typeof p.d!=='string' || !/^[MmLlHhVvCcSsQqTtAaZz\d\s.,eE+-]+$/.test(p.d) || !['fill','stroke'].includes(p.paint) || p.paint==='stroke' && !(p.strokeWidth>0 && Number.isFinite(p.strokeWidth)) || p.rule!=null && p.rule!=='evenodd')throw Error('Invalid reference shapes');
-  }
+  if(ref.shapes!=null && !validShapes(ref.shapes))throw Error('Invalid reference shapes');
   return structuredClone(ref);
 }
 export function referenceSVG(glyph,editing=false) {

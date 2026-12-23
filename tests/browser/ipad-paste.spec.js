@@ -75,3 +75,26 @@ for (const [name, viewport] of [['landscape', { width: 1194, height: 750 }], ['p
     const m = await page.evaluate(() => ['#pasteArt', '#canvas'].map(id => { const { a, e, f } = document.querySelector(id).getScreenCTM(); return [a, e, f].map(Math.round); })); expect(m[0]).toEqual(m[1]);
   });
 }
+
+/** pastes an SVG, optionally crops from one place to another, and gives what Make editable makes */
+async function editable(page, body, crop) {
+  await boot(page, icon({ layers: [empty] })); await button(page, 'Paste').tap(); await paste(page, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`); await expect(page.locator('#pastePixels')).toBeVisible();
+  if (crop) { await button(page, 'Crop').tap(); await drag(page, ...crop); } await button(page, 'Make editable').tap();
+  return page.evaluate(() => window.__gw.core.resolve(window.__gw.S.glyph).map(({ d, paint }) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); document.querySelector('#canvas').append(p); const { x, y, width, height } = p.getBBox(); p.remove(); return { paint, box: [x, y, width, height].map(v => Math.round(v * 10) / 10), parts: d.match(/M/gi).length }; }));
+}
+test('Make editable leaves out what the crop hides, of solids and of lines', async ({ page }) => {
+  expect((await editable(page, '<rect width="100" height="100"/>', [[2, 12], [12, 12]]))[0].box).toEqual([12, 2, 10, 20]);
+  const line = (await editable(page, '<path d="M10 20H90M10 80H90" fill="none" stroke="#000" stroke-width="10"/>', [[2, 12], [12, 12]])); expect(line).toHaveLength(1); expect(line[0].parts).toBe(2); expect(line[0].box[0]).toBe(12); expect(line[0].box[2]).toBeCloseTo(10, 1);
+});
+test('a white line over a solid cuts it when the shapes become editable', async ({ page }) => {
+  const [solid, ...others] = await editable(page, '<rect width="100" height="100"/><path d="M0 50H100" fill="none" stroke="#fff" stroke-width="10"/>'); expect(others).toEqual([]); expect(solid.parts).toBe(2); expect(solid.box).toEqual([2, 2, 20, 20]);
+  expect((await editable(page, '<rect width="100" height="100"/><circle cx="50" cy="50" r="25" fill="none" stroke="#fff" stroke-width="10"/>'))[0].parts).toBe(3); // the rest, and the disc inside the ring
+});
+test('Escape leaves the Paste view from the paste box too', async ({ page }) => {
+  await boot(page); await button(page, 'Paste').tap(); await page.locator('#pasteBox').focus(); await page.keyboard.press('Escape'); await expect(page.locator('#pasteBar')).toBeHidden();
+});
+
+test('a mostly black picture looks the same when it is opened again', async ({ page }) => {
+  await boot(page); await button(page, 'Paste').tap(); await paste(page, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100"/><path d="M0 50H100" stroke="#fff" stroke-width="10"/></svg>'); await expect(page.locator('#pastePixels')).toBeVisible();
+  const first = await loupe(page); expect(first[5][12]).toBe(1); expect(first[12][12]).toBeLessThan(.1); await button(page, 'Place').tap(); await button(page, 'Paste').tap(); await expect(page.locator('#pastePixels')).toBeVisible(); const again = await loupe(page); expect(Math.max(...again.flatMap((row, y) => row.map((v, x) => Math.abs(v - first[y][x]))))).toBeLessThan(.02);
+});

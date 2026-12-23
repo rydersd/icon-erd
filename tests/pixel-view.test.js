@@ -36,6 +36,7 @@ test('clearest leaves an even picture where it is', () => {
 test('ink is what stands out from the background, whatever its colors', () => {
   const B = [0, 0, 0, 255], W = [255, 255, 255, 255], O = [0, 0, 0, 0], frame = (edge, mid) => rgba([edge, edge, edge, edge, mid, edge, edge, edge, edge], 3), expected = [0, 0, 0, 0, 1, 0, 0, 0, 0];
   for (const [edge, mid] of [[W, B], [B, W], [O, B], [O, W], [[230, 230, 230, 255], [40, 60, 200, 255]], [[155, 232, 242, 0], [155, 232, 242, 255]]]) assert.deepEqual([...inkOf(frame(edge, mid))], expected);
+  assert.deepEqual([...inkOf(frame(B, W), true)], [1, 1, 1, 1, 0, 1, 1, 1, 1]); assert.deepEqual([...inkOf(frame(B, B))], Array(9).fill(1)); assert.deepEqual([...inkOf(frame(W, W))], Array(9).fill(0));
   near(inkOf(rgba([O, O, O, O, [0, 0, 0, 128], O, O, O, O, O, B, O], 3))[4], 128 / 255, 1e-3);
 });
 test('a new picture is cropped to its ink and fills the live area', () => {

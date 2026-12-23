@@ -3,18 +3,19 @@
     1 is ink. A place is { x, y, width, height, crop } in icon units; crop holds the share cut off each edge. */
 const LIVE = 20, UNITS = 24;
 
-/** ink from pixels: how far each one stands out from the background, which is what most of the border shows */
-export function inkOf({ width, height, data }) {
+/** ink from pixels: how far each one stands out from the background, which is what most of the
+    border shows, or nothing at all when `clear` says so, as in an SVG */
+export function inkOf({ width, height, data }, clear = false) {
   const ink = new Float32Array(width * height), border = [];
-  let low = 1, high = 0, solid = 0;
+  let low = 1, high = 0, solid = 0, least = 1;
   for (let i = 0; i < ink.length; i++) {
     const alpha = data[4 * i + 3] / 255, dark = alpha * (1 - (.2126 * data[4 * i] + .7152 * data[4 * i + 1] + .0722 * data[4 * i + 2]) / 255), x = i % width, y = i / width | 0;
-    ink[i] = dark; low = Math.min(low, dark); high = Math.max(high, dark); solid = Math.max(solid, alpha);
+    ink[i] = dark; low = Math.min(low, dark); high = Math.max(high, dark); solid = Math.max(solid, alpha); least = Math.min(least, alpha);
     if (!x || !y || x === width - 1 || y === height - 1) border.push(alpha > .5 ? dark : 0);
   }
-  const paper = border.sort((a, b) => a - b)[border.length >> 1] ?? 0, darker = high - paper >= paper - low, range = darker ? high - paper : paper - low;
+  const paper = clear ? 0 : border.sort((a, b) => a - b)[border.length >> 1] ?? 0, darker = high - paper >= paper - low, range = darker ? high - paper : paper - low;
   for (let i = 0; i < ink.length; i++) {
-    const alpha = data[4 * i + 3] / 255, value = range < .05 ? solid && paper < .05 ? alpha / solid : 0 : darker ? (ink[i] - paper) / range : alpha * (paper - ink[i]) / range;
+    const alpha = data[4 * i + 3] / 255, value = range < .05 ? least < .5 && solid ? alpha / solid : ink[i] : darker ? (ink[i] - paper) / range : alpha * (paper - ink[i]) / range;
     ink[i] = value < .04 ? 0 : Math.min(1, value);
   }
   return ink;

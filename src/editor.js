@@ -4296,8 +4296,8 @@ listen(document, 'keydown', e => {
     if((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='a'){e.preventDefault();selectAllDeleted();return;}
     return;
   }
-  if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   if (drawLayout?.pasting) { drawLayout.key(e); return; }
+  if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
   if (action === 'libraryPlace') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) setPlace(inLibraryPlace ? 'icon' : 'library'); return; }
   if (action === 'exportSheet') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) openExportSheet(); return; }
