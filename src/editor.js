@@ -23,7 +23,7 @@ import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { createTouchRules, pinchView } from './touch-gestures.js';
-import { createDrawLayout, snapDots } from './draw-layout.js';
+import { HOLD, createDrawLayout, snapDots } from './draw-layout.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
@@ -48,6 +48,9 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, sho
 import { inspectGeometry } from './geometry-inspection.js';
 import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
 import { arrayMatrices, changeArray, newArray, placeArray } from './array.js';
+import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
+import { reshape } from './reshape.js';
+import { createPositioner } from './shape-position.js';
 import { RADIUS as ERASER, createEraser } from './erase.js';
 import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
@@ -807,7 +810,7 @@ function handlesFor(n, px) {
         for (const side of ['in', 'out']) {
           if (!Array.isArray(q[side])) continue;
           const other = side === 'in' ? 'out' : 'in';
-          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', anchor: [q.x, q.y], set: (m, s, p, ev) => {
+          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', of: i, anchor: [q.x, q.y], set: (m, s, p, ev) => {
             const a = m.pts[i]; const v = [r4(p.x - a.x), r4(p.y - a.y)]; a[side] = v;
             // smooth by default: the opposite handle keeps its length and turns to stay collinear (⌥ breaks it)
             const so = s.pts[i][other];
@@ -1142,6 +1145,7 @@ function penGrab(pos, ev) {
   const away = q => Math.hypot(q.x - pos.x, q.y - pos.y);
   return !draft && activeHandles.some(h => h.kind === 'ctrl' && away(h) < away(best)) ? null : best;
 }
+const capture = ev => { try { cv.setPointerCapture(ev.pointerId); } catch {} };
 function startPenGrab(target, pos, ev) {
   grabHover = insertHover = penHover = null;
   const { s, i } = target, n = getNode(s);
@@ -1156,7 +1160,7 @@ function startPenGrab(target, pos, ev) {
     drag = { kind: 'continue', from: pos, moved: false };
     status('Continuing this path. Drag away, or tap where the next anchor goes.');
   }
-  cv.setPointerCapture(ev.pointerId); refresh(true);
+  capture(ev); refresh(true);
 }
 /** drawing away from an end point: the next anchor follows until the lift */
 function continueDrag(pos, ev) {
@@ -1484,7 +1488,9 @@ function renderSelection() {
     if (selection.p === null) continue;
     const node = getNode(selection); if (!node?.shape || S.tool === 'direct' && node.shape !== 'pen') continue;
     const M = fullMatrix(selection), Mi = inv(M);
-    const raw = handlesFor(node, px / Math.max(1e-3, Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))));
+    let raw = handlesFor(node, px / Math.max(1e-3, Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))));
+    // While drawing, only the anchors and the curve handles of the chosen one: the others would take the next stroke.
+    if (drawLayout?.on && S.tool === 'pen') raw = raw.filter(h => h.kind === 'pt' && h.ai != null || h.kind === 'ctrl' && h.of === S.anchor);
     for (const h of raw) {
       const d = ap(M, h), H = { ...h, x: d.x, y: d.y, M, Mi, s: selection };
       activeHandles.push(H);
@@ -1525,6 +1531,7 @@ function renderSelection() {
     }
   }
   if (insertHover && S.tool === 'pen' && !penDraft) {
+    if (insertHover.f) el('path', { d: insertHover.f.fm.d, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 4, 'stroke-opacity': .45, 'data-lit': 'true', ...NS }, gS);
     el('circle', Object.assign({ cx: insertHover.x, cy: insertHover.y, r: sz * 1.1, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5, 'data-insert': '1' }, NS), gS);
     el('path', Object.assign({ d: `M${insertHover.x - sz * .6} ${insertHover.y}H${insertHover.x + sz * .6}M${insertHover.x} ${insertHover.y - sz * .6}V${insertHover.y + sz * .6}`, stroke: 'var(--sel)', 'stroke-width': 1.2 }, NS), gS);
   }
@@ -1569,8 +1576,8 @@ function hitForm(pos, tol = 6 / pxPerUnit()) {
   return null;
 }
 /** pen tool: the outline under the pointer (selected form first), with the nearest point on it */
-function hitOutline(pos) {
-  const tol = 6 / pxPerUnit(), pt = new paper.Point(pos.x, pos.y);
+function hitOutline(pos, tol = 6 / pxPerUnit()) {
+  const pt = new paper.Point(pos.x, pos.y);
   const ps = primarySel();
   const order = formCache.slice().reverse().sort((a, b) => (ps && same(b, ps) ? 1 : 0) - (ps && same(a, ps) ? 1 : 0));
   for (const f of order) {
@@ -1584,6 +1591,19 @@ function hitOutline(pos) {
   return null;
 }
 /** add an anchor where (pos) meets the form's outline; a primitive first becomes a pen path in place */
+/** turns a shape into Pen paths in its place and gives the one nearest to pos, as { target, node } */
+function penAt(target, pos) {
+  const converted = core.toPen(getNode(target)); if (!converted) return null;
+  if (target.p.length) getParent(target).children[target.p.at(-1)] = converted; else layerOf(target).node = converted;
+  if (!converted.children) return { target, node: converted };
+  let best = null;
+  for (const leaf of leafList()) {
+    if (leaf.l !== target.l || !prefixOf(target.p, leaf.p)) continue;
+    const fm = core.form(leaf.n, leaf.anc), paths = [...(fm.closed ? fm.closed.children || [fm.closed] : []), ...fm.open], distance = Math.min(...paths.map(path => path.getNearestPoint([pos.x, pos.y])?.getDistance([pos.x, pos.y]) ?? Infinity));
+    if (!best || distance < best.distance) best = { leaf, distance };
+  }
+  return best && { target: { l: best.leaf.l, p: best.leaf.p }, node: getNode(best.leaf) };
+}
 function insertAnchor(hit, ev) {
   let s = { l: hit.f.l, p: hit.f.p };
   let n = getNode(s);
@@ -1624,7 +1644,7 @@ function insertAnchor(hit, ev) {
   if (result.node.roundingAnchors) n.roundingAnchors = result.node.roundingAnchors;
   S.sel = [s]; S.anchor = result.index; insertHover = null;
   drag = { kind: 'anchor', s, i: result.index, Mi, from: { x: hit.x, y: hit.y }, moved: false };
-  cv.setPointerCapture(ev.pointerId);
+  capture(ev);
   refresh(true);
   status(`${converted ? 'Converted to editable vectors · ' : ''}Point ${result.index + 1} added. Alt-click a point or press Delete to remove it.`);
   return true;
@@ -1736,7 +1756,7 @@ function cancelGesture() {
   S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
   S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
   ({ penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown } = start);
-  cv.classList.remove('panning'); $('anchorMarquee')?.remove(); renderErase();
+  cv.classList.remove('panning'); $('anchorMarquee')?.remove(); renderErase(); renderStroke(null);
   syncToggles(); refresh(true); renderGuides(); renderRulers(); renderMergePreview();
   if (areaPolygon) renderArea(areaPolygon.points);
   if (changed) status('Gesture cancelled. Nothing changed.'); else status(...line);
@@ -1825,7 +1845,8 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: axh.kind, sc: axh.sc, sym, start: a, Mi: inv(axh.sc.M), from: pos, moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
-  const grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev);
+  const freehand = drawLayout?.on && tool === 'pen' && !guidedRepair?.active, grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev);
+  if (freehand && (grab || penDraft || !hit)) { strokeDown(pos, ev); return; }
   if (grab) { startPenGrab(grab, pos, ev); return; }
   if (tool === 'pen' && (penDraft || !hit)) {
     if (!penDraft) { const o = hitOutline(pos); if (o) { insertAnchor(o, ev); return; } }
@@ -1869,22 +1890,7 @@ listen(cv, 'pointerdown', ev => {
   S.anchor = null;
   if (S.tool === 'direct') {
     let target = { l: f.l, p: f.p }, node = getNode(target);
-    if (node.shape !== 'pen') {
-      const converted = core.toPen(node);
-      if (!converted) return;
-      if (target.p.length) getParent(target).children[target.p.at(-1)] = converted; else layerOf(target).node = converted;
-      node = converted; commit(); refresh(true);
-      if (node.children) {
-        const candidates = leafList().filter(leaf => leaf.l === target.l && prefixOf(target.p, leaf.p));
-        let best = null;
-        for (const candidate of candidates) {
-          const fm = core.form(candidate.n, candidate.anc), paths = [...(fm.closed ? fm.closed.children || [fm.closed] : []), ...fm.open];
-          const distance = Math.min(...paths.map(path => path.getNearestPoint([pos.x, pos.y])?.getDistance([pos.x, pos.y]) ?? Infinity));
-          if (!best || distance < best.distance) best = { candidate, distance };
-        }
-        if (!best) return; target = { l: best.candidate.l, p: best.candidate.p }; node = getNode(target);
-      }
-    }
+    if (node.shape !== 'pen') { const pen = penAt(target, pos); commit(); refresh(true); if (!pen) return; ({ target, node } = pen); }
     if (!ev.shiftKey && !ev.altKey) S.selectedAnchors = [];
     S.sel = [target]; S.hmode = 'shape';
     const index = node.pts.findIndex(q => { const world = ap(fullMatrix(target), q); return Math.hypot(world.x - pos.x, world.y - pos.y) <= reach; });
@@ -1921,6 +1927,7 @@ listen(cv, 'pointermove', ev => {
   const pos = pointAt(ev);
   handlePointer = pos; renderHandleHover();
   if (S.tool === 'erase' && !drag && ev.pointerType !== 'touch') { renderErase(null, pos); return; }
+  if (drag?.kind === 'stroke') { strokeMove(ev); return; }
   if (drag?.kind === 'erase') { for (const each of ev.getCoalescedEvents?.() || []) drag.eraser.add(toUnits(each)); eraseTo(pos, ev); return; }
   if (!drag) {
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
@@ -1931,7 +1938,7 @@ listen(cv, 'pointermove', ev => {
       if (changed) renderSelection();
     }
     if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || drawPt(pos, penDraft.s);renderSelection(); }
-    else if (S.tool === 'pen') { const o = hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
+    else if (S.tool === 'pen') { const o = drawLayout?.on ? hitOutline(pos, grabReach(ev)) : hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y, ...(drawLayout?.on ? { f: o.f } : {}) } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
     return;
   }
   if(drag.kind==='area-selection') {
@@ -2064,6 +2071,7 @@ function mergeDraggedAnchors() {
 function endDrag(ev) {
   if (!drag) return; cv.classList.remove('panning');
   if (drag.kind === 'erase') { finishErase(ev); return; }
+  if (drag.kind === 'stroke') { strokeUp(ev); return; }
   if(drag.kind==='area-selection') {
     $('anchorMarquee')?.remove();
     if(ev?.type!=='pointercancel') {
@@ -2127,7 +2135,7 @@ function penDown(pos, ev) {
     if (!n) { penDraft = null; return penDown(pos, ev); }
     const M = fullMatrix(penDraft.s);
     if (penClosingPoint(pos, ev)) {
-      n.closed = true; commit(); finishPen('Path closed.'); return;
+      n.closed = true; if (drawLayout?.on) positionShape(n); commit(); finishPen('Path closed.'); return;
     }
     const raw = ap(inv(M), p); n.pts.push({ x: r4(raw.x), y: r4(raw.y) });
   } else {
@@ -2141,7 +2149,7 @@ function penDown(pos, ev) {
     status('Pen: click to add anchors, drag to pull curve handles, click the first anchor to close, Enter or Esc to finish.');
   }
   drag = { kind: 'pen', from: p, moved: false };
-  cv.setPointerCapture(ev.pointerId);
+  capture(ev);
   refresh(true);
 }
 function penDrag(pos) {
@@ -2165,6 +2173,128 @@ function finishPen(msg) {
   if (n && n.pts.length < 2) { if (penDraft.layer && layerOf(penDraft.s)?.id === penDraft.layer && S.glyph.layers.length > 1) S.sel = [{ l: penDraft.s.l, p: null }]; del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
   penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
+}
+
+// ---------- drawing by hand (draw layout) ----------
+const SLOP = 5, STILL = 4; // screen pixels: a press that moves less is a tap; a Pencil that moves less is held still
+const positioner = createPositioner(core, paper);
+let chip = null; // { node, item }: a shape just drawn on a solid, and that solid
+/** what a stroke that starts here would take hold of: an anchor, the first point of the path in progress, or a line */
+function litAt(pos, ev) {
+  const grab = penGrab(pos, ev); if (grab) return grab;
+  if (penDraft) return penClosingPoint(pos, ev) ? { action: 'close' } : null;
+  const line = hitOutline(pos, grabReach(ev)); return line && { action: 'reshape', ...line };
+}
+/** nothing changes until the Pencil lifts, except that a grabbed anchor follows it */
+function strokeDown(pos, ev) {
+  let lit = litAt(pos, ev), at = pos;
+  if (!lit && !penDraft) {
+    const other = reflected(pos), copy = hitCopy(pos, ev), maps = [...(other ? [core.symmetryMatrices(S.glyph.symmetry)[1]] : []), ...(copy ? [copy.map] : [])];
+    for (const map of maps) { const there = ap(map, pos), found = litAt(there, ev); if (found) { lit = found; at = there; gesture.map = map; break; } }
+  }
+  drag = { kind: 'stroke', lit, from: at, points: [at], begun: false, mode: 'new', press: { x: ev.clientX, y: ev.clientY }, still: { x: ev.clientX, y: ev.clientY }, reach: grabReach(ev), held: null };
+  insertHover = lit?.action === 'reshape' ? { x: lit.x, y: lit.y, f: lit.f } : null; grabHover = lit && ['move', 'continue'].includes(lit.action) ? lit : null; penHover = null;
+  capture(ev); renderSelection();
+}
+const strokePoint = ev => { const pos = toUnits(ev); return gesture?.map ? ap(gesture.map, pos) : pos; };
+function strokeMove(ev) {
+  const d = drag, pos = strokePoint(ev);
+  if (!d.begun) {
+    if (Math.hypot(ev.clientX - d.press.x, ev.clientY - d.press.y) <= SLOP) return;
+    if (d.lit?.action === 'move') { startPenGrab(d.lit, d.from, ev); const { s, i, Mi } = drag, q = ap(Mi, drawPt(pos, s)), point = getNode(s).pts[i]; point.x = r4(q.x); point.y = r4(q.y); drag.moved = true; refresh(false); return; }
+    d.begun = true;
+    if (d.lit?.action === 'close') d.lit = { s: penDraft.s, i: 0, action: 'continue' };
+    if (penDraft) { const drawn = getNode(penDraft.s)?.pts.length > 1, own = drag; if (d.lit?.i && penDraft.turned) d.lit.i = 0; finishPen(); drag = own; if (!drawn) d.lit = null; }
+    if (d.lit) d.mode = d.lit.action;
+    S.anchor = null; S.selectedAnchors = []; if (d.mode === 'new') S.sel = []; grabHover = null; renderSelection();
+  }
+  if (d.held) { d.node = d.held.shape.node(d.held.from, pos) || d.node; renderStroke(d); return; }
+  for (const each of ev.getCoalescedEvents?.() || []) d.points.push(strokePoint(each));
+  d.points.push(pos);
+  if (!d.timer || Math.hypot(ev.clientX - d.still.x, ev.clientY - d.still.y) > STILL) { d.still = { x: ev.clientX, y: ev.clientY }; clearTimeout(d.timer); d.timer = setTimeout(() => holdStroke(d), HOLD); }
+  renderStroke(d);
+}
+/** the Pencil rests at the end of a stroke: it becomes the clean shape it is closest to, and can be dragged to size */
+function holdStroke(d) {
+  if (drag !== d || d.held) return;
+  const shape = recognize(paper, d.points, { snap: p => drawPt(p, d.lit?.s || (d.lit?.f && { l: d.lit.f.l })), step: S.snap, open: d.mode !== 'new' }); if (!shape) return;
+  const from = d.points.at(-1), node = shape.node(from, from); if (!node) return;
+  d.held = { shape, from }; d.node = node; renderStroke(d);
+}
+function renderStroke(d) {
+  const layer = $('gStroke'); layer.replaceChildren(); if (!d) return;
+  const d0 = d.node ? core.form(d.node, []).d : 'M' + d.points.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L'), width = strokeWeight(S.glyph), style = { d: d0, fill: 'none', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  const sym = S.glyph.symmetry; if (sym?.mirror) for (const m of core.symmetryMatrices(sym).slice(1)) el('path', { ...style, transform: `matrix(${m.join(' ')})`, stroke: 'currentColor', 'stroke-opacity': .3 }, layer);
+  el('path', { ...style, stroke: d.node ? 'var(--sel)' : 'currentColor', 'stroke-opacity': .8, 'data-stroke': d.held?.shape.kind || 'hand' }, layer);
+  if (d.mode === 'new' && !d.node && closesAt(d.points, Math.max(.8, d.reach)) > 0) el('circle', { cx: d.from.x, cy: d.from.y, r: 10 / pxPerUnit(), fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2, 'data-close-preview': 'true', ...NS }, layer);
+}
+const mapPts = (pts, M) => pts.map(p => { const q = ap(M, p), next = { ...p, x: r4(q.x), y: r4(q.y) }; for (const key of ['in', 'out']) if (p[key]) { const h = apv(M, { x: p[key][0], y: p[key][1] }); next[key] = [r4(h.x), r4(h.y)]; } return next; });
+function strokeUp(ev) {
+  const d = drag; clearTimeout(d.timer); renderStroke(null); insertHover = grabHover = null; drag = null;
+  if (ev?.type === 'pointercancel') { renderSelection(); return; }
+  if (!d.begun) { strokeTap(d, ev); return; }
+  const before = clone(S.glyph), done = { new: newStroke, continue: continueStroke, reshape: reshapeStroke }[d.mode](d);
+  if (done) { commit(); refresh(true); } else { S.glyph = before; S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
+}
+const getNodeOrNull = s => { try { return getNode(s); } catch { return null; } };
+/** a tap takes hold of an anchor, places the next point, or selects the line under it; on a line that is selected it adds an anchor */
+function strokeTap(d, ev) {
+  if (d.lit?.action === 'reshape') { const s = { l: d.lit.f.l, p: d.lit.f.p }; if (isSel(s)) { insertAnchor(d.lit, ev); endDrag(ev); } else { S.sel = [s]; S.anchor = null; S.selectedAnchors = []; renderTree(); renderInspector(); renderSelection(); } return; }
+  if (d.lit && d.lit.action !== 'close') startPenGrab(d.lit, d.from, ev); else penDown(d.from, ev);
+  endDrag(ev);
+}
+function newStroke(d) {
+  let node = d.node;
+  if (!node) {
+    const end = closesAt(d.points, Math.max(.8, d.reach)), closed = end > 0, last = d.points.at(-1), meet = closed ? null : nearestTarget(formCache.filter(f => f.n.shape === 'pen' && !f.n.closed && !f.n.hidden && S.glyph.layers[f.l].visible !== false).flatMap(f => [f.n.pts[0], f.n.pts.at(-1)].map(q => ap(fullMatrix(f), q))), last, d.reach);
+    const pts = fitStroke([...(closed ? d.points.slice(0, end + 1) : d.points.slice(0, -1)), ...(closed ? [] : [meet || last])], { closed, snap: p => meet && Math.hypot(p.x - meet.x, p.y - meet.y) < 1e-3 ? meet : drawPt(p, null) }); if (!pts) return false;
+    node = { shape: 'pen', closed, pts };
+  }
+  drawInOutline(); insertNode(node); const s = primarySel(), M = parentMatrix(s);
+  if (M.some((v, i) => Math.abs(v - ID[i]) > 1e-9)) { const pen = core.toPen(node); pen.pts = mapPts(pen.pts, inv(M)); if (s.p.length) getParent(s).children[s.p.at(-1)] = pen; else layerOf(s).node = pen; node = pen; }
+  if (node.shape !== 'pen' || node.closed) positionShape(node);
+  return true;
+}
+/** a closed shape on a solid cuts it or joins it, by where it was drawn */
+function positionShape(node) {
+  chip = null; const found = positioner.under(S.glyph, node); if (!found) return;
+  const own = positioner.attach(S.glyph, node, found.item, found.does); if (!own) return;
+  chip = { node: own, item: found.item }; S.sel = [locate(S.glyph, own)]; S.anchor = null; S.selectedAnchors = [];
+}
+function continueStroke(d) {
+  const { s, i } = d.lit, node = getNode(s); if (!node) return false;
+  if (i === 0 && node.pts.length > 1) reversePath(node);
+  const M = fullMatrix(s), back = inv(M), first = ap(M, node.pts[0]), end = ap(M, node.pts.at(-1)), last = d.points.at(-1), closes = node.pts.length > 1 && !d.node && Math.hypot(last.x - first.x, last.y - first.y) <= Math.max(.8, d.reach);
+  const exact = p => [end, ...(closes ? [first] : [])].find(q => Math.hypot(p.x - q.x, p.y - q.y) < 1e-3) || drawPt(p, s);
+  const drawn = d.node ? [{ ...d.node.pts[0], ...end }, ...d.node.pts.slice(1)] : fitStroke([end, ...d.points.slice(1, closes ? -1 : undefined), ...(closes ? [first] : [])], { snap: exact }); if (!drawn) return false;
+  const fresh = mapPts(drawn, back), joint = node.pts.at(-1); if (fresh[0].out) joint.out = fresh[0].out; Object.assign(joint, smoothJoin(joint.in, joint.out) || {});
+  node.pts.push(...fresh.slice(1));
+  if (closes) { const over = node.pts.pop(); if (over.in) node.pts[0].in = over.in; Object.assign(node.pts[0], smoothJoin(node.pts[0].in, node.pts[0].out) || {}); node.closed = true; }
+  S.sel = [s]; if (closes) positionShape(node); return true;
+}
+function reshapeStroke(d) {
+  let target = { l: d.lit.f.l, p: d.lit.f.p }, node = getNode(target);
+  if (node.shape !== 'pen' || node.deform?.length || node.pts.some(p => p.r > 0)) { const pen = penAt(target, d.from); if (!pen) return false; ({ target, node } = pen); }
+  const M = fullMatrix(target), back = inv(M), local = p => ap(back, p), scale = Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2])) || 1;
+  const done = reshape(paper, node, d.points.map(local), { reach: d.reach / scale, snap: p => local(drawPt(ap(M, p), target)), pts: d.node ? mapPts(d.node.pts, back) : null });
+  if (!done) { if (node.closed) status('End the stroke on the line to reshape a closed shape.', true); return false; }
+  S.sel = [target]; return true;
+}
+/** the chip beside a shape that was just drawn on a solid: what it does there, and where the chip goes */
+function chipState() {
+  const at = chip && locate(S.glyph, chip.node); if (!at || S.sel.length !== 1 || !same(S.sel[0], at) || !locate(S.glyph, chip.item)) { return null; }
+  const parent = at.p.length ? getParent(at) : null, form = core.form(chip.node, ancestorsOf(at)), item = form.closed || form.open[0]; if (!item) return null;
+  const m = cv.getScreenCTM(), stage = $('drawChip').offsetParent?.getBoundingClientRect() || { left: 0, top: 0 }, { bounds } = item, corner = new DOMPoint(bounds.right, bounds.bottom).matrixTransform(m);
+  return { operation: parent?.boolean ? operationOf(parent, at.p.at(-1)) : 'apart', x: corner.x - stage.left, y: corner.y - stage.top };
+}
+function changeChip(operation) {
+  const { item } = chip; changeLayers(glyph => {
+    const at = locate(glyph, chip.node), parent = at.p.length ? getParent(at) : null, within = !!parent?.boolean && at.p.at(-1) > 0; let node = chip.node;
+    if (operation === 'apart') { if (!within) return null; node = positioner.detach(glyph, node, () => { drawInOutline(); return S.sel[0].l; }); }
+    else if (within) { if (operationOf(parent, at.p.at(-1)) === operation) return null; setOperation(parent, at.p.at(-1), operation); }
+    else node = positioner.attach(glyph, node, item, operation);
+    if (!node) return null; chip = { node, item }; return [node];
+  });
 }
 
 // ---------- rulers & guides ----------
@@ -4399,6 +4529,7 @@ function changeCorner(change) {
   S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
 }
 const layerActions = {
+  chip: chipState, setChip: changeChip,
   array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(),
   corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
   rows: () => layerRows(S.glyph), rowPicture, canGroup,

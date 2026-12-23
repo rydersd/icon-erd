@@ -7,18 +7,18 @@ import { arrayMatrices } from './array.js';
 import { OPERAND_KEYS, isUnion, setOperation } from './boolean-ops.js';
 import { pinOrigin } from './layer-objects.js';
 import { isOperandGroup } from './layer-groups.js';
+import { penPath, slicePen, toPts } from './pen-slice.js';
 import { strokeWeight } from './stroke-weight.js';
 
 export const RADIUS = 1;
 const STEPS = 16, SHORTEST = .35;
 const PLACE = ['transform', 'symmetry', 'symmetryStage', 'array', ...OPERAND_KEYS];
-const round = v => Math.round(v * 1e4) / 1e4;
 const toSegment = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
 const omit = (node, keys) => Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)));
 
 export function createEraser(glyph, core, paper, radius = RADIUS) {
   const matrix = m => new paper.Matrix(...m), identity = () => new paper.Matrix(), stroke = [], units = []; let onFused = false; const fused = [];
-  const pathOf = node => new paper.Path({ insert: false, closed: !!node.closed, segments: node.pts.map(p => new paper.Segment([p.x, p.y], p.in, p.out)) });
+  const pathOf = node => penPath(paper, node);
   const images = node => node.symmetry && (node.symmetry.mirror || node.symmetry.rotate > 1) ? core.symmetryMatrices(node.symmetry).map(matrix) : [identity()];
   /** every place where the inside of a node shows, from its own space to the canvas */
   const inside = (node, places) => { const own = matrix(core.nodeMatrix(node)), copies = images(node), repeats = (arrayMatrices(node.array) || [[1, 0, 0, 1, 0, 0]]).map(matrix); return places.flatMap(place => repeats.flatMap(repeat => copies.map(copy => place.clone().append(repeat).append(own).append(copy)))); };
@@ -94,17 +94,8 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
     return spans;
   }
   function piece(unit, [from, to]) {
-    const { pen } = unit, path = unit.paths[0], count = path.curves.length, segments = [], tags = [];
-    for (let i = Math.floor(from); i < to - 1e-6; i++) {
-      const t0 = Math.max(0, from - i), t1 = Math.min(1, to - i); if (t1 - t0 < 1e-6) continue;
-      const curve = path.curves[i % count].getPart(t0, t1), straight = !path.curves[i % count].hasHandles();
-      if (segments.length) { segments.at(-1).handleOut = straight ? new paper.Point(0, 0) : curve.handle1; if (t0 === 0 && pen.roundingAnchors?.includes(i % count)) tags.push(segments.length - 1); }
-      else segments.push(new paper.Segment(curve.point1, null, straight ? null : curve.handle1));
-      segments.push(new paper.Segment(curve.point2, straight ? null : curve.handle2, null));
-    }
-    if (new paper.Path({ insert: false, segments: segments.map(s => s.clone()) }).length < SHORTEST) return null;
-    const pts = segments.map(({ point, handleIn, handleOut }) => ({ x: round(point.x), y: round(point.y), ...(handleIn.isZero() ? {} : { in: [round(handleIn.x), round(handleIn.y)] }), ...(handleOut.isZero() ? {} : { out: [round(handleOut.x), round(handleOut.y)] }) }));
-    return { pts, tags };
+    const { length, ...part } = slicePen(paper, unit.paths[0], unit.pen.roundingAnchors, from, to);
+    return length < SHORTEST ? null : part;
   }
   /** with a one-sided mirror: the part of a shape beyond the middle does not show, so a piece of it must not either */
   function settle(unit) {
@@ -144,7 +135,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
     return join(0, parts.length);
   }
   function cutter(region) {
-    const pens = partsOf(region).filter(path => path.segments.length > 1).map(path => ({ shape: 'pen', closed: true, pts: path.segments.map(({ point, handleIn, handleOut }) => ({ x: round(point.x), y: round(point.y), ...(handleIn.isZero() ? {} : { in: [round(handleIn.x), round(handleIn.y)] }), ...(handleOut.isZero() ? {} : { out: [round(handleOut.x), round(handleOut.y)] }) })) }));
+    const pens = partsOf(region).filter(path => path.segments.length > 1).map(path => ({ shape: 'pen', closed: true, pts: toPts(path.segments) }));
     return { ...(pens.length === 1 ? pens[0] : { op: 'compound', children: pens.map((pen, i) => ({ ...pen, name: `Part ${i + 1}` })) }), name: 'Eraser', from: 'eraser' };
   }
   function cut(unit) {

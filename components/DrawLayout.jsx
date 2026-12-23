@@ -77,6 +77,11 @@ export function DrawLayout() {
         <button type="button" data-draw="group" hidden>Group</button>
       </div>
     </div>
+    <div className="draw-chip" id="drawChip" role="group" aria-label="What the new shape does" hidden>
+      <button type="button" data-chip="join" aria-pressed="false">Join</button>
+      <button type="button" data-chip="cut" aria-pressed="false">Cut</button>
+      <button type="button" data-chip="apart" aria-pressed="false">Apart</button>
+    </div>
     <div className="draw-array" id="drawArray" role="group" aria-label="Array" hidden>
       <div className="draw-kinds" role="group" aria-label="Arrangement">
         <button type="button" data-kind="row" aria-pressed="false">Row</button>

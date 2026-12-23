@@ -520,7 +520,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 @media (pointer: coarse) { #modeHint { display: none; } }
 
 /* iPad draw layout: a tool rail, a top bar and the canvas. Every control is at least 44 px; the desktop panels stay mounted but hidden. */
-.draw-top, .draw-rail, .draw-dock, .draw-fit, .draw-list, .draw-scrim, .draw-layers, .draw-array, #gKeyOver { display: none; }
+.draw-top, .draw-rail, .draw-dock, .draw-fit, .draw-list, .draw-scrim, .draw-layers, .draw-array, .draw-chip, #gKeyOver { display: none; }
 .workbench[data-layout="draw"] { grid-template: "top top top" 52px "rail stage dock" minmax(0, 1fr) / 72px minmax(0, 1fr) 192px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .workbench[data-layout="draw"] > header.bar, .workbench[data-layout="draw"] .app > :not(.col-centre), .workbench[data-layout="draw"] :is(.canvas-tools, .iso-bar, .hint-line, .ruler, .ruler-corner, .point-coordinate) { display: none !important; }
 .workbench[data-layout="draw"] > .app { grid-area: stage; display: block; min-width: 0; min-height: 0; padding: 0; }
@@ -536,9 +536,9 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .workbench[data-layout="draw"] > .draw-top { grid-area: top; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px; border-bottom: 1px solid var(--border); font-size: 15px; }
 .workbench[data-layout="draw"] > .draw-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-right: 1px solid var(--border); }
 .workbench[data-layout="draw"] > .draw-dock { grid-area: dock; display: flex; flex-direction: column; gap: 8px; padding: 8px; min-width: 0; }
-:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array) button, .draw-fit { min-width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: inherit; touch-action: manipulation; }
-:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array) button:active, .draw-fit:active { background: var(--panel-2); }
-:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array) button:disabled { opacity: .35; }
+:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array, .draw-chip) button, .draw-fit { min-width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; color: inherit; touch-action: manipulation; }
+:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array, .draw-chip) button:active, .draw-fit:active { background: var(--panel-2); }
+:is(.draw-top, .draw-rail, .draw-dock, .draw-list, .draw-layers, .draw-array, .draw-chip) button:disabled { opacity: .35; }
 :is(.draw-top, .draw-rail, .draw-dock, .draw-array) svg:not(.icon), .draw-row > button > svg { display: block; width: 24px; height: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .draw-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0; padding: 0 6px; font-size: 15px; }
 .draw-top .draw-title { flex: 0 1 auto; align-items: center; }
@@ -576,6 +576,11 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-dock [data-draw="array"] svg { width: 20px; height: 20px; margin: 0; }
 .workbench[data-layout="draw"][data-array] > .app { padding-bottom: 64px; }
 .workbench[data-layout="draw"] > .draw-array:not([hidden]) { display: flex; align-items: center; gap: 8px; grid-area: stage; align-self: end; z-index: 2; height: 64px; padding: 0 8px; border-top: 1px solid var(--border-strong); background: var(--bg); font-size: 13px; }
+.workbench[data-layout="draw"] { position: relative; }
+.workbench[data-layout="draw"] > .draw-chip:not([hidden]) { display: flex; position: absolute; z-index: 2; padding: 2px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); box-shadow: 0 4px 16px rgb(0 0 0 / .18); font-size: 13px; }
+.draw-chip button { min-width: 60px; }
+.draw-chip button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+#gStroke { color: var(--text); }
 .draw-array .spacer { flex: 1; }
 .draw-array > button { padding: 0 8px; }
 .draw-kinds { display: flex; border-radius: 10px; background: var(--panel-2); }

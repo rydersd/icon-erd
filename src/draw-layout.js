@@ -38,7 +38,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); arrayOpen = false; strip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); arrayOpen = false; strip.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
@@ -53,6 +53,16 @@ export function createDrawLayout({ root, S, listen, api }) {
   const strip = $('drawArray');
   const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
 
+  /** Join, Cut or Apart beside a shape that was just drawn on a solid */
+  const chip = $('drawChip');
+  function syncChip() {
+    if (!on) { chip.hidden = true; return; }
+    chip.hidden = false; const state = api.chip(); chip.hidden = !state; if (!state) return;
+    for (const choice of chip.querySelectorAll('[data-chip]')) choice.setAttribute('aria-pressed', String(choice.dataset.chip === state.operation));
+    const room = chip.offsetParent, put = (at, size, whole, low) => Math.max(low + 8, Math.min(whole - size - 8, at + 12));
+    chip.style.left = `${put(state.x, chip.offsetWidth, $('canvas').getBoundingClientRect().right - room.getBoundingClientRect().left, 72)}px`; chip.style.top = `${put(state.y, chip.offsetHeight, room.clientHeight - (strip.hidden ? 0 : 64), 52)}px`;
+  }
+  for (const choice of chip.querySelectorAll('[data-chip]')) listen(choice, 'click', () => { list.close(false); api.setChip(choice.dataset.chip); });
   function closeArray() { arrayOpen = false; syncArray(); api.arrayView(); }
   /** the strip is there while it is open and something with an array is selected */
   function syncArray() {
@@ -112,14 +122,14 @@ export function createDrawLayout({ root, S, listen, api }) {
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */
-    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } this.sync(); syncArray(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
       const corner = api.corners(), tagged = !!corner?.some; button('corner').hidden = !corner; button('corner').setAttribute('aria-pressed', String(!!corner?.on));
       for (const part of [button('cornerStyle'), button('cornerSmaller'), $('drawCornerSize'), button('cornerLarger')]) part.hidden = !tagged;
       if (!tagged) return;
       const style = corner.style === 'chamfer' ? 'Chamfer' : 'Round'; button('cornerStyle').textContent = style; button('cornerStyle').setAttribute('aria-label', `Corner style: ${style}`);
       $('drawCornerSize').textContent = String(+corner.size.toFixed(2)); button('cornerSmaller').disabled = corner.size <= .25; button('cornerLarger').disabled = corner.size >= 6;
     },
-    view() { button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
+    view() { syncChip(); button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
     save(message) { $('drawSave').hidden = !message; $('drawSave').textContent = message || ''; },
   };
 }
