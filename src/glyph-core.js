@@ -3,6 +3,7 @@ import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
 import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
+import {arrayMatrices} from './array.js';
 import {cornerOf} from './corner-treatment.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
 export function createGlyphCore(paper) {
@@ -310,6 +311,25 @@ export function createGlyphCore(paper) {
   }
   /** Untransformed bounds of a node's own geometry (in its parent's space) as [x,y,w,h]. */
   function rawBounds(n) { const b = resultBounds(evalRaw(n)); return b ? [b.x, b.y, b.width, b.height] : null; }
+  const arrayOf = node => (arrayMatrices(node?.array) || [[1, 0, 0, 1, 0, 0]]).map(m => new paper.Matrix(...m));
+  function applyArray(r, array) {
+    const places = arrayMatrices(array); if (!places) return r;
+    const closed = [], open = [];
+    for (const place of places.map(m => new paper.Matrix(...m))) {
+      if (r.closed) { const copy = r.closed.clone(); copy.transform(place); closed.push(copy); }
+      for (const line of r.open) { const copy = line.clone(); copy.transform(place); copy.data = { ...line.data }; open.push(copy); }
+    }
+    // Only copies that can touch are united; the rest lie beside each other.
+    const groups = [];
+    for (const copy of closed) {
+      const near = groups.filter(group => group.some(other => other.bounds.expand(.02).intersects(copy.bounds)));
+      for (const group of near.slice(1)) { near[0].push(...group); groups.splice(groups.indexOf(group), 1); }
+      if (near.length) near[0].push(copy); else groups.push([copy]);
+    }
+    const united = groups.map(group => group.length > 1 ? uniteAll(group) : group[0]).filter(item => item && !isEmpty(item));
+    const all = united.length > 1 ? new paper.CompoundPath({ children: united.flatMap(item => item.children ? item.children.slice() : [item]), insert: false }) : united[0];
+    return { closed: all || null, open: joinOpen(dedupeOpen(open)) };
+  }
   function evalNode(n) {
     if (!n || n.hidden) return EMPTY();
     let r = evalRaw(n);
@@ -318,6 +338,7 @@ export function createGlyphCore(paper) {
       const b = n.transform.origin ? null : resultBounds(r);
       applyMatrix(r, transformMatrix(n.transform, b ? b.center : null));
     }
+    r = applyArray(r, n.array);
     if (n.foldMatrix) applyMatrix(r, n.foldMatrix);
     return r;
   }
@@ -528,7 +549,7 @@ export function createGlyphCore(paper) {
   /** calls visit for each form that is folded as a whole: a shape, or a group with symmetry of its own */
   function eachFold(node, space, visit, path = []) {
     if (!node || node.hidden) return node;
-    if (node.shape || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
+    if (node.shape || node.array || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
     const inner = space.clone().append(new paper.Matrix(...nodeMatrix(node)));
     let changed = false;
     const children = (node.children || []).map((child, i) => { const next = eachFold(child, inner, visit, path.concat(i)); changed ||= next !== child; return next; });
@@ -537,10 +558,15 @@ export function createGlyphCore(paper) {
   function foldNode(node, sym) {
     const side = oneSide(sym); if (!side) return node;
     const reflection = symMatrices(sym)[1];
-    return eachFold(node, new paper.Matrix(), (n, space) => {
+    const fold = (n, space) => {
+      if (!n.beforeMirror && arrayMatrices(n.array)) { // every copy goes to the side it belongs to
+        const { array, combine, edge, ...one } = n;
+        return { op: 'union', ...(combine ? { combine } : {}), ...(edge ? { edge } : {}), children: arrayOf(n).map(place => { const next = fold(one, space.clone().append(place)); return { ...one, foldMatrix: next.foldMatrix ? place.append(next.foldMatrix) : place }; }) };
+      }
       if (n.beforeMirror || middleFromAxis(sym, n, space) * (side === 'left' ? 1 : -1) <= 1e-3) return n;
       return { ...n, foldMatrix: space.inverted().append(reflection).append(space) }; // only in the evaluated copy
-    });
+    };
+    return eachFold(node, new paper.Matrix(), fold);
   }
   /** Turns on one-sided mirroring for the icon, on the side that shows more of the drawing. */
   function startOneSided(glyph) {
@@ -601,7 +627,7 @@ export function createGlyphCore(paper) {
     if (!n || !n.shape) return null;
     if (n.shape === 'pen' && !(n.deform?.length) && !(n.pts || []).some(point => point.r > 0)) return JSON.parse(JSON.stringify(n));
     const keep = {};
-    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component', ...OPERAND_KEYS]) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
+    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'array', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component', ...OPERAND_KEYS]) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
     // Bake the visible local geometry once; deformers and parametric radii must not run again afterward.
     let items = shapeItems(n);
     for (const deformer of n.deform || []) if (DEFORMERS[deformer.type]) items = DEFORMERS[deformer.type](items, deformer);
@@ -675,13 +701,14 @@ export function createGlyphCore(paper) {
     if (!node || node.hidden) return [];
     if (!node.shape) return (node.children || []).flatMap(child => cornerPoints(child, tagged, ancestors.concat(node)));
     if (!Array.isArray(node.roundingAnchors)) return [];
-    const result = evalNode(node);
+    const places = node.array && arrayOf(node), result = evalNode(places ? { ...node, array: null } : node);
     let points = [...(result.closed ? result.closed.children || [result.closed] : []), ...result.open].flatMap(path => path.segments.map(segment => segment.point.clone()));
     points = points.filter((point, index) => node.roundingAnchors.includes(index) === tagged);
+    if (places) points = points.flatMap(point => places.map(place => place.transform(point)));
     for (const ancestor of ancestors.slice().reverse()) {
       points = points.flatMap(point => symMatrices(ancestor.symmetry).map(matrix => matrix.transform(point)));
-      const m = nodeMatrix(ancestor), matrix = new paper.Matrix(...m);
-      points = points.map(point => matrix.transform(point));
+      const matrix = new paper.Matrix(...nodeMatrix(ancestor)), places = arrayOf(ancestor).map(place => place.append(matrix));
+      points = points.flatMap(point => places.map(place => place.transform(point)));
     }
     return points;
   }
@@ -867,8 +894,9 @@ export function createGlyphCore(paper) {
   }
 
   /** Raw form geometry of one node (after its deformers / booleans, before symmetry) — for canvas guides and hit-testing. */
+  /** the geometry of one node on the canvas: for an array that is the original, not its copies */
   function form(node, ancestors, rounding = 0) {
-    const r = evalNode(node);
+    const r = evalNode(node?.array ? { ...node, array: null } : node);
     for (const a of (ancestors || []).slice().reverse()) { const m = nodeMatrix(a); if (m.join() !== '1,0,0,1,0,0') applyMatrix(r, new paper.Matrix(m[0], m[1], m[2], m[3], m[4], m[5])); }
     if (rounding > 0) {
       const policy = radiusAt(rounding, roundingExcluded(node, ancestors));

@@ -1,8 +1,9 @@
+import { placeArray } from './array.js';
 import { OPERAND_KEYS } from './boolean-ops.js';
 // Shared forms keep an editable projection in each icon. IDs bind those projections;
 // commits publish geometry to every instance, retaining its placement and local styling.
 const clone = value => JSON.parse(JSON.stringify(value));
-const LOCAL = ['name', 'transform', 'hidden', 'edge', 'component', ...OPERAND_KEYS];
+const LOCAL = ['name', 'transform', 'array', 'hidden', 'edge', 'component', ...OPERAND_KEYS];
 const round = n => Math.round(n * 10000) / 10000;
 export function formsIn(glyph) {
   const forms = [];
@@ -23,7 +24,7 @@ export function shiftForm(node, dx, dy, translateD) {
     if (n.transform?.origin) n.transform.origin = [round(n.transform.origin[0]+dx), round(n.transform.origin[1]+dy)];
     if (n.symmetry && (n.symmetry.mirror || n.symmetry.rotate>1) && !n.symmetry.axis) n.symmetry.axis={x:12,y:12,angle:0};
     if (n.symmetry?.axis) { n.symmetry.axis.x = round(n.symmetry.axis.x+dx); n.symmetry.axis.y = round(n.symmetry.axis.y+dy); }
-    (n.children || []).forEach(walk);
+    (n.children || []).forEach(child => { placeArray(child, { dx, dy }); walk(child); });
   };
   walk(n); return n;
 }
@@ -44,7 +45,7 @@ export function scaleForm(node, scale, core) {
     if (n.star?.inner != null) n.star.inner = n.star.inner*scale;
     if (n.transform?.origin) n.transform.origin = n.transform.origin.map(v=>v*scale);
     if (n.d && scale !== 1) n.d = core.scaleD(n.d,scale);
-    (n.children || []).forEach(walk);
+    (n.children || []).forEach(child => { placeArray(child, { scale }); walk(child); });
   };
   walk(result); return result;
 }

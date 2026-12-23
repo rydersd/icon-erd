@@ -7,7 +7,7 @@ export function componentTarget(glyph,selection,core) {
   if(layer.symmetry!==false && active(glyph.symmetry)){p=[];captureSymmetry=true;}
   else for(let i=0;i<p.length;i++){
     const ancestor=nodeAt(glyph,{l:selection.l,p:p.slice(0,i)});
-    if(active(ancestor.symmetry)||core.hasTransform(ancestor.transform)){p=p.slice(0,i);break;}
+    if(active(ancestor.symmetry)||ancestor.array||core.hasTransform(ancestor.transform)){p=p.slice(0,i);break;}
   }
   const target={l:selection.l,p},node=nodeAt(glyph,target);
   const linkedAncestor=formsIn(glyph).some(f=>f.l===target.l && f.node.component && f.p.length<=p.length && f.p.every((v,i)=>p[i]===v));

@@ -47,6 +47,8 @@ import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
+import { arrayMatrices, changeArray, newArray, placeArray } from './array.js';
+import { RADIUS as ERASER, createEraser } from './erase.js';
 import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
@@ -689,7 +691,7 @@ function translateNode(n, dx, dy) {
   if (!n) return;
   if (n.transform && Array.isArray(n.transform.origin)) n.transform.origin = [r4(n.transform.origin[0] + dx), r4(n.transform.origin[1] + dy)];
   if (symOn(n.symmetry)) { const a = core.axisOf(n.symmetry); n.symmetry.axis = { x: r4(a.x + dx), y: r4(a.y + dy), angle: a.angle }; }
-  if (n.children) { n.children.forEach(c => translateNode(c, dx, dy)); return; }
+  if (n.children) { n.children.forEach(c => { placeArray(c, { dx, dy }); translateNode(c, dx, dy); }); return; }
   switch (n.shape) {
     case 'rect': case 'triangle': n.x = r4(n.x + dx); n.y = r4(n.y + dy); break;
     case 'ellipse': case 'circle': case 'polygon': case 'arc': n.cx = r4(n.cx + dx); n.cy = r4(n.cy + dy); break;
@@ -1325,12 +1327,12 @@ function measurementObjectBounds() {
       let transform = ancestor.transform;
       // An implicit pivot belongs to the complete ancestor, not just this selected child.
       if (transform && !transform.origin) {
-        const geometry = core.evalNode({ ...ancestor, transform: undefined });
+        const geometry = core.evalNode({ ...ancestor, transform: undefined, array: undefined });
         const items = [...(geometry.closed ? [geometry.closed] : []), ...geometry.open];
         const bounds = items.reduce((bounds, item) => bounds ? bounds.unite(item.bounds) : item.bounds.clone(), null);
         if (bounds) transform = { ...transform, origin: [bounds.center.x, bounds.center.y] };
       }
-      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, deform: ancestor.deform, hidden: ancestor.hidden };
+      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, array: ancestor.array, deform: ancestor.deform, hidden: ancestor.hidden };
     }
     return { ...layer, node };
   });
@@ -1467,6 +1469,7 @@ function renderSelection() {
     let fm = null; try { fm = core.form(n, ancestorsOf(s)); } catch (e) {}
     if (fm && fm.d) el('path', Object.assign({ d: fm.d, fill: 'none', stroke: n.component ? 'var(--component)' : 'var(--sel)', 'stroke-width': 1.5, ...(n.component ? {'stroke-dasharray':'10 4','data-component':n.component.id} : {}) }, NS), gS);
   }
+  renderCopies(gS, px);
   const ps = primarySel(); const n = ps && ps.p !== null && getNode(ps);
   const sz = 4.5 * px;
   const square = h => el('rect', Object.assign({ x: h.x - sz, y: h.y - sz, width: sz * 2, height: sz * 2, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5 }, NS), gS);
@@ -1667,8 +1670,30 @@ function reflected(pos) {
   if (!sym || !['x', 'y'].includes(sym.mirror) || (sym.rotate || 1) > 1) return null;
   return ap(core.symmetryMatrices(sym)[1], pos);
 }
-/** where a press or move acts: a gesture that began on the reflected half acts on the drawn one */
-const pointAt = ev => { const pos = toUnits(ev); return gesture?.reflected ? reflected(pos) || pos : pos; };
+/** where a press or move acts: a gesture that began on the reflected half or on a copy acts on the original */
+const pointAt = ev => { const pos = toUnits(ev); return gesture?.map ? ap(gesture.map, pos) : pos; };
+/** from the original to every place an array shows it, on the canvas; the original comes first */
+function copyMaps(s) {
+  let maps = [ID];
+  for (let k = 0; k <= s.p.length; k++) {
+    const own = { l: s.l, p: s.p.slice(0, k) }, places = arrayMatrices(getNode(own)?.array); if (!places) continue;
+    const from = parentMatrix(own), back = inv(from); maps = maps.flatMap(map => places.map(place => mul(map, mul(mul(from, place), back))));
+  }
+  return maps;
+}
+/** the form whose copy is under a press, and the map from there to the original; also in the reflected half */
+function hitCopy(pos, ev) {
+  const reach = ev.pointerType === 'mouse' ? 6 / pxPerUnit() : grabReach(ev), sym = S.glyph.symmetry, mirror = reflected(pos) && core.symmetryMatrices(sym)[1];
+  for (const f of formCache.slice().reverse()) {
+    if (!f.fm || f.n.hidden || f.cut || S.glyph.layers[f.l].visible === false) continue;
+    const maps = copyMaps(f); if (maps.length < 2) continue;
+    for (const map of mirror && S.glyph.layers[f.l].symmetry !== false ? [...maps, ...maps.map(own => mul(mirror, own))] : maps) {
+      const back = inv(map), at = new paper.Point(ap(back, pos));
+      for (const item of [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]) if (item.bounds.expand(reach * 2).contains(at) && (item.getNearestPoint(at).getDistance(at) <= reach || f.fm.closed === item && item.contains(at))) return { f, map: back };
+    }
+  }
+  return null;
+}
 function hitGuide(pos) {
   if (!S.show.guides) return -1;
   const tol = 5 / pxPerUnit();
@@ -1706,7 +1731,7 @@ function cancelGesture() {
   S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
   S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
   ({ penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown } = start);
-  cv.classList.remove('panning'); $('anchorMarquee')?.remove();
+  cv.classList.remove('panning'); $('anchorMarquee')?.remove(); renderErase();
   syncToggles(); refresh(true); renderGuides(); renderRulers(); renderMergePreview();
   if (areaPolygon) renderArea(areaPolygon.points);
   if (changed) status('Gesture cancelled. Nothing changed.'); else status(...line);
@@ -1759,11 +1784,14 @@ listen(cv, 'pointerdown', ev => {
   if (ev.button === 1 || ev.altKey && S.tool === 'select' && !activeHandles.length) { drag = { pan: true, x: ev.clientX, y: ev.clientY, v: Object.assign({}, S.view) }; cv.classList.add('panning'); cv.setPointerCapture(ev.pointerId); return; }
   let pos = toUnits(ev); const px = 1 / pxPerUnit();
   // In the draw layout a finger never draws: with the Draw tool it selects and moves, and leaves a path in progress alone.
-  const tool = drawLayout?.on && S.tool === 'pen' && ev.pointerType === 'touch' ? 'select' : S.tool, reach = drawLayout?.on ? grabReach(ev) : 8 * px;
+  const tool = drawLayout?.on && ['pen', 'erase'].includes(S.tool) && ev.pointerType === 'touch' ? 'select' : S.tool, reach = drawLayout?.on ? grabReach(ev) : 8 * px;
   if (tool !== S.tool && penDraft) return;
+  if (tool === 'erase') { S.sel = []; S.anchor = null; S.selectedAnchors = []; drag = { kind: 'erase', eraser: createEraser(S.glyph, core, paper) }; eraseTo(pos, ev); cv.setPointerCapture(ev.pointerId); return; }
+  let copy = null;
   if (drawLayout?.on && tool !== 'pen' && !handleAt(pos, ev) && !hitNear(pos, ev)) {
     const other = reflected(pos);
-    if (other && (handleAt(other, ev) || hitNear(other, ev))) { pos = other; gesture.reflected = true; }
+    if (other && (handleAt(other, ev) || hitNear(other, ev))) { pos = other; gesture.map = core.symmetryMatrices(S.glyph.symmetry)[1]; }
+    else if ((copy = hitCopy(pos, ev))) { pos = ap(copy.map, pos); gesture.map = copy.map; }
   }
   cv.focus({ preventScroll: true });
   if(S.tool==='area') {
@@ -1826,7 +1854,7 @@ listen(cv, 'pointerdown', ev => {
   }
   const gi = hitGuide(pos);
   if (gi >= 0) { drag = { kind: 'guide', i: gi, moved: false }; cv.setPointerCapture(ev.pointerId); return; }
-  const f = hitNear(pos, ev);
+  const f = copy?.f || hitNear(pos, ev);
   if (!f) {
     if(S.tool==='direct') { drag={kind:'area-selection',mode:'marquee',...areaBase(ev,'anchors'),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return; }
     if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); drawLayout?.sync(); }
@@ -1865,7 +1893,7 @@ listen(cv, 'pointerdown', ev => {
   }
   S.selectedAnchors = [];
   if (drawLayout?.on) {
-    const picked = { l: f.l, p: S.tool === 'select' ? objectPath(S.glyph.layers[f.l], f.p) : f.p };
+    const picked = { l: f.l, p: S.tool !== 'direct' ? objectPath(S.glyph.layers[f.l], f.p) : f.p };
     if (!isSel(picked)) S.sel = S.tool === 'direct' ? [picked] : withGroups([picked]);
     renderTree(); renderInspector(); renderSelection(); syncToggles(); startMove(pos, ev); return;
   }
@@ -1887,6 +1915,8 @@ listen(cv, 'pointermove', ev => {
   if (claimMove(ev)) return;
   const pos = pointAt(ev);
   handlePointer = pos; renderHandleHover();
+  if (S.tool === 'erase' && !drag && ev.pointerType !== 'touch') { renderErase(null, pos); return; }
+  if (drag?.kind === 'erase') { for (const each of ev.getCoalescedEvents?.() || []) drag.eraser.add(toUnits(each)); eraseTo(pos, ev); return; }
   if (!drag) {
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
     if (S.tool === 'pen') {
@@ -1932,7 +1962,7 @@ listen(cv, 'pointermove', ev => {
     restore(n, drag.start);
     const sp = drag.h.kind === 'pt' ? drawPt(pos, drag.s) : snapPt(pos); const raw = ap(drag.h.Mi, sp);
     drag.h.set(n, drag.start, { x: r4(raw.x), y: r4(raw.y) }, ev);
-    drag.moved = true; refresh(false);
+    drag.moved = true; refresh(false); if (drag.h.kind === 'array') drawLayout.array();
   } else if (drag.kind === 'tscale' || drag.kind === 'trotate' || drag.kind === 'torigin') {
     restore(n, drag.start);
     const t = n.transform; const Mpi = inv(drag.Mp);
@@ -1959,6 +1989,24 @@ listen(cv, 'pointermove', ev => {
     drag.moved = true; refresh(false);
   }
 });
+/** what the eraser is about to take, in red, and how wide it is */
+function renderErase(eraser, at) {
+  const layer = $('gErase'); layer.replaceChildren(); if (!at) return;
+  for (const { width, points } of eraser?.marks() || []) el('path', { d: 'M' + points.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L'), fill: 'none', stroke: 'var(--danger)', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'data-erase': 'line' }, layer);
+  const areas = eraser?.areas() || [];
+  if (areas.length) {
+    el('path', { d: areas.join('') }, el('clipPath', { id: 'eraseClip' }, layer)); const trail = eraser.stroke;
+    el('path', { d: `M${trail.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L')}${trail.length < 2 ? 'h.001' : ''}`, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 2 * ERASER, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'clip-path': 'url(#eraseClip)', 'data-erase': 'area' }, layer);
+  }
+  el('circle', { cx: at.x, cy: at.y, r: ERASER, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 1.5, 'data-erase': 'size', ...NS }, layer);
+}
+function eraseTo(pos) { drag.eraser.add(pos); renderErase(drag.eraser, pos); }
+function finishErase(ev) {
+  const { eraser } = drag; drag = null; renderErase();
+  if (ev?.type === 'pointercancel') return;
+  if (eraser.apply()) { S.sel = []; S.iso = null; commit(); refresh(true); }
+  else { refresh(true); if (eraser.fused) status('Shapes that are fused cannot be erased. Turn fusion off in All tools first.', true); }
+}
 function draggedAnchors() {
   if (!drag) return [];
   return drag.kind === 'anchors' ? drag.starts.map(a => ({ selection: a.selection, index: a.index }))
@@ -2010,6 +2058,7 @@ function mergeDraggedAnchors() {
 }
 function endDrag(ev) {
   if (!drag) return; cv.classList.remove('panning');
+  if (drag.kind === 'erase') { finishErase(ev); return; }
   if(drag.kind==='area-selection') {
     $('anchorMarquee')?.remove();
     if(ev?.type!=='pointercancel') {
@@ -2793,7 +2842,7 @@ function nudge(dx, dy) {
 }
 function setTool(t) {
   if (gesture?.deferred) cancelGesture();
-  areaPolygon=null;$('anchorMarquee')?.remove();
+  areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
   S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; } else if (drawLayout?.on) S.hmode = 'shape';
   cv.classList.toggle('direct', t === 'direct'); cv.classList.toggle('pen', t === 'pen');cv.classList.toggle('area',t==='area'); syncToggles(); renderSelection();
@@ -4200,6 +4249,45 @@ function toggleSolid() {
   });
   if (!changed) status(scoped ? 'Only a closed shape can be solid.' : 'There is no closed shape to fill yet.', true);
 }
+/** the nodes an array is on: the selected shapes, or the group around one that has an array already */
+function arrayTargets() {
+  const out = [];
+  for (const s of S.sel.flatMap(s => s.p !== null ? [s] : itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })))) {
+    let own = s; for (let k = s.p.length; k >= 0; k--) { const at = { l: s.l, p: s.p.slice(0, k) }; if (getNode(at)?.array) { own = at; break; } }
+    if (getNode(own) && !out.some(other => same(other, own))) out.push(own);
+  }
+  return out;
+}
+/** null takes the array off; otherwise values, or a function from the array to values. A new array starts as a row */
+function setArray(change) {
+  const targets = arrayTargets(); if (!targets.length) return;
+  const bounds = targets.map(s => core.rawBounds(getNode(s))).filter(Boolean).map(b => new paper.Rectangle(...b)).reduce((all, b) => all ? all.unite(b) : b, null), had = getNode(targets[0]).array;
+  for (const s of targets) {
+    const node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds); // the copies must not move the middle it turns around
+    if (!change) { delete node.array; continue; }
+    const center = ap(inv(parentMatrix(s)), { x: 12, y: 12 }), array = { ...newArray(bounds && [bounds.x, bounds.y, bounds.width, bounds.height], center), ...had, x: r4(center.x), y: r4(center.y) };
+    node.array = changeArray(array, typeof change === 'function' ? change(array) : change);
+  }
+  commit(); refresh(true);
+}
+/** the copies of what is selected, dashed; with the Array strip open, a row also has a handle for its spacing and direction */
+function renderCopies(parent, px) {
+  for (const s of S.sel) {
+    if (s.p === null) continue;
+    const maps = copyMaps(s).slice(1); if (!maps.length) continue;
+    const { d } = core.form(getNode(s), ancestorsOf(s)); for (const map of maps) el('path', { d, transform: `matrix(${map.join(' ')})`, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-copy': 'true', ...NS }, parent);
+  }
+  if (!drawLayout?.arrayOpen) return;
+  const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array; if (array?.kind !== 'row') return;
+  const b = core.rawBounds(getNode(s)); if (!b) return;
+  const M = parentMatrix(s), from = ap(core.nodeMatrix(getNode(s)), { x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 }), place = arrayMatrices(array)[1], a = ap(M, from), z = ap(M, { x: from.x + place[4], y: from.y + place[5] });
+  el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, ...NS }, parent);
+  el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
+  activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) {
+    const x = p.x - from.x, y = p.y - from.y, next = changeArray(start.array, { spacing: Math.round(Math.hypot(x, y) * 2) / 2, angle: Math.round(Math.atan2(y, x) * 180 / Math.PI / 15) * 15 });
+    for (const target of targets) getNode(target).array = { ...getNode(target).array, spacing: next.spacing, angle: next.angle };
+  } });
+}
 function changeThickness(by) {
   changeObjects((layer, items) => {
     const weight = layerWeight(layer); if (weight == null) return false;
@@ -4263,7 +4351,7 @@ function changeLayers(change) {
 const groupNodes = id => S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf);
 /** true when a shape lies fully inside the closed shapes below it */
 function insideOthers(node, below) {
-  const shape = core.form(node, []), others = below.map(other => core.form(other, []).closed).filter(Boolean);
+  const shape = core.evalNode(node), others = below.map(other => core.evalNode(other).closed).filter(Boolean);
   if (!shape.closed || !others.length) return false;
   const area = item => (item.children || [item]).reduce((sum, path) => sum + Math.abs(path.area), 0);
   return others.some(other => { const rest = shape.closed.subtract(other); return area(rest) < 1e-3 && area(shape.closed) < area(other) - 1e-3; });
@@ -4306,6 +4394,7 @@ function changeCorner(change) {
   S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
 }
 const layerActions = {
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(),
   corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),

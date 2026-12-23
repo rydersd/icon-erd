@@ -1,4 +1,5 @@
 /** The iPad draw layout: when it is on, and what its controls do. The editor supplies the actions; see `api` in editor.js. */
+import { ANGLE_STEP, SPACING_STEP, changeArray } from './array.js';
 import { createDrawLayers } from './draw-layers.js';
 import { createDrawList } from './draw-list.js';
 
@@ -6,7 +7,9 @@ export const PREVIEW_SIZES = [16, 20, 24, 32];
 export const SNAP_STEPS = [1, 0.5, 0.25];
 export const HOLD = 500;
 const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼' };
-const TOOLS = { object: 'select', element: 'direct', draw: 'pen' };
+const TOOLS = { object: 'select', element: 'direct', draw: 'pen', erase: 'erase' };
+/** the numbers of the Array strip: which arrangements have it, its step and its unit */
+const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, angle: { of: ['row'], step: ANGLE_STEP, unit: '°' }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
 
 /** on by itself for a touch screen of iPad size, off once the full editor was chosen; `choice` is what was remembered */
 export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? choice === 'draw' : coarse);
@@ -35,7 +38,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); arrayOpen = false; strip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
@@ -46,14 +49,32 @@ export function createDrawLayout({ root, S, listen, api }) {
   const goTo = name => { if (name !== S.glyph.name) visited.push(S.glyph.name); api.open(name); };
   const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo });
   const layers = createDrawLayers({ root, listen, api });
-  let layersOf = null;
+  let layersOf = null, arrayOpen = false;
+  const strip = $('drawArray');
   const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
+
+  function closeArray() { arrayOpen = false; syncArray(); api.arrayView(); }
+  /** the strip is there while it is open and something with an array is selected */
+  function syncArray() {
+    const array = arrayOpen ? api.array()?.array : null; arrayOpen = !!array;
+    strip.hidden = !array; root.toggleAttribute('data-array', !!array); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!api.array()?.array));
+    if (!array) return;
+    for (const kind of strip.querySelectorAll('[data-kind]')) kind.setAttribute('aria-pressed', String(kind.dataset.kind === array.kind));
+    for (const [key, { of, step, unit = '' }] of Object.entries(STEPS)) {
+      const el = strip.querySelector(`[data-step="${key}"]`), value = array[key] ?? { rows: 1, spacing: 0, angle: 0, sweep: 360 }[key]; el.hidden = !!of && !of.includes(array.kind);
+      el.querySelector('output').textContent = `${+value.toFixed(2)}${unit}`;
+      const stays = by => changeArray(array, { [key]: value + by })[key] === value; button(`${key}Less`).disabled = stays(-step); button(`${key}More`).disabled = stays(step);
+    }
+  }
+  for (const [key, { step }] of Object.entries(STEPS)) for (const [end, by] of [['Less', -step], ['More', step]]) listen(button(key + end), 'click', () => { list.close(false); api.setArray(array => ({ [key]: (array[key] ?? 0) + by })); });
+  for (const kind of strip.querySelectorAll('[data-kind]')) listen(kind, 'click', () => { list.close(false); api.setArray({ kind: kind.dataset.kind }); });
 
   const actions = {
     icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
     previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, corner: api.corner, cornerStyle: api.cornerStyle, cornerSmaller: () => api.cornerSize(-0.25), cornerLarger: () => api.cornerSize(0.25), full: () => choose('full'),
-    object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'),
+    object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'), erase: () => api.tool('erase'),
     mirror: api.mirror, paint: api.paint, original: api.original, guides: api.guides, fit: api.fit,
+    array: () => { if (arrayOpen) { closeArray(); return; } arrayOpen = true; if (!api.array()?.array) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
   };
@@ -71,7 +92,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   for (const query of [fits, coarse, touch]) listen(query, 'change', update);
 
   return {
-    get on() { return on; },
+    get on() { return on; }, get arrayOpen() { return on && arrayOpen; }, array: syncArray,
     update,
     /** the state of every control, from the editor's */
     sync() {
@@ -91,7 +112,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */
-    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } this.sync(); layers.render(); button('group').hidden = !api.canGroup();
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } this.sync(); syncArray(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
       const corner = api.corners(), tagged = !!corner?.some; button('corner').hidden = !corner; button('corner').setAttribute('aria-pressed', String(!!corner?.on));
       for (const part of [button('cornerStyle'), button('cornerSmaller'), $('drawCornerSize'), button('cornerLarger')]) part.hidden = !tagged;
       if (!tagged) return;

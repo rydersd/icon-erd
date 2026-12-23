@@ -9,6 +9,8 @@ const PATHS = {
   object: <path d="M6 3l12 9-5.4 1.3 3.2 6-2.6 1.4-3.2-6L6 18z" fill="currentColor" />,
   element: <path d="M6 3l12 9-5.4 1.3 3.2 6-2.6 1.4-3.2-6L6 18z" />,
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
+  erase: <path d="M8.500 19h11M4.500 14.500L14 5a1.800 1.800 0 0 1 2.500 0l3 3a1.800 1.800 0 0 1 0 2.500L11 19H8zM9 10l5.500 5.500" />,
+  array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
   snap: <><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /><circle cx="12" cy="12" r="2.6" /></>,
   mirror: <><path d="M12 3v18" strokeDasharray="2 3" /><path d="M9 7L3 18h6zM15 7l6 11h-6z" /></>,
   paint: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" /></>,
@@ -23,6 +25,12 @@ const PATHS = {
 const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>;
 const Bar = ({ action, label, icon = action }) => <button type="button" data-draw={action} aria-label={label}><Icon name={icon} /></button>;
 const Tool = ({ action, label }) => <button type="button" data-draw={action} aria-pressed="false"><Icon name={action} /><span>{label}</span></button>;
+
+const Step = ({ value, label }) => <div className="draw-step" data-step={value}>
+  <button type="button" data-draw={`${value}Less`} aria-label={`Less: ${label}`}><Icon name="thinner" /></button>
+  <output id={`draw-${value}`} aria-label={label} /><small aria-hidden="true">{label}</small>
+  <button type="button" data-draw={`${value}More`} aria-label={`More: ${label}`}><Icon name="thicker" /></button>
+</div>;
 
 export function DrawLayout() {
   return <>
@@ -42,6 +50,7 @@ export function DrawLayout() {
       <Tool action="object" label="Object" />
       <Tool action="element" label="Element" />
       <Tool action="draw" label="Draw" />
+      <Tool action="erase" label="Erase" />
       <hr />
       <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
       <Tool action="mirror" label="Mirror" />
@@ -64,8 +73,20 @@ export function DrawLayout() {
         <Bar action="cornerSmaller" label="Smaller corner" icon="thinner" />
         <output id="drawCornerSize" />
         <Bar action="cornerLarger" label="Larger corner" icon="thicker" />
+        <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>
       </div>
+    </div>
+    <div className="draw-array" id="drawArray" role="group" aria-label="Array" hidden>
+      <div className="draw-kinds" role="group" aria-label="Arrangement">
+        <button type="button" data-kind="row" aria-pressed="false">Row</button>
+        <button type="button" data-kind="grid" aria-pressed="false">Grid</button>
+        <button type="button" data-kind="around" aria-pressed="false">Around</button>
+      </div>
+      <Step value="count" label="Count" /><Step value="rows" label="Rows" /><Step value="spacing" label="Spacing" /><Step value="angle" label="Angle" /><Step value="sweep" label="Angle" />
+      <span className="spacer" />
+      <button type="button" data-draw="arrayOff">Off</button>
+      <button type="button" data-draw="arrayDone">Done</button>
     </div>
     <section className="draw-layers" id="drawLayers" aria-label="Layers" hidden>
       <header><h2>Layers</h2><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>

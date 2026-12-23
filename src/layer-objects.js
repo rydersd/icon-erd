@@ -6,7 +6,7 @@ const mirrored = symmetry => !!symmetry && (!!symmetry.mirror || (symmetry.rotat
 /** true when the layer only lists its items, so each item is an object of its own; any other layer is one object */
 export function listsItems(layer) {
   const node = layer?.node;
-  return !!node?.children && isUnion(node) && !node.component && !node.fusion && !node.deform?.length && !mirrored(node.symmetry);
+  return !!node?.children && isUnion(node) && !node.component && !node.fusion && !node.deform?.length && !node.array && !mirrored(node.symmetry);
 }
 export const itemsOf = layer => listsItems(layer) ? layer.node.children : layer?.node ? [layer.node] : [];
 export const objectPath = (layer, path) => listsItems(layer) ? path.slice(0, 1) : [];
