@@ -22,16 +22,18 @@ export function pinchView(from, to, view, square) {
 export function createTouchRules(now = () => performance.now()) {
   const fingers = new Map();
   let view = null, pencil = null, pencilLifted = -Infinity, pencilSeen = false, pencilOnly = false;
+  let fingersSelect = false; // the draw layout: a finger never draws there, so Pencil only has nothing to stop
   return {
     get pencilSeen() { return pencilSeen; },
     get pencilOnly() { return pencilOnly; },
     set pencilOnly(value) { pencilOnly = value; },
+    set fingersSelect(value) { fingersSelect = value; },
     down(id, point) {
       if (pencil !== null || now() - pencilLifted < PALM_COOLDOWN) return 'ignore';
       fingers.set(id, point);
       if (view || fingers.size > 2) return 'ignore';
       if (fingers.size === 2) { view = { ids: [...fingers.keys()], from: [...fingers.values()], moving: false }; return 'view'; }
-      return pencilOnly ? 'ignore' : 'edit';
+      return pencilOnly && !fingersSelect ? 'ignore' : 'edit';
     },
     /** the two fingers' start and current positions once they have moved the view, otherwise null */
     move(id, point) {

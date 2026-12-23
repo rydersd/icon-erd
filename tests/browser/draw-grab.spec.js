@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { showPlace } from './helpers.js';
 
 test.use({ viewport: { width: 1376, height: 1032 }, hasTouch: true });
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('gw-layout', 'full'))); // the full editor; the draw layout has its own tests
 
 const path = pts => ({ name: 'grab', group: 'Shapes', weight: 1.2, layers: [{ id: 'a', name: 'a', paint: 'stroke', node: { op: 'union', children: pts ? [{ shape: 'pen', closed: false, pts }] : [] } }] });
 const THREE = [{ x: 5, y: 5 }, { x: 12, y: 8 }, { x: 19, y: 5 }];

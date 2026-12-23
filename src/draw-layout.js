@@ -1,0 +1,84 @@
+/** The iPad draw layout: when it is on, and what its controls do. The editor supplies the actions; see `api` in editor.js. */
+export const PREVIEW_SIZES = [16, 20, 24, 32];
+export const SNAP_STEPS = [1, 0.5, 0.25];
+export const HOLD = 500;
+const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼' };
+const TOOLS = { object: 'select', element: 'direct', draw: 'pen' };
+
+/** on by itself for a touch screen of iPad size, off once the full editor was chosen; `choice` is what was remembered */
+export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? choice === 'draw' : coarse);
+export const nextSnapStep = step => SNAP_STEPS[(SNAP_STEPS.indexOf(step) + 1) % SNAP_STEPS.length];
+/** snap marks as one dashed path: zero-length dashes with round caps are dots, so 9,409 dots cost 97 lines */
+export function snapDots(step) {
+  let d = '';
+  for (let k = 0; k <= 24 / step; k++) d += `M0 ${k * step}H24.001`;
+  return { d, 'stroke-dasharray': `0 ${step}`, 'stroke-linecap': 'round' };
+}
+
+const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const store = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+
+export function createDrawLayout({ root, S, listen, api }) {
+  const $ = id => root.querySelector(`#${id}`), button = action => root.querySelector(`[data-draw="${action}"]`);
+  const fits = matchMedia('(min-width: 700px) and (min-height: 600px)'), coarse = matchMedia('(pointer: coarse)'), touch = matchMedia('(any-pointer: coarse)');
+  const saved = stored('gw-draw-snap', {}), snap = { step: SNAP_STEPS.includes(saved?.step) ? saved.step : 1, on: saved?.on !== false };
+  let on = false, fullSnap = 0;
+  let choice = null; try { choice = localStorage.getItem('gw-layout'); } catch {}
+  const useSnap = () => { S.snap = snap.on ? snap.step : 0; store('gw-draw-snap', JSON.stringify(snap)); };
+
+  /** follows the screen and the remembered choice; the editor calls it once before the first icon loads */
+  function update() {
+    const next = wantsDrawLayout({ fits: fits.matches, coarse: coarse.matches, choice }) && !api.busy();
+    $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
+    if (next === on) return;
+    on = next;
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { delete root.dataset.layout; S.snap = fullSnap; }
+    api.changed(on);
+  }
+  function choose(value) { choice = value; store('gw-layout', value); update(); }
+  function step(by) { const names = api.icons(), name = names[names.indexOf(S.glyph.name) + by]; if (name != null) api.open(name); }
+
+  const actions = {
+    previous: () => step(-1), next: () => step(1), undo: api.undo, redo: api.redo, full: () => choose('full'),
+    object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'),
+    mirror: api.mirror, paint: api.paint, original: api.original, guides: api.guides, fit: api.fit,
+    delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
+    previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
+  };
+  for (const [action, run] of Object.entries(actions)) listen(button(action), 'click', run);
+
+  // Snap: a tap switches it, holding changes the step.
+  let held = null, stepped = false;
+  const changeSnap = change => { Object.assign(snap, change); useSnap(); api.grid(); };
+  listen(button('snap'), 'pointerdown', () => { stepped = false; clearTimeout(held); held = setTimeout(() => { stepped = true; changeSnap({ on: true, step: nextSnapStep(snap.step) }); }, HOLD); });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) listen(button('snap'), type, () => clearTimeout(held));
+  listen(button('snap'), 'click', () => { if (stepped) { stepped = false; return; } changeSnap({ on: !snap.on }); });
+  listen(button('snap'), 'contextmenu', event => event.preventDefault());
+
+  listen($('drawLayoutBtn'), 'click', () => choose('draw'));
+  for (const query of [fits, coarse, touch]) listen(query, 'change', update);
+
+  return {
+    get on() { return on; },
+    update,
+    /** the state of every control, from the editor's */
+    sync() {
+      if (!on || !S.glyph) return;
+      const names = api.icons(), at = names.indexOf(S.glyph.name), press = (action, value) => button(action).setAttribute('aria-pressed', String(!!value));
+      $('drawName').textContent = S.glyph.name; $('drawCount').textContent = at < 0 ? '' : `${at + 1} / ${names.length}`;
+      button('previous').disabled = at < 1; button('next').disabled = at < 0 || at === names.length - 1;
+      button('undo').disabled = !api.canUndo(); button('redo').disabled = !api.canRedo();
+      for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool);
+      button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';
+      press('snap', S.snap); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
+      press('mirror', S.glyph.symmetry?.mirror); press('guides', S.show.keylines);
+      const reference = S.glyph.redrawReference; button('original').disabled = !reference; press('original', reference && !reference.hidden);
+      const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
+      $('drawSelection').hidden = !picked;
+      if (picked) { $('drawWeight').textContent = picked.weight == null ? '–' : picked.weight.toFixed(1); button('thinner').disabled = button('thicker').disabled = picked.weight == null; }
+    },
+    previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
+    view() { button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
+    save(message) { $('drawSave').hidden = !message; $('drawSave').textContent = message || ''; },
+  };
+}

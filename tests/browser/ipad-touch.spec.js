@@ -3,6 +3,7 @@ import { openDisclosures, showPlace } from './helpers.js';
 
 // 13-inch iPad in landscape. Fingers and Pencil go through Chromium's input protocol, so capture and pointer ids are real.
 test.use({ viewport: { width: 1376, height: 1032 }, hasTouch: true });
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('gw-layout', 'full'))); // the full editor; the draw layout has its own tests
 
 const RECT = { name: 'touch-rect', group: 'Shapes', weight: 1.2, layers: [{ id: 'a', name: 'a', paint: 'fill', node: { shape: 'rect', x: 6, y: 6, w: 12, h: 12 } }] };
 async function boot(page, icon = RECT) {

@@ -23,6 +23,8 @@ import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { createTouchRules, pinchView } from './touch-gestures.js';
+import { createDrawLayout, snapDots } from './draw-layout.js';
+import { itemsOf, objectPath, ownLayer, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
 import paper from 'paper';
@@ -144,6 +146,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let drawLayout = null; // the iPad draw layout; see draw-layout.js
 let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
 function setSaveState(state, detail) {
@@ -153,6 +156,7 @@ function setSaveState(state, detail) {
   el.dataset.state=state;
   el.textContent = state === 'draft' ? 'Repair draft · library unchanged' : state === 'saved' ? 'Saved' + edited : state === 'saving' ? 'Saving…' : state === 'unsaved' ? 'Unsaved changes'
     : state === 'nostore' ? 'Not saving: browser storage unavailable — use Export' : 'Save failed — use Export';
+  drawLayout?.save(['draft', 'saved', 'saving', 'unsaved'].includes(state) ? '' : 'Not saved');
   el.title = state === 'saved' ? 'Every edit is kept in this browser (IndexedDB) and survives a reload. Export to move them elsewhere.' : (detail ? String(detail.message || detail) : '');
 }
 function thumbFor(g) {
@@ -528,13 +532,14 @@ function updateHistoryBtns() {
   slider.max = total; slider.value = position; slider.disabled = !total;
   const description = `${position} of ${total} · ${S.glyph?.name || ''}${position === total ? ' · latest' : ''}`;
   slider.setAttribute('aria-valuetext', description); $('historyPosition').textContent = description;
+  drawLayout?.sync();
 }
 function pruneSel() {
   S.sel = S.sel.filter(s => { try { return s.l < S.glyph.layers.length && (s.p === null || getNode(s)); } catch (e) { return false; } });
   if (S.iso && !(S.iso.l < S.glyph.layers.length && (S.iso.p === null || getNode(S.iso)))) S.iso = null;
   S.anchor = null; S.selectedAnchors = [];
 }
-function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
+function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status'; if (err) { if (drawLayout?.on) void el.offsetWidth; el.className = 'status err'; } } // the read starts the draw layout's timed notice again
 
 // ---------- load ----------
 function loadGlyph(i) {
@@ -823,7 +828,7 @@ function handlesFor(n, px) {
 const cv = $('canvas');
 const resolveRedrawReference = createRedrawReferenceResolver((glyph, runtime) => core.resolve(glyph, runtime));
 function pxPerUnit() { const r = cv.getBoundingClientRect(); return (r.width || 600) / S.view.s; }
-function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); }
+function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); drawLayout?.view(); }
 function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function gridPath(step, from = 0, to = 24, skip) {
   let d = '';
@@ -833,7 +838,9 @@ function gridPath(step, from = 0, to = 24, skip) {
 const NS = { 'vector-effect': 'non-scaling-stroke' };
 function renderGrid() {
   const g = $('gGrid'); g.innerHTML = ''; const k = $('gKey'); k.innerHTML = '';
-  if (S.show.grid) {
+  if (drawLayout?.on) { // no lines: only the points that Snap puts anchors on
+    if (S.snap) el('path', { ...snapDots(S.snap), fill: 'none', stroke: 'var(--text-3)', 'stroke-width': Math.min(2.2 / pxPerUnit(), S.snap * .4), 'data-snap-dots': S.snap }, g);
+  } else if (S.show.grid) {
     const ppu = pxPerUnit();
     const mk = (d, c, w) => el('path', Object.assign({ d, fill: 'none', stroke: c, 'stroke-width': w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-line-scale')) || 1), 'shape-rendering': 'crispEdges' }, NS), g);
     if (S.gridStep === null) {
@@ -907,6 +914,7 @@ function renderAxes(scopes) {
     const line = dir => { const p0 = P(a.x - dir.x * AXIS_LEN, a.y - dir.y * AXIS_LEN), p1 = P(a.x + dir.x * AXIS_LEN, a.y + dir.y * AXIS_LEN); el('path', Object.assign({ d: `M${p0.x} ${p0.y}L${p1.x} ${p1.y}` }, st), g); };
     if (m === 'x' || m === 'xy') line(dx);
     if (m === 'y' || m === 'xy') line(dy);
+    if (drawLayout?.on) continue; // the axis stays put there
     el('circle', Object.assign({ cx: c.x, cy: c.y, r: sz * .6, fill: 'var(--accent)', 'data-axis-centre': sc.key }, NS), g);
     if (!m) { axisHandles.push({ x: c.x, y: c.y, kind: 'axis-move', sc }); continue; }
     const prim = m === 'y' ? dy : dx;
@@ -1079,10 +1087,18 @@ function renderGuides() {
 }
 let activeHandles = [];
 let handlePointer = null;
-function handleAt(pos) {
+function handleAt(pos, ev) {
+  if (drawLayout?.on && ev && ev.pointerType !== 'mouse') return nearestTarget(activeHandles, pos, handleReach(ev));
   const tolerance = 8 / pxPerUnit();
   return activeHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance)
     || axisHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance);
+}
+/** as far as an anchor's reach, but never so far that a small shape is all handles */
+function handleReach(ev) {
+  const corners = activeHandles.filter(h => h.kind === 'tscale'), reach = grabReach(ev);
+  if (!corners.length) return reach;
+  const side = axis => Math.max(...corners.map(h => h[axis])) - Math.min(...corners.map(h => h[axis]));
+  return Math.min(reach, Math.max(8 / pxPerUnit(), Math.min(side('x'), side('y')) / 3));
 }
 function renderHandleHover() {
   let overlay = $('gHandleHover');
@@ -1485,7 +1501,7 @@ function renderSelection() {
         activeHandles.push(knob);
         const t = n.transform && Array.isArray(n.transform.origin) ? n.transform.origin : [b[0] + b[2] / 2, b[1] + b[3] / 2];
         const o = ap(Mp, { x: t[0], y: t[1] });
-        activeHandles.push({ x: o.x, y: o.y, kind: 'torigin' });
+        if (!drawLayout?.on) activeHandles.push({ x: o.x, y: o.y, kind: 'torigin' }); // it would take the press that moves the shape
         for (const H of activeHandles) {
           if (H.kind === 'tscale') square(H);
           if (H.kind === 'trotate') el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5 }, NS), gS);
@@ -1515,8 +1531,7 @@ function renderSelection() {
   renderHandleHover(); renderMergePreview();
 }
 function toUnits(ev) { const pt = cv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(cv.getScreenCTM().inverse()); return { x: q.x, y: q.y }; }
-function hitForm(pos) {
-  const tol = 6 / pxPerUnit();
+function hitForm(pos, tol = 6 / pxPerUnit()) {
   const pt = new paper.Point(pos.x, pos.y);
   let best = null;
   let bestCut = null;
@@ -1638,6 +1653,16 @@ function deleteAnchor() {
   S.anchor = null; commit(); refresh(true); status('Anchor deleted.');
   return true;
 }
+/** the form under a press in the draw layout: exactly there, or within a finger's or the Pencil's reach */
+const hitNear = (pos, ev) => hitForm(pos) || (drawLayout?.on && ev.pointerType !== 'mouse' ? hitForm(pos, grabReach(ev)) : null);
+/** the point that a left/right or up/down mirror of the whole icon shows at pos */
+function reflected(pos) {
+  const sym = S.glyph.symmetry;
+  if (!sym || !['x', 'y'].includes(sym.mirror) || (sym.rotate || 1) > 1) return null;
+  return ap(core.symmetryMatrices(sym)[1], pos);
+}
+/** where a press or move acts: a gesture that began on the reflected half acts on the drawn one */
+const pointAt = ev => { const pos = toUnits(ev); return gesture?.reflected ? reflected(pos) || pos : pos; };
 function hitGuide(pos) {
   if (!S.show.guides) return -1;
   const tol = 5 / pxPerUnit();
@@ -1726,7 +1751,14 @@ listen(cv, 'pointerdown', ev => {
   if(ev.button === 2 || !claimPress(ev, cv))return;
   handlePointer = null; renderHandleHover();
   if (ev.button === 1 || ev.altKey && S.tool === 'select' && !activeHandles.length) { drag = { pan: true, x: ev.clientX, y: ev.clientY, v: Object.assign({}, S.view) }; cv.classList.add('panning'); cv.setPointerCapture(ev.pointerId); return; }
-  const pos = toUnits(ev); const px = 1 / pxPerUnit();
+  let pos = toUnits(ev); const px = 1 / pxPerUnit();
+  // In the draw layout a finger never draws: with the Draw tool it selects and moves, and leaves a path in progress alone.
+  const tool = drawLayout?.on && S.tool === 'pen' && ev.pointerType === 'touch' ? 'select' : S.tool, reach = drawLayout?.on ? grabReach(ev) : 8 * px;
+  if (tool !== S.tool && penDraft) return;
+  if (drawLayout?.on && tool !== 'pen' && !handleAt(pos, ev) && !hitNear(pos, ev)) {
+    const other = reflected(pos);
+    if (other && (handleAt(other, ev) || hitNear(other, ev))) { pos = other; gesture.reflected = true; }
+  }
   cv.focus({ preventScroll: true });
   if(S.tool==='area') {
     if(S.areaMode==='polygon') {
@@ -1744,9 +1776,9 @@ listen(cv, 'pointerdown', ev => {
     drag={kind:'area-selection',mode:S.areaMode,...areaBase(ev,S.areaScope),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return;
   }
   const now = performance.now();
-  if (S.tool === 'select' && ev.button === 0 && !ev.altKey && lastDown && now - lastDown.t < 400 && Math.hypot(ev.clientX - lastDown.x, ev.clientY - lastDown.y) < 5) { lastDown = null; drag = null; onDoubleClick(ev); return; }
+  if (!drawLayout?.on && S.tool === 'select' && ev.button === 0 && !ev.altKey && lastDown && now - lastDown.t < 400 && Math.hypot(ev.clientX - lastDown.x, ev.clientY - lastDown.y) < 5) { lastDown = null; drag = null; onDoubleClick(ev); return; }
   lastDown = { t: now, x: ev.clientX, y: ev.clientY };
-  const candidate = handleAt(pos);
+  const candidate = handleAt(pos, ev);
   const hit = candidate && activeHandles.includes(candidate) ? candidate : null;
   const axh = !hit && candidate;
   if (axh) {
@@ -1754,13 +1786,13 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: axh.kind, sc: axh.sc, sym, start: a, Mi: inv(axh.sc.M), from: pos, moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
-  const grab = S.tool === 'pen' && !ev.altKey && penGrab(pos, ev);
+  const grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev);
   if (grab) { startPenGrab(grab, pos, ev); return; }
-  if (S.tool === 'pen' && (penDraft || !hit)) {
+  if (tool === 'pen' && (penDraft || !hit)) {
     if (!penDraft) { const o = hitOutline(pos); if (o) { insertAnchor(o, ev); return; } }
     penDown(pos, ev); return;
   }
-  if (hit && S.tool === 'pen' && ev.altKey && hit.ai != null) { S.anchor = hit.ai; deleteAnchor(); return; }
+  if (hit && tool === 'pen' && ev.altKey && hit.ai != null) { S.anchor = hit.ai; deleteAnchor(); return; }
   if (hit) {
     const s = hit.s || primarySel(); const n = getNode(s);
     if (S.tool === 'direct' && hit.ai != null && hit.kind === 'pt') {
@@ -1776,7 +1808,7 @@ listen(cv, 'pointerdown', ev => {
     cv.setPointerCapture(ev.pointerId); return;
   }
   if (S.tool === 'direct') {
-    const point = sourceAnchorPoints().map(point => ({...point, distance:Math.hypot(point.x-pos.x,point.y-pos.y)})).filter(point => point.distance <= 8*px).sort((a,b)=>a.distance-b.distance)[0];
+    const point = sourceAnchorPoints().map(point => ({...point, distance:Math.hypot(point.x-pos.x,point.y-pos.y)})).filter(point => point.distance <= reach).sort((a,b)=>a.distance-b.distance)[0];
     if (point) {
       materializeAnchorPoints([point],!ev.altKey);
       if (ev.altKey) { selectAnchor(point.selection,point.index);retractSelectedHandles(!!point.converted);return; }
@@ -1788,10 +1820,10 @@ listen(cv, 'pointerdown', ev => {
   }
   const gi = hitGuide(pos);
   if (gi >= 0) { drag = { kind: 'guide', i: gi, moved: false }; cv.setPointerCapture(ev.pointerId); return; }
-  const f = hitForm(pos);
+  const f = hitNear(pos, ev);
   if (!f) {
     if(S.tool==='direct') { drag={kind:'area-selection',mode:'marquee',...areaBase(ev,'anchors'),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return; }
-    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); } return;
+    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); drawLayout?.sync(); } return;
   }
   S.anchor = null;
   if (S.tool === 'direct') {
@@ -1814,16 +1846,21 @@ listen(cv, 'pointerdown', ev => {
     }
     if (!ev.shiftKey && !ev.altKey) S.selectedAnchors = [];
     S.sel = [target]; S.hmode = 'shape';
-    const index = node.pts.findIndex(q => { const world = ap(fullMatrix(target), q); return Math.hypot(world.x - pos.x, world.y - pos.y) <= 8 * px; });
+    const index = node.pts.findIndex(q => { const world = ap(fullMatrix(target), q); return Math.hypot(world.x - pos.x, world.y - pos.y) <= reach; });
     if (index >= 0) { if(ev.altKey)S.selectedAnchors=S.selectedAnchors.filter(a=>!same(a.selection,target)||a.index!==index);else selectAnchor(target, index, ev.shiftKey); } else S.anchor = null;
     renderTree(); renderInspector(); renderSelection();
     if (index >= 0) {
       const handle = activeHandles.find(handle => handle.ai === index && handle.kind === 'pt');
       if (handle && anchorSelected(target, index)) startAnchorDrag(pos, ev.pointerId);
-    }
+    } else if (drawLayout?.on) startMove(pos, ev);
     return;
   }
   S.selectedAnchors = [];
+  if (drawLayout?.on) {
+    const picked = { l: f.l, p: S.tool === 'select' ? objectPath(S.glyph.layers[f.l], f.p) : f.p };
+    if (!isSel(picked)) S.sel = [picked];
+    renderTree(); renderInspector(); renderSelection(); syncToggles(); startMove(pos, ev); return;
+  }
   let target = isoTargetFor(f) || { l: f.l, p: f.p };
   const grp = S.sel.find(s => s.p !== null && s.l === f.l && f.p.length > s.p.length && JSON.stringify(f.p.slice(0, s.p.length)) === JSON.stringify(s.p));
   if (grp && !ev.shiftKey && !ev.metaKey) target = grp;
@@ -1832,12 +1869,15 @@ listen(cv, 'pointerdown', ev => {
   if (ev.shiftKey || ev.metaKey) { if (isSel(target)) S.sel = S.sel.filter(s => !same(s, target)); else S.sel.push(target); }
   else if (!isSel(target)) S.sel = [target];
   renderTree(); renderInspector(); renderSelection();
+  startMove(pos, ev);
+});
+function startMove(pos, ev) {
   drag = { kind: 'move', from: pos, starts: S.sel.filter(s => s.p !== null).map(s => ({ s, n: clone(getNode(s)) })), moved: false };
   cv.setPointerCapture(ev.pointerId);
-});
+}
 listen(cv, 'pointermove', ev => {
   if (claimMove(ev)) return;
-  const pos = toUnits(ev);
+  const pos = pointAt(ev);
   handlePointer = pos; renderHandleHover();
   if (!drag) {
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
@@ -2017,6 +2057,7 @@ $('zoomFit').onclick = () => { S.view = { x: -1, y: -1, s: 26 }; renderGrid(); r
 
 // ---------- pen tool ----------
 function penDown(pos, ev) {
+  if (drawLayout?.on && !penDraft && !guidedRepair?.active) drawInOutline();
   const p = drawPt(pos, penDraft?.s || primarySel()); // the form a new path is inserted beside
   if (penDraft) {
     const n = getNode(penDraft.s);
@@ -2743,7 +2784,7 @@ function setTool(t) {
   if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
-  S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; }
+  S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; } else if (drawLayout?.on) S.hmode = 'shape';
   cv.classList.toggle('direct', t === 'direct'); cv.classList.toggle('pen', t === 'pen');cv.classList.toggle('area',t==='area'); syncToggles(); renderSelection();
   if (t === 'pen') status('Pen: click to place anchors, drag for curves, click the first anchor to close, Enter or Esc to finish.');
   if (t === 'direct') status('Direct Select: click anchors or drag empty space to select anchors. Shift adds; Option-click retracts handles; Option-drag subtracts.');
@@ -3258,6 +3299,7 @@ function renderPreviews() {
   root.setProperty('--icon-stroke-width', S.rt.weight);
   root.setProperty('--icon-stroke-linecap', S.rt.cap);
   root.setProperty('--icon-stroke-linejoin', S.rt.join);
+  if (drawLayout?.on) { drawLayout.previews(); return; } // the panels below are closed; leaving the layout draws them
   renderVariantPreviews();
   const output=S.libraryProperties?.output;let previews=[{glyph:S.glyph,resolved:S.resolved}];
 
@@ -3528,7 +3570,7 @@ function renderLibrary() {
   }
   box.appendChild(frag);
   renderRedrawStateCounts();
-  applyLibFilter();syncLibrarySelection();
+  applyLibFilter();syncLibrarySelection();drawLayout?.sync();
 }
 function updateLibItem(name) {
   const b = LIBEL.get(name); if (!b) return;
@@ -3652,6 +3694,7 @@ function syncToggles() {
   root.querySelectorAll('[data-hmode]').forEach(b => b.setAttribute('aria-pressed', String(S.hmode === b.dataset.hmode)));
   root.querySelectorAll('[data-palette="pen"]').forEach(b => b.setAttribute('aria-pressed', String(S.tool === 'pen')));
   $('hintBtn').setAttribute('aria-pressed', String(S.rt.hint)); $('rtlBtn').setAttribute('aria-pressed', String(S.rt.rtl));
+  drawLayout?.sync();
 }
 
 // ---------- wiring ----------
@@ -3712,11 +3755,14 @@ snapButtons.forEach(button => button.onclick = event => {
 });
 root.querySelectorAll('[data-mirror]').forEach(b => b.onclick = () => {
   const target = symmetryTarget(); if (!target) { status('Select a group in the Layers tree first.', true); return; }
+  toggleMirror(target, b.dataset.mirror);
+});
+function toggleMirror(target, k) {
   const sym = target.symmetry = target.symmetry || { mirror: null, rotate: 1 };
-  const set = new Set((sym.mirror || '').split('').filter(Boolean)); const k = b.dataset.mirror;
+  const set = new Set((sym.mirror || '').split('').filter(Boolean));
   if (set.has(k)) set.delete(k); else set.add(k);
   setMirror(target, set.size === 2 ? 'xy' : set.size ? [...set][0] : null); commit(); refresh(true);
-});
+}
 root.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => { const target = symmetryTarget(); if (!target) { status('Select a group in the Layers tree first.', true); return; } target.symmetry ||= { mirror: null }; target.symmetry.rotate = +b.dataset.rot; commit(); refresh(true); });
 $('symScope').onchange = syncToggles;
 root.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { S.show[b.dataset.show] = !S.show[b.dataset.show];
@@ -4098,6 +4144,85 @@ listen(document, 'keydown', e => {
   if (dirs[e.key] && t && t.getAttribute && t.getAttribute('role') === 'treeitem' && !S.sel.some(s => s.p !== null)) return;
   if (dirs[e.key] && nudge(...dirs[e.key])) e.preventDefault();
 });
+// ---------- iPad draw layout: the actions behind its controls ----------
+const layerWeight = layer => layer.paint === 'fill' ? null : layer.strokeWidth ?? strokeWeight(S.glyph);
+const pickedLayer = () => { const s = primarySel(), layer = s && S.glyph.layers[s.l]; return layer && (s.p === null || getNode(s)) ? layer : null; };
+/** the objects an action is for, by layer: the selected ones, or every visible one when nothing is selected */
+function targetObjects() {
+  const out = new Map();
+  if (!pickedLayer()) { for (const layer of S.glyph.layers) if (layer.visible !== false) out.set(layer, itemsOf(layer)); return out; }
+  for (const s of S.sel) {
+    const layer = S.glyph.layers[s.l]; if (!layer?.node) continue;
+    const items = s.p === null ? itemsOf(layer) : [getNode({ l: s.l, p: objectPath(layer, s.p) })];
+    out.set(layer, [...new Set([...(out.get(layer) || []), ...items])]);
+  }
+  return out;
+}
+/** changes layers through change(layer, items) => true, giving objects their own layer where needed; the selection follows them */
+function changeObjects(change) {
+  const targets = targetObjects();
+  if (S.glyph.layers.length + targets.size > 128) { status('This icon has too many layers to give a shape its own.', true); return true; }
+  const picked = S.sel.map(s => s.p === null ? { layer: S.glyph.layers[s.l] } : { node: getNode(s) }), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
+  let changed = false;
+  for (const [layer, items] of targets) if (items.length && change(layer, items)) changed = true;
+  if (!changed) return false;
+  S.sel = picked.map(({ layer, node }) => layer ? { l: S.glyph.layers.indexOf(layer), p: null } : locate(S.glyph, node)).filter(Boolean);
+  S.selectedAnchors = anchors.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection);
+  commit(); refresh(true); return true;
+}
+/** true when an object encloses an area, on its own or together with its mirrored half */
+const encloses = (layer, item) => core.resolve({ ...S.glyph, layers: [{ ...layer, node: listsItems(layer) ? { ...layer.node, children: [item] } : item }] }, S.rt)[0].d.includes('Z');
+const isSolid = () => { const layer = pickedLayer(); return (layer ? [layer] : S.glyph.layers.filter(l => l.visible !== false)).some(l => l.node && (l.paint || 'stroke') !== 'stroke'); };
+function toggleSolid() {
+  const solid = isSolid(), scoped = !!pickedLayer();
+  const changed = changeObjects((layer, items) => {
+    const paint = layer.paint || 'stroke';
+    if (solid === (paint === 'stroke')) return false;
+    const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
+    const own = ownLayer(S.glyph, layer, chosen);
+    // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
+    if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
+    return true;
+  });
+  if (!changed) status(scoped ? 'Only a closed shape can be solid.' : 'There is no closed shape to fill yet.', true);
+}
+function changeThickness(by) {
+  changeObjects((layer, items) => {
+    const weight = layerWeight(layer); if (weight == null) return false;
+    const next = r4(Math.max(.2, Math.min(8, weight + by))); if (next === weight) return false;
+    ownLayer(S.glyph, layer, items).strokeWidth = next; return true;
+  });
+}
+/** a new path is a line: it goes to the top outline layer, never into a solid, a cutter group or a layer with its own thickness */
+function drawInOutline() {
+  let l = S.glyph.layers.length - 1;
+  while (l >= 0) {
+    const layer = S.glyph.layers[l];
+    if (layer.visible !== false && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) break;
+    l--;
+  }
+  if (l < 0) addLayer(false); else S.sel = [{ l, p: null }];
+}
+drawLayout = createDrawLayout({ root, S, listen, api: {
+  busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
+  changed(on) {
+    touchRules.fingersSelect = on;
+    if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
+    if (!S.glyph) return;
+    finishPen(); if (on) S.iso = null;
+    setTool(on && S.tool === 'area' ? 'select' : S.tool); renderGrid(); refresh(true);
+  },
+  icons: () => [...$('lib').querySelectorAll('.lib-item')].map(button => button.dataset.name),
+  open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
+  undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
+  tool: setTool, drafting: () => !!penDraft, finish: finishPen,
+  mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: () => $('toggleRedrawReferenceBtn').onclick(),
+  guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
+  fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
+  remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: changeThickness,
+  selection: () => { const layer = pickedLayer(); return layer ? { weight: layerWeight(layer) } : null; },
+  preview: size => previewSVG(size, 'draw'),
+} });
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });
 resizeObserver.observe(cv);
 
@@ -4134,7 +4259,9 @@ const ready = (async () => {
   renderLibrary();
   let last = null; try { last = localStorage.getItem('gw-current'); } catch (e) {}
   const at = last ? idx(last) : -1;
+  drawLayout.update();
   loadGlyph(at >= 0 ? at : 0);
+  if (drawLayout.on) setTool('pen');
   if (DB.db) {
     try { const keys=await DB.run('readonly',store=>store.getAllKeys(),'snapshots'); if(!keys.some(id=>id.startsWith('version-')))await saveLibraryVersion('Initial library checkpoint'); }catch(error){status(error.message,true);}
   }

@@ -2,6 +2,7 @@
 import { Button } from '@base-ui/react/button';
 import { LibraryPanel } from './LibraryPanel';
 import { PaneControls, closePane } from './PaneControls';
+import { DrawLayout } from './DrawLayout';
 
 // React owns the shell. The editor controller owns children of its empty canvas/tree/inspector slots.
 // It keeps no state: drawing it again would replace the onclick handlers the controller has set on its buttons.
@@ -27,6 +28,7 @@ export function WorkbenchShell() {
     <Button className="btn sm" id="placeIcon" aria-pressed="true">Icon</Button>
     <Button className="btn sm" id="placeLibrary" aria-pressed="false">Library</Button>
   </div>
+  <Button className="btn sm" id="drawLayoutBtn" hidden>Draw layout</Button>
   <Button className="btn sm primary" id="exportSheetBtn" aria-haspopup="dialog" aria-controls="exportSheet">Export…</Button>
   <div className="seg" role="group" aria-label="History">
     <Button className="btn sm icon" id="undoBtn" title="Undo (⌘Z)" aria-label="Undo" data-icon-ui="undo"></Button>
@@ -44,6 +46,7 @@ export function WorkbenchShell() {
   <PaneControls />
 </header>
 
+<DrawLayout />
 <main className="app">
   <Button className="btn pane-backdrop" aria-label="Close editor pane" onClick={closePane} />
   {/* LEFT: library */}
@@ -167,7 +170,7 @@ export function WorkbenchShell() {
         <svg id="rulerLeft" className="ruler left" xmlns="http://www.w3.org/2000/svg" aria-label="Left ruler: drag right to add a vertical guide"></svg>
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg" tabIndex="0" aria-label="Glyph canvas, 24 by 24 units">
           <rect id="artboard" x="0" y="0" width="24" height="24" fill="var(--canvas-bg)"></rect>
-          <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gLayers"></g><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
+          <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gLayers"></g><use id="gKeyOver" href="#gKey" pointerEvents="none"></use><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
         </svg>
       </div></div>
       <div className="canvas-tools view-controls" aria-label="View controls">
