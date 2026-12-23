@@ -16,6 +16,8 @@ const PATHS = {
   paint: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" /></>,
   original: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>,
   guides: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><circle cx="12" cy="12" r="8" /><path d="M4 4l16 16M20 4L4 20" /></>,
+  paste: <><rect x="5" y="5" width="14" height="16" rx="2" /><path d="M9 5V4h6v1M9 11h6M9 15h4" /></>,
+  up: <path d="M6 14l6-6 6 6" />, down: <path d="M6 10l6 6 6-6" />, left: <path d="M14 6l-6 6 6 6" />, right: <path d="M10 6l6 6-6 6" />,
   previews: <path d="M7 10l5 5 5-5" />,
   delete: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
   corner: <><path d="M5 20V11a6 6 0 0 1 6-6h9" /><path d="M5 5h.01" strokeWidth="3" /></>,
@@ -57,6 +59,8 @@ export function DrawLayout() {
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
       <Tool action="original" label="Original" />
       <Tool action="guides" label="Guides" />
+      <hr />
+      <Tool action="paste" label="Paste" />
     </div>
     <div className="draw-dock">
       <div className="draw-previews" id="drawPreviews">
@@ -110,6 +114,34 @@ export function DrawLayout() {
       </header>
       <div className="draw-tiles" id="drawTiles" />
     </section>
+    <div className="draw-top draw-pastebar" id="pasteBar" role="group" aria-label="Picture" hidden>
+      <span className="draw-kinds" id="pasteModes" role="group" aria-label="What a drag does">
+        <button type="button" data-paste="move" aria-pressed="true">Move</button>
+        <button type="button" data-paste="crop" aria-pressed="false">Crop</button>
+      </span>
+      <span className="spacer" />
+      <button type="button" data-paste="cancel">Cancel</button>
+      <button type="button" className="main" data-paste="place">Place</button>
+    </div>
+    <svg className="draw-pasteart" id="pasteArt" hidden role="img" aria-label="The picture over the icon"><g id="pastePicture" /><g id="pasteFrame" /></svg>
+    <div className="draw-pastehere" id="pasteEmpty" hidden>
+      <p id="pasteHint">Tap here, then choose Paste</p>
+      <div id="pasteBox" contentEditable="true" suppressContentEditableWarning inputMode="none" role="textbox" aria-labelledby="pasteHint" />
+      <button type="button" data-paste="choose">Choose file</button>
+    </div>
+    <div className="draw-pixels" id="pastePixels" role="group" aria-label="Pixel view" hidden>
+      <canvas id="pasteLoupe" width="24" height="24" role="img" aria-label="The picture in real pixels" />
+      <div className="draw-pixelset">
+        <div className="draw-kinds" role="group" aria-label="Size of the icon in pixels">{[16, 20, 24, 32].map(size => <button type="button" key={size} data-pixels={size} aria-pressed="false">{size}</button>)}</div>
+        <div className="draw-nudge" role="group" aria-label="Move by an eighth of a pixel">{['left', 'right', 'up', 'down'].map(way => <button type="button" key={way} data-paste={way} aria-label={`Nudge ${way}`}><Icon name={way} /></button>)}</div>
+        <div className="draw-nudge" role="group" aria-label="Size of the picture"><button type="button" data-paste="smaller" aria-label="Smaller picture"><Icon name="thinner" /></button><button type="button" data-paste="larger" aria-label="Larger picture"><Icon name="thicker" /></button><button type="button" data-paste="fit" title="Fit the part that shows to the live area">Fit</button></div>
+        <button type="button" className="wide" data-paste="clearest">Clearest position</button>
+        <output id="pasteAt" />
+        <div className="draw-nudge"><button type="button" data-paste="editable" hidden>Make editable</button><button type="button" data-paste="another">Replace</button><button type="button" data-paste="remove" hidden>Remove</button></div>
+        <p id="pasteCredit" hidden />
+      </div>
+    </div>
+    <input id="pasteFile" type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp,.svg" aria-label="Choose a picture" hidden />
     <button type="button" className="draw-fit" data-draw="fit" hidden>Fit</button>
   </>;
 }

@@ -54,6 +54,7 @@ import { createPositioner } from './shape-position.js';
 import { RADIUS as ERASER, createEraser } from './erase.js';
 import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
+import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
@@ -4296,6 +4297,7 @@ listen(document, 'keydown', e => {
     return;
   }
   if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+  if (drawLayout?.pasting) { drawLayout.key(e); return; }
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
   if (action === 'libraryPlace') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) setPlace(inLibraryPlace ? 'icon' : 'library'); return; }
   if (action === 'exportSheet') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) openExportSheet(); return; }
@@ -4528,6 +4530,31 @@ function changeCorner(change) {
   const layer = pickedLayer(); if (!layer) return;
   S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
 }
+// ---------- what lies behind the drawing (draw layout) ----------
+/** a pasted picture and the original share the space behind the drawing, so one shows at a time */
+function shownBehind() {
+  const picture = S.glyph.referenceImage, original = S.glyph.redrawReference; if (!picture && !original) return null;
+  const shown = picture?.visible ? 'Picture' : original && !original.hidden ? 'Original' : null; return { name: shown || (picture ? 'Picture' : 'Original'), shown: !!shown };
+}
+function showBehind(name) {
+  const { referenceImage: picture, redrawReference: original } = S.glyph; if (picture) picture.visible = name === 'Picture';
+  if (original) { if (name === 'Original') delete original.hidden; else original.hidden = true; }
+}
+/** picture, original, nothing, and round again */
+function nextBehind() {
+  const behind = shownBehind(); if (!behind) return;
+  const order = [S.glyph.referenceImage && 'Picture', S.glyph.redrawReference && 'Original', null].filter(name => name !== undefined);
+  showBehind(order[(order.indexOf(behind.shown ? behind.name : null) + 1) % order.length]); commit(); refresh(true);
+}
+function placePicture(reference) { S.glyph.referenceImage = reference; showBehind('Picture'); commit(); refresh(true); }
+/** the shapes of a pasted SVG become layers of the icon; the picture stays, hidden */
+function editPicture(reference) {
+  const made = shapeLayers(paper, core, reference, S.glyph.layers.map(layer => layer.id)), kept = S.glyph.layers.some(layer => itemsOf(layer).length) ? S.glyph.layers : [];
+  if (!made.length) { placePicture(reference); status('There are no shapes inside the crop to edit.', true); return; }
+  if (kept.length + made.length > 128) { placePicture(reference); status('That SVG has too many shapes to edit. It was placed as a picture.', true); return; }
+  S.glyph.layers = [...kept, ...made]; S.glyph.referenceImage = reference; showBehind(null); S.iso = null; S.anchor = null; S.selectedAnchors = [];
+  S.sel = made.map((_, i) => ({ l: kept.length + i, p: [0] })); setTool('select'); commit(); refresh(true);
+}
 const layerActions = {
   chip: chipState, setChip: changeChip,
   array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(),
@@ -4577,7 +4604,11 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
   undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
   tool: setTool, drafting: () => !!penDraft, finish: finishPen,
-  mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: () => $('toggleRedrawReferenceBtn').onclick(),
+  mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
+    paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); }, notice: message => status(message, true),
+    place: placePicture, editable: editPicture,
+    remove() { delete S.glyph.referenceImage; delete S.glyph.redrawReference?.hidden; commit(); refresh(true); },
+  },
   guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
   fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
   remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: changeThickness,

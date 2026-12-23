@@ -1,5 +1,6 @@
 import paper from 'paper';
 // App-icon paints are layer-local; component definitions continue to own geometry.
+export const MOST_SHAPES=500, MOST_OUTLINE=200000; // an SVG's shapes are saved with its icon
 const hex=/^#[0-9a-f]{6}$/i;
 export function validateGradient(value) {
   if(!value || !['linear','radial'].includes(value.type))throw Error('Invalid gradient type');
@@ -29,11 +30,21 @@ export function validateReferenceImage(ref) {
   if(ref.width<=0 || ref.height<=0 || ref.width>10000 || ref.height>10000 || Math.abs(ref.x)>10000 || Math.abs(ref.y)>10000 || ref.opacity<0 || ref.opacity>1)throw Error('Invalid reference bounds/opacity');
   for(const k of ['visible','locked','includeInExport'])if(typeof ref[k]!=='boolean')throw Error('Invalid reference visibility/export setting');
   if(typeof ref.name!=='string' || ref.name.length>256)throw Error('Invalid reference name');
+  if(ref.crop!=null){const c=ref.crop;if(typeof c!=='object' || !['l','t','r','b'].every(k=>Number.isFinite(c[k]) && c[k]>=0) || c.l+c.r>=1 || c.t+c.b>=1)throw Error('Invalid reference crop');}
+  if(ref.credit!=null && (typeof ref.credit!=='string' || ref.credit.length>300))throw Error('Invalid reference credit');
+  if(ref.shapes!=null){ // what an SVG was made of, so it can become editable shapes later
+    const {width,height,paths}=ref.shapes;
+    if(!(width>0) || !(height>0) || !Number.isFinite(width+height) || !Array.isArray(paths) || !paths.length || paths.length>MOST_SHAPES || paths.reduce((sum,p)=>sum+(p?.d?.length ?? NaN),0)>MOST_OUTLINE)throw Error('Invalid reference shapes');
+    for(const p of paths)if(typeof p.d!=='string' || !/^[MmLlHhVvCcSsQqTtAaZz\d\s.,eE+-]+$/.test(p.d) || !['fill','stroke'].includes(p.paint) || p.paint==='stroke' && !(p.strokeWidth>0 && Number.isFinite(p.strokeWidth)) || p.rule!=null && p.rule!=='evenodd')throw Error('Invalid reference shapes');
+  }
   return structuredClone(ref);
 }
 export function referenceSVG(glyph,editing=false) {
   const r=glyph.referenceImage;
   if(!r || !r.visible || !editing && (!r.includeInExport || glyph.output?.profile==='menu-bar'))return '';
   validateReferenceImage(r);
-  return `<image data-reference-image="true" href="${r.src}" x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" opacity="${r.opacity}" preserveAspectRatio="none" pointer-events="none"/>`;
+  const image=`<image data-reference-image="true" href="${r.src}" x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" opacity="${r.opacity}" preserveAspectRatio="none" pointer-events="none"/>`;
+  if(!r.crop || !(r.crop.l+r.crop.t+r.crop.r+r.crop.b))return image;
+  const [x,y,w,h]=[r.x+r.width*r.crop.l,r.y+r.height*r.crop.t,r.width*(1-r.crop.l-r.crop.r),r.height*(1-r.crop.t-r.crop.b)];
+  return `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${x} ${y} ${w} ${h}" overflow="hidden" preserveAspectRatio="none">${image}</svg>`;
 }

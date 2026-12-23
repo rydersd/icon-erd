@@ -2,6 +2,7 @@
 import { ANGLE_STEP, SPACING_STEP, changeArray } from './array.js';
 import { createDrawLayers } from './draw-layers.js';
 import { createDrawList } from './draw-list.js';
+import { createPasteView } from './paste-view.js';
 
 export const PREVIEW_SIZES = [16, 20, 24, 32];
 export const SNAP_STEPS = [1, 0.5, 0.25];
@@ -38,7 +39,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); arrayOpen = false; strip.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); paste.close(); arrayOpen = false; strip.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
@@ -49,6 +50,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   const goTo = name => { if (name !== S.glyph.name) visited.push(S.glyph.name); api.open(name); };
   const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo });
   const layers = createDrawLayers({ root, listen, api });
+  const paste = createPasteView({ root, listen, api: { ...api.pasted, on: () => on, ready() { list.close(false); closeArray(); if (layers.open) actions.layers(); api.pasted.ready(); } } });
   let layersOf = null, arrayOpen = false;
   const strip = $('drawArray');
   const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
@@ -83,7 +85,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
     previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, corner: api.corner, cornerStyle: api.cornerStyle, cornerSmaller: () => api.cornerSize(-0.25), cornerLarger: () => api.cornerSize(0.25), full: () => choose('full'),
     object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'), erase: () => api.tool('erase'),
-    mirror: api.mirror, paint: api.paint, original: api.original, guides: api.guides, fit: api.fit,
+    mirror: api.mirror, paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } arrayOpen = true; if (!api.array()?.array) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
@@ -102,7 +104,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   for (const query of [fits, coarse, touch]) listen(query, 'change', update);
 
   return {
-    get on() { return on; }, get arrayOpen() { return on && arrayOpen; }, array: syncArray,
+    get on() { return on; }, get arrayOpen() { return on && arrayOpen; }, array: syncArray, get pasting() { return paste.on; }, key: paste.key,
     update,
     /** the state of every control, from the editor's */
     sync() {
@@ -115,21 +117,21 @@ export function createDrawLayout({ root, S, listen, api }) {
       button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';
       press('snap', S.snap); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
       press('mirror', S.glyph.symmetry?.mirror); press('guides', S.show.keylines);
-      const reference = S.glyph.redrawReference; button('original').disabled = !reference; press('original', reference && !reference.hidden);
+      const behind = api.behind(); button('original').disabled = !behind; press('original', behind?.shown); button('original').querySelector('span').textContent = behind?.name || 'Original';
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
       $('drawSelection').hidden = !picked;
       if (picked) { $('drawWeight').textContent = picked.weight == null ? '–' : picked.weight.toFixed(1); button('thinner').disabled = button('thicker').disabled = picked.weight == null; }
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */
-    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
       const corner = api.corners(), tagged = !!corner?.some; button('corner').hidden = !corner; button('corner').setAttribute('aria-pressed', String(!!corner?.on));
       for (const part of [button('cornerStyle'), button('cornerSmaller'), $('drawCornerSize'), button('cornerLarger')]) part.hidden = !tagged;
       if (!tagged) return;
       const style = corner.style === 'chamfer' ? 'Chamfer' : 'Round'; button('cornerStyle').textContent = style; button('cornerStyle').setAttribute('aria-label', `Corner style: ${style}`);
       $('drawCornerSize').textContent = String(+corner.size.toFixed(2)); button('cornerSmaller').disabled = corner.size <= .25; button('cornerLarger').disabled = corner.size >= 6;
     },
-    view() { syncChip(); button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
+    view() { syncChip(); paste.draw(); button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
     save(message) { $('drawSave').hidden = !message; $('drawSave').textContent = message || ''; },
   };
 }
