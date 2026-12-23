@@ -41,7 +41,8 @@ import {generateSolid,reviewSolid,solidName,sourceSignature} from './solid-varia
 import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
-import { roundableAnchor } from './anchor-rounding.js';
+import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
+import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
@@ -1279,7 +1280,7 @@ function renderGeometryInspection() {
       const active = anchorSelected(point.selection, point.index);
       if (!S.show.points && !active) continue;
       if (active) el('circle', { cx: point.x, cy: point.y, r: 7 * px, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2 * px, 'data-selected-source-point': 'true' }, overlay);
-      pointMarker(point, 2.5*px, anchorMarker(point.node, point.index, layerStyleGlyph(S.glyph,layerOf(point.selection)).setStyle), active, overlay, px);
+      pointMarker(point, 2.5*px, anchorMarker(point.node, point.index, layerStyleGlyph(S.glyph,layerOf(point.selection)).setStyle, S.glyph.corner), active, overlay, px);
       const parts = [];
       if (S.show.anchorNumbers) parts.push(`#${point.index + 1}`);
       if (S.show.anchorValues) parts.push(`${r4(point.x)}, ${r4(point.y)}`);
@@ -1480,7 +1481,7 @@ function renderSelection() {
       const d = ap(M, h), H = { ...h, x: d.x, y: d.y, M, Mi, s: selection };
       activeHandles.push(H);
       if (h.kind === 'ctrl') { const a = ap(M, { x: h.anchor[0], y: h.anchor[1] }); el('path', Object.assign({ d: `M${a.x} ${a.y}L${d.x} ${d.y}`, stroke: 'var(--sel)', 'stroke-width': 1 }, NS), gS); }
-      if (H.kind === 'pt') pointMarker(H, sz, H.ai != null ? anchorMarker(node, H.ai, layerStyleGlyph(S.glyph,layerOf(selection)).setStyle) : 'square', H.ai != null && (anchorSelected(selection, H.ai) || (!S.selectedAnchors.length && same(selection, ps) && H.ai === S.anchor)), gS, px, { 'data-anchor': H.ai ?? '', 'data-anchor-object': treeKey(selection) });
+      if (H.kind === 'pt') pointMarker(H, sz, H.ai != null ? anchorMarker(node, H.ai, layerStyleGlyph(S.glyph,layerOf(selection)).setStyle, S.glyph.corner) : 'square', H.ai != null && (anchorSelected(selection, H.ai) || (!S.selectedAnchors.length && same(selection, ps) && H.ai === S.anchor)), gS, px, { 'data-anchor': H.ai ?? '', 'data-anchor-object': treeKey(selection) });
       else if (H.kind === 'radius' || H.kind === 'ctrl') el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz*.85, fill: H.kind === 'ctrl' ? 'var(--canvas-bg)' : 'var(--sel)', stroke: 'var(--sel)', 'stroke-width': 1.2, ...(H.cornerIndex!=null ? {'data-radius-anchor':H.cornerIndex} : {}) }, NS), gS);
       else el('path', Object.assign({ d: `M${H.x} ${H.y-sz*1.2}L${H.x+sz*1.2} ${H.y}L${H.x} ${H.y+sz*1.2}L${H.x-sz*1.2} ${H.y}Z`, fill: 'var(--sel)', stroke: 'var(--sel)', 'stroke-width': 1 }, NS), gS);
       if (H.kind === 'radius' && H.rounded && H.corner) {
@@ -4275,7 +4276,37 @@ function rowPicture(row) {
   if (!pictures.has(key)) { if (pictures.size > 300) pictures.clear(); let picture = ''; try { picture = core.toSVG({ ...S.glyph, layers }, { size: 28 }); } catch {} pictures.set(key, picture); }
   return pictures.get(key);
 }
+/** the corners the selection is about, by layer: its selected anchors, or every sharp anchor of the selected shapes. A shape that is not a path yet comes as the path it would become */
+function cornerTargets() {
+  const out = new Map(), add = (s, picked) => {
+    const node = getNode(s), pen = node?.shape === 'pen' && !node.deform?.length ? node : node?.shape ? core.toPen(node) : null; if (pen?.shape !== 'pen') return;
+    const all = sharpAnchors(pen, core), indices = picked ? all.filter(index => picked.includes(index)) : all; if (!indices.length) return;
+    const layer = S.glyph.layers[s.l]; if (!out.has(layer)) out.set(layer, []);
+    out.get(layer).push({ s, node: pen, indices, all, converted: pen !== node });
+  };
+  if (S.selectedAnchors.length) for (const key of new Set(S.selectedAnchors.map(a => treeKey(a.selection)))) { const own = S.selectedAnchors.filter(a => treeKey(a.selection) === key); add(own[0].selection, own.map(a => a.index)); }
+  else for (const leaf of leafList()) if (S.sel.some(s => s.l === leaf.l && (s.p === null || prefixOf(s.p, leaf.p)))) add({ l: leaf.l, p: leaf.p });
+  return out;
+}
+function corners() {
+  const states = [...cornerTargets()].map(([layer, targets]) => cornerState(S.glyph, layer, targets)); if (!states.length) return null;
+  return { ...(states.find(state => state.some) || states[0]), on: states.every(state => state.on), some: states.some(state => state.some) };
+}
+function toggleCorner() {
+  const targets = cornerTargets(), tag = !corners()?.on; if (!targets.size) return;
+  for (const [layer, own] of targets) {
+    for (const { s, node, converted } of own) if (converted) { if (s.p.length) getParent(s).children[s.p.at(-1)] = node; else layer.node = node; }
+    toggleCorners(S.glyph, layer, own, tag);
+  }
+  commit(); refresh(true);
+}
+/** the style and size belong to the icon: all its tagged corners look alike */
+function changeCorner(change) {
+  const layer = pickedLayer(); if (!layer) return;
+  S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
+}
 const layerActions = {
+  corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
   select(row, several) {

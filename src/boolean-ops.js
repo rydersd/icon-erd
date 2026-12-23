@@ -3,6 +3,8 @@
  * may set `combine` on any other child; without it a child does what the group's own `op` says, as in every older icon.
  */
 export const OPERATIONS = ['join', 'cut', 'intersect', 'exclude'];
+/** what a shape is to the group it is in, not part of its form: kept when the form is replaced */
+export const OPERAND_KEYS = ['combine', 'ownStyle', 'beforeMirror'];
 const OF_GROUP = { union: 'join', subtract: 'cut', intersect: 'intersect', exclude: 'exclude' };
 
 /** a union without operations of its own: it only holds its shapes together */

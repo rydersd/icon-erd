@@ -2,7 +2,8 @@ import {resolveFusionLayer} from './proximity-fusion.js';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
-import {isMixed,operationOf} from './boolean-ops.js';
+import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
+import {cornerOf} from './corner-treatment.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
 export function createGlyphCore(paper) {
   'use strict';
@@ -337,10 +338,10 @@ export function createGlyphCore(paper) {
       if (t1.isZero() || t2.isZero()) { corner.push(null); continue; }
       const phi = Math.abs(t1.getDirectedAngle(t2)) * Math.PI / 180;
       if (phi < 0.1 || phi > Math.PI - 0.05) { corner.push(null); continue; }
-      const ri = typeof r === 'function' ? r(path.segments[i].point) : Array.isArray(r) ? r[i] : r;
+      const wanted = typeof r === 'function' ? r(path.segments[i].point) : Array.isArray(r) ? r[i] : r, ri = wanted?.size ?? wanted;
       if (!(ri > 0)) { corner.push(null); continue; }
       const d = Math.min(ri * Math.tan(phi / 2), a.length * 0.45, b.length * 0.45);
-      corner.push(d > 1e-3 ? { d, phi } : null);
+      corner.push(d > 1e-3 ? { d, phi, straight: wanted?.style === 'chamfer' } : null);
     }
     const parts = curves.map((c, i) => {
       const s0 = corner[i], s1 = corner[(i + 1) % n];
@@ -353,7 +354,7 @@ export function createGlyphCore(paper) {
       const cur = closed ? parts[i % m] : (i < m ? parts[i] : null);
       const k = corner[i];
       if (k && prev && cur) {
-        const reff = k.d / Math.tan(k.phi / 2), h = (4 / 3) * Math.tan(k.phi / 4) * reff;
+        const reff = k.d / Math.tan(k.phi / 2), h = k.straight ? 0 : (4 / 3) * Math.tan(k.phi / 4) * reff;
         const ta = prev.getTangentAtTime(1).normalize(h), tb = cur.getTangentAtTime(0).normalize(h);
         segs.push(new paper.Segment(prev.point2, prev.handle2, ta));
         segs.push(new paper.Segment(cur.point1, tb.multiply(-1), cur.handle1));
@@ -600,7 +601,7 @@ export function createGlyphCore(paper) {
     if (!n || !n.shape) return null;
     if (n.shape === 'pen' && !(n.deform?.length) && !(n.pts || []).some(point => point.r > 0)) return JSON.parse(JSON.stringify(n));
     const keep = {};
-    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component']) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
+    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component', ...OPERAND_KEYS]) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
     // Bake the visible local geometry once; deformers and parametric radii must not run again afterward.
     let items = shapeItems(n);
     for (const deformer of n.deform || []) if (DEFORMERS[deformer.type]) items = DEFORMERS[deformer.type](items, deformer);
@@ -669,13 +670,14 @@ export function createGlyphCore(paper) {
   }
 
   // Anchor tags refer to source segment indices, before set rounding inserts new segments.
-  function roundingExcluded(node, ancestors = []) {
+  /** where the anchors of paths with corner tags are: the tagged ones, or those that stay sharp */
+  function cornerPoints(node, tagged, ancestors = []) {
     if (!node || node.hidden) return [];
-    if (!node.shape) return (node.children || []).flatMap(child => roundingExcluded(child, ancestors.concat(node)));
+    if (!node.shape) return (node.children || []).flatMap(child => cornerPoints(child, tagged, ancestors.concat(node)));
     if (!Array.isArray(node.roundingAnchors)) return [];
     const result = evalNode(node);
     let points = [...(result.closed ? result.closed.children || [result.closed] : []), ...result.open].flatMap(path => path.segments.map(segment => segment.point.clone()));
-    points = points.filter((point, index) => !node.roundingAnchors.includes(index));
+    points = points.filter((point, index) => node.roundingAnchors.includes(index) === tagged);
     for (const ancestor of ancestors.slice().reverse()) {
       points = points.flatMap(point => symMatrices(ancestor.symmetry).map(matrix => matrix.transform(point)));
       const m = nodeMatrix(ancestor), matrix = new paper.Matrix(...m);
@@ -690,7 +692,11 @@ export function createGlyphCore(paper) {
       return layer.symmetry === false ? points : points.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point)));
     });
   }
-  const radiusAt = (radius, excluded) => point => excluded.some(other => other.isClose(point, 1e-4)) ? 0 : radius;
+  const roundingExcluded = (node, ancestors) => cornerPoints(node, false, ancestors);
+  const radiusAt = (radius, excluded, tagged = [], corner = null) => point => {
+    const here = other => other.isClose(point, 1e-4);
+    return excluded.some(here) ? 0 : corner && tagged.some(here) ? corner : radius;
+  };
 
   function evalLayer(layer, glyph) {
     // A promoted component retains the original layer-stage symmetry order:
@@ -700,10 +706,10 @@ export function createGlyphCore(paper) {
     const source = foldNode(drawn, deferred ? layer.node.symmetry : layer.symmetry === false ? null : glyph.symmetry);
     const base = evalNode(source);
     const rounding = Math.max(0, num(layer.rounding ?? glyph.setStyle?.rounding));
-    const excluded = roundingExcluded(deferred ? layer.node : source);
-    if (rounding > 0) {
-      if (base.closed) base.closed = fillet(base.closed, radiusAt(rounding, deferred ? roundingExcluded(source) : excluded));
-    }
+    // An icon's own corner treatment is for its tagged corners only; every other corner keeps following the library.
+    const corner = glyph.corner ? cornerOf(glyph, layer) : null, tagged = corner?.size > 0 ? cornerPoints(deferred ? layer.node : source, true) : [];
+    const rounds = rounding > 0 || tagged.length > 0, excluded = rounds ? roundingExcluded(deferred ? layer.node : source) : [];
+    if (rounds && base.closed) base.closed = fillet(base.closed, deferred ? radiusAt(rounding, roundingExcluded(source), tagged.length ? cornerPoints(source, true) : [], corner) : radiusAt(rounding, excluded, tagged, corner));
     const useSym = layer.symmetry !== false;
     let closed = base.closed, open = base.open;
     if(deferred) {
@@ -715,7 +721,10 @@ export function createGlyphCore(paper) {
     }
     if (useSym && glyph.symmetry && symmetryGroup(glyph.symmetry).length > 1) ({ closed, open } = applySym(base, glyph.symmetry));
     open = joinOpen(open);
-    if (rounding > 0) open = open.map(path => filletCurves(path, radiusAt(rounding, layer.symmetry === false ? excluded : excluded.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point))))));
+    if (rounds && open.length) {
+      const copies = points => layer.symmetry === false ? points : points.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point)));
+      const policy = radiusAt(rounding, copies(excluded), copies(tagged), corner); open = open.map(path => filletCurves(path, policy));
+    }
     return { closed: isEmpty(closed) ? null : closed, open };
   }
 

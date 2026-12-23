@@ -6,6 +6,7 @@ import {validateOutput} from './library-output.js';
 // Versioned JSON interchange; no dependency on the DOM, storage, or a particular icon vendor.
 import { ensureLayerNames } from './layer-tree.js';
 import { OPERATIONS, isUnion } from './boolean-ops.js';
+import { CORNER_STYLES } from './corner-treatment.js';
 const SHAPES = new Set(['rect', 'circle', 'triangle', 'pen', 'ellipse', 'line', 'polyline', 'polygon', 'arc', 'path']);
 const OPS = new Set(['union', 'subtract', 'intersect', 'exclude', 'compound']);
 const PROVENANCE = new Set(['hand-built', 'converted-stroke', 'imported-fill', 'imported-stroke']);
@@ -43,6 +44,7 @@ export function normalizeGlyph(input) {
   if (glyph.tags != null && (!Array.isArray(glyph.tags) || !glyph.tags.every(tag => typeof tag === 'string'))) throw new Error(`${glyph.name}: usage tags must be strings`);
   if (glyph.description != null && typeof glyph.description !== 'string') throw new Error(`${glyph.name}: description must be text`);
   if (glyph.exportSize != null && (!Number.isInteger(glyph.exportSize) || glyph.exportSize < 16 || glyph.exportSize > 4096)) throw new Error(`${glyph.name}: invalid export size`);
+  if (glyph.corner != null && (!CORNER_STYLES.includes(glyph.corner.style) || !Number.isFinite(glyph.corner.size) || glyph.corner.size < 0 || glyph.corner.size > 8)) throw new Error(`${glyph.name}: invalid corner treatment`);
   if (glyph.setStyle != null) {
     if (glyph.setStyle.thickness != null && (!Number.isFinite(glyph.setStyle.thickness) || glyph.setStyle.thickness < 0.1 || glyph.setStyle.thickness > 8)) throw new Error(`${glyph.name}: invalid set thickness`);
     if (glyph.setStyle.rounding != null && (!Number.isFinite(glyph.setStyle.rounding) || glyph.setStyle.rounding < 0 || glyph.setStyle.rounding > 6)) throw new Error(`${glyph.name}: invalid rounding`);

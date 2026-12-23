@@ -567,7 +567,12 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-sizes.dark { background: var(--tile-dark-bg); color: var(--tile-dark-fg); }
 .draw-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .draw-selection [data-draw="group"] { flex: 1 0 100%; border-top: 1px solid var(--border); border-radius: 0; }
-.draw-selection [data-draw="group"][hidden] { display: none; }
+.draw-selection :is(button, output)[hidden] { display: none; }
+.draw-selection [data-draw="corner"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
+.draw-selection [data-draw="corner"][aria-pressed="true"] { background: var(--panel-2); font-weight: 600; }
+.draw-dock [data-draw="corner"] svg { width: 20px; height: 20px; margin: 0; }
+.draw-selection [data-draw="cornerStyle"] { width: 62px; padding: 0; font-size: 12px; }
+#drawCornerSize { min-width: 24px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
 .draw-selection[hidden], .draw-fit[hidden] { display: none !important; }
 .draw-selection [data-draw="delete"] { color: var(--danger); }
 #drawWeight { min-width: 28px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }

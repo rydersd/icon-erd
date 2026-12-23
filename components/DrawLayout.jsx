@@ -16,11 +16,12 @@ const PATHS = {
   guides: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><circle cx="12" cy="12" r="8" /><path d="M4 4l16 16M20 4L4 20" /></>,
   previews: <path d="M7 10l5 5 5-5" />,
   delete: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
+  corner: <><path d="M5 20V11a6 6 0 0 1 6-6h9" /><path d="M5 5h.01" strokeWidth="3" /></>,
   thinner: <path d="M6 12h12" />,
   thicker: <path d="M6 12h12M12 6v12" />,
 };
 const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>;
-const Bar = ({ action, label }) => <button type="button" data-draw={action} aria-label={label}><Icon name={action} /></button>;
+const Bar = ({ action, label, icon = action }) => <button type="button" data-draw={action} aria-label={label}><Icon name={icon} /></button>;
 const Tool = ({ action, label }) => <button type="button" data-draw={action} aria-pressed="false"><Icon name={action} /><span>{label}</span></button>;
 
 export function DrawLayout() {
@@ -58,6 +59,11 @@ export function DrawLayout() {
         <Bar action="thinner" label="Thinner" />
         <output id="drawWeight" />
         <Bar action="thicker" label="Thicker" />
+        <button type="button" data-draw="corner" aria-label="Corner" aria-pressed="false" hidden><Icon name="corner" /><span>Corner</span></button>
+        <button type="button" data-draw="cornerStyle" hidden />
+        <Bar action="cornerSmaller" label="Smaller corner" icon="thinner" />
+        <output id="drawCornerSize" />
+        <Bar action="cornerLarger" label="Larger corner" icon="thicker" />
         <button type="button" data-draw="group" hidden>Group</button>
       </div>
     </div>
