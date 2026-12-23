@@ -8,7 +8,7 @@ import { operationOf } from './boolean-ops.js';
 import { itemsOf, listsItems, locate, ownLayers, pinOrigin } from './layer-objects.js';
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const styleOf = ({ id, name, node, visible, group, combine, ...style }) => style;
+export const styleOf = ({ id, name, node, visible, group, combine, ...style }) => style;
 const newId = (used, stem) => { let id = stem, n = 2; while (used.has(id)) id = `${stem}-${n++}`; used.add(id); return id; };
 /** hidden as a whole, by itself or with its group */
 const isOff = layer => layer.visible === false || listsItems(layer) && !!layer.node.hidden;

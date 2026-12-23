@@ -2291,7 +2291,7 @@ function chipState() {
 function changeChip(operation) {
   const { item } = chip; changeLayers(glyph => {
     const at = locate(glyph, chip.node), parent = at.p.length ? getParent(at) : null, within = !!parent?.boolean && at.p.at(-1) > 0; let node = chip.node;
-    if (operation === 'apart') { if (!within) return null; node = positioner.detach(glyph, node, () => { drawInOutline(); return S.sel[0].l; }); }
+    if (operation === 'apart') { if (!within) return null; node = positioner.detach(glyph, node, own => { if (own) { addLayer(false); return S.glyph.layers.length - 1; } drawInOutline(); return S.sel[0].l; }); }
     else if (within) { if (operationOf(parent, at.p.at(-1)) === operation) return null; setOperation(parent, at.p.at(-1), operation); }
     else node = positioner.attach(glyph, node, item, operation);
     if (!node) return null; chip = { node, item }; return [node];

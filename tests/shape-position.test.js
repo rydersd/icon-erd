@@ -32,3 +32,11 @@ test('in a turned group the shape stays where it was drawn', () => {
 test('with one-sided Mirror a shape on the other half works on the reflection it was drawn on', () => {
   const glyph = icon([box('body', 2, 4, 8, 16)], box('hole', 16, 8, 2), { symmetry: { mirror: 'x', oneSided: 'left' } }); assert.equal(draw(glyph).does, 'cut'); assert.equal(area(glyph), 2 * (128 - 4));
 });
+test('Apart gives the shape its own layer back, with its name and look', () => {
+  const glyph = icon([box('body', 2, 2, 16)], box('hole', 6, 6, 4)); Object.assign(glyph.layers[1], { id: 'accent', name: 'Accent', strokeWidth: 2.5 }); const { node } = draw(glyph); assert.equal(glyph.layers.length, 1); normalizeGlyph(clone(glyph));
+  const free = detach(glyph, node, () => glyph.layers.push({ id: 'n', paint: 'stroke', node: { op: 'union', children: [] } }) - 1); const { id, name, paint, strokeWidth } = glyph.layers[1]; assert.deepEqual({ id, name, paint, strokeWidth }, { id: 'accent', name: 'Accent', paint: 'stroke', strokeWidth: 2.5 }); assert.equal(free.ownLayer ?? free.ownStyle, undefined);
+});
+test('Apart leaves the solid where it is when their group was turned, and the shape can go back in', () => {
+  const glyph = icon([box('body', 2, 2, 16, 8)], box('hole', 4, 4, 2)), { node, item } = draw(glyph); glyph.layers[0].node.children[0].transform = { rotate: 90 }; const bounds = i => { const b = new paper.CompoundPath(core.resolve(glyph)[i].d).bounds; return [b.x, b.y, b.width, b.height].map(v => +v.toFixed(3)); }, before = bounds(0), filled = area(glyph);
+  const free = detach(glyph, node, () => glyph.layers.push({ id: 'n', paint: 'stroke', node: { op: 'union', children: [] } }) - 1); assert.deepEqual(bounds(0), before); assert.equal(area(glyph), 128); attach(glyph, free, item, 'cut'); assert.deepEqual(bounds(0), before); assert.equal(area(glyph), filled); assert.equal(glyph.layers.length, 1);
+});
