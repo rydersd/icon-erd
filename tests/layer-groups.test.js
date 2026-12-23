@@ -67,7 +67,7 @@ test('Boolean on and off again gives the same layers, styles and operations', ()
   assert.equal(glyph.layers.length, 1); assert.equal(glyph.layers[0].paint, 'both'); assert.deepEqual(node.children.map((c, i) => [c.name, operationOf(node, i), !!c.hidden]), [['body', null, false], ['hole', 'cut', false], ['tail', 'join', true]]);
   assert.equal(area(glyph), 100 - 9); normalizeGlyph(clone(glyph));
   setOperation(node, 2, 'exclude'); const again = booleanOff(glyph, node, core.rawBounds);
-  assert.deepEqual(glyph.layers.map(l => [l.name, l.paint, l.strokeWidth, l.opacity, l.visible, l.combine]), [['body', 'both', 2, undefined, undefined, undefined], ['hole', 'stroke', undefined, .5, undefined, 'cut'], ['tail', 'stroke', undefined, undefined, false, 'exclude']]);
+  assert.deepEqual(glyph.layers.map(l => [l.name, l.paint, l.strokeWidth, l.opacity, l.visible, l.combine]), [['a', 'both', 2, undefined, undefined, undefined], ['b', 'stroke', undefined, .5, undefined, 'cut'], ['c', 'stroke', undefined, undefined, false, 'exclude']]);
   assert.deepEqual(glyph.layers.map(l => l.node.children[0].hidden ?? l.node.children[0].combine ?? l.node.children[0].ownStyle), [undefined, undefined, undefined]); assert.equal(before.length, 3);
   const back = booleanOn(glyph, again, inside); assert.deepEqual(back.children.map((c, i) => operationOf(back, i)), [null, 'cut', 'exclude']);
 });
@@ -78,6 +78,28 @@ test('turning off an older Boolean group keeps its turn and what else is in its 
   assert.deepEqual(layerRows(glyph).map(r => r.name), ['under', 'ring', 'over']); assert.deepEqual(core.rawBounds({ op: 'union', children: glyph.layers.map(l => l.node) }), bounds);
   const boxes = glyph.layers.filter(l => l.group).map(l => new paper.CompoundPath(core.resolve({ ...glyph, layers: [l] })[0].d).bounds); assert.deepEqual([boxes[0].width, boxes[0].height].map(Math.round), [6, 10]);
   assert.equal(canSeparate(icon([layer('a', [{ ...clone(turned), fillet: 1 }])]), {}), false);
+});
+test('Boolean on takes only the layers of its group, also when a file has others between them', () => {
+  const glyph = icon([layer('a', [box('a', 0, 0, 4)], { group: { id: 'g', name: 'G' } }), layer('x', [box('x', 9, 9, 4)]), layer('b', [box('b', 2, 2, 4)], { group: { id: 'g', name: 'G' } }), layer('top', [box('top', 0, 0, 1)])]);
+  booleanOn(glyph, 'g', inside); assert.deepEqual(names(glyph), ['x', 'a+b', 'top']);
+});
+test('hiding and showing a group brings back only what it hid', () => {
+  const make = () => { const glyph = icon([layer('a', [box('1', 0, 0, 2), box('2', 5, 5, 2)]), layer('b', [box('3', 0, 0, 2)], { visible: false }), layer('c', [box('4', 0, 0, 2)])]); for (const l of glyph.layers) l.group = { id: 'g', name: 'G' }; glyph.layers[0].node.children[0].hidden = true; return glyph; };
+  const glyph = make(), before = clone(glyph), hidden = () => layerRows(glyph)[0].rows.map(r => r.hidden), flip = () => toggleRow(glyph, layerRows(glyph)[0]);
+  assert.deepEqual(hidden(), [true, false, true, false]); flip(); assert.deepEqual(hidden(), [true, true, true, true]); normalizeGlyph(clone(glyph)); flip(); assert.deepEqual(glyph, before);
+  flip(); toggleRow(glyph, layerRows(glyph)[0].rows[3]); assert.deepEqual(hidden(), [true, true, true, false]); flip(); flip(); assert.deepEqual(hidden(), [true, false, true, false]);
+  for (const l of glyph.layers) { l.visible = false; delete l.group.hidden; } flip(); assert.deepEqual(hidden(), [false, false, false, false]); // all hidden one by one: showing the group shows them
+  const off = make(); toggleRow(off, layerRows(off)[0]); const was = clone(off), node = booleanOn(off, 'g', inside); assert.equal(off.layers[0].visible, false); assert.deepEqual(node.children.map(c => !!c.hidden), [true, false, true, false]);
+  const id = booleanOff(off, node, core.rawBounds); toggleRow(off, layerRows(off)[0]); assert.deepEqual(layerRows(off)[0].rows.map(r => r.hidden), [true, false, true, false]); assert.ok(id && was);
+});
+test('a hidden list of shapes stays hidden in a Boolean group', () => {
+  const glyph = icon([layer('a', [box('a', 0, 0, 4)], { group: { id: 'g', name: 'G' } }), layer('b', [box('b', 9, 9, 4)], { group: { id: 'g', name: 'G' } })]); glyph.layers[1].node.hidden = true;
+  assert.deepEqual(layerRows(glyph)[0].rows.map(r => r.hidden), [false, true]); const shown = clone(glyph); toggleRow(shown, layerRows(shown)[0].rows[1]); assert.deepEqual(layerRows(shown)[0].rows.map(r => r.hidden), [false, false]);
+  const node = booleanOn(glyph, 'g', inside); assert.deepEqual(node.children.map(c => !!c.hidden), [false, true]);
+});
+test('Boolean on and off keeps the names and ids of the layers', () => {
+  const glyph = icon([layer('one', [box('Rectangle 1', 0, 0, 4)], { name: 'Body', group: { id: 'g', name: 'G' } }), layer('two', [box('Rectangle B', 9, 9, 4)], { name: 'Top label', group: { id: 'g', name: 'G' } })]);
+  const node = booleanOn(glyph, 'g', inside); normalizeGlyph(clone(glyph)); assert.deepEqual(layerRows(glyph)[0].rows.map(r => r.name), ['Body', 'Rectangle B']); booleanOff(glyph, node, core.rawBounds); assert.deepEqual(glyph.layers.map(l => [l.id, l.name, l.node.children[0].name, l.node.children[0].ownLayer]), [['one', 'Body', 'Rectangle 1', undefined], ['two', 'Top label', 'Rectangle B', undefined]]);
 });
 test('shapes that mirror differently are not combined', () => {
   const glyph = icon([layer('a', [box('a', 0, 0, 4)], { symmetry: false }), layer('b', [box('b', 0, 0, 4)])]), id = groupObjects(glyph, glyph.layers.map(l => l.node.children[0]), core.rawBounds), before = clone(glyph);

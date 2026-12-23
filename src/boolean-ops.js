@@ -4,7 +4,7 @@
  */
 export const OPERATIONS = ['join', 'cut', 'intersect', 'exclude'];
 /** what a shape is to the group it is in, not part of its form: kept when the form is replaced */
-export const OPERAND_KEYS = ['combine', 'ownStyle', 'beforeMirror'];
+export const OPERAND_KEYS = ['combine', 'ownStyle', 'ownLayer', 'beforeMirror'];
 const OF_GROUP = { union: 'join', subtract: 'cut', intersect: 'intersect', exclude: 'exclude' };
 
 /** a union without operations of its own: it only holds its shapes together */

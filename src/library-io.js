@@ -81,6 +81,7 @@ export function normalizeGlyph(input) {
       if (typeof node.ownStyle !== 'object' || ['id', 'name', 'node', 'group', 'visible'].some(key => key in node.ownStyle)) throw new Error(`${glyph.name}: invalid shape style`);
       validateStyle(node.ownStyle); validateSymmetry(node.ownStyle.symmetry);
     }
+    if (node.ownLayer != null && (typeof node.ownLayer !== 'object' || !['id', 'name'].every(key => node.ownLayer[key] == null || typeof node.ownLayer[key] === 'string' && node.ownLayer[key].length <= 256))) throw new Error(`${glyph.name}: invalid shape layer`);
     if (node.cap != null && !['', 'round', 'butt', 'square'].includes(node.cap)) throw new Error(`${glyph.name}: invalid line cap`);
     if (node.deform != null) {
       if (!Array.isArray(node.deform)) throw new Error(`${glyph.name}: invalid deformers`);
@@ -121,7 +122,7 @@ export function normalizeGlyph(input) {
   for (const [index, layer] of glyph.layers.entries()) {
     if (!layer || typeof layer !== 'object') throw new Error(`${glyph.name}: invalid layer`);
     validateStyle(layer);
-    if (layer.group != null && (typeof layer.group !== 'object' || typeof layer.group.id !== 'string' || !layer.group.id || layer.group.id.length > 128 || typeof layer.group.name !== 'string' || layer.group.name.length > 256)) throw new Error(`${glyph.name}: invalid layer group`);
+    if (layer.group != null && (typeof layer.group !== 'object' || typeof layer.group.id !== 'string' || !layer.group.id || layer.group.id.length > 128 || typeof layer.group.name !== 'string' || layer.group.name.length > 256 || layer.group.hidden != null && typeof layer.group.hidden !== 'boolean')) throw new Error(`${glyph.name}: invalid layer group`);
     if (layer.combine != null && !OPERATIONS.includes(layer.combine)) throw new Error(`${glyph.name}: unknown Boolean operation`);
     layer.id ||= `layer-${index + 1}`;
     walk(layer.node,0,false,false,layer.paint||'stroke');
