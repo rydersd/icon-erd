@@ -65,3 +65,12 @@ test('Escape and All tools close the list', async ({ page }) => {
   await boot(page); await button(page, 'Icon list').tap(); await page.keyboard.press('Escape'); await expect(sheet(page)).toBeHidden(); expect(await page.evaluate(() => window.__gw.S.tool)).toBe('pen');
   await button(page, 'Icon list').tap(); await button(page, 'All tools').tap(); await expect(sheet(page)).toBeHidden(); await button(page, 'Draw layout').tap(); await expect(sheet(page)).toBeHidden();
 });
+
+test('the keyboard cannot reach the canvas behind the list', async ({ page }) => {
+  await boot(page); await button(page, 'Object').tap(); await button(page, 'Icon list').tap(); await page.keyboard.press('p'); await button(page, 'Next icon').focus(); await page.keyboard.press('p'); expect(await page.evaluate(() => window.__gw.S.tool)).toBe('select'); await expect(sheet(page)).toBeVisible();
+  await tiles(page).last().focus(); await page.keyboard.press('Tab'); await expect(sheet(page)).toBeHidden();
+});
+
+test('without IntersectionObserver the editor starts and the list shows its pictures', async ({ page }) => {
+  await page.addInitScript(() => { delete window.IntersectionObserver; }); await boot(page); await button(page, 'Icon list').tap(); await expect(tiles(page).first().locator('svg path')).toHaveCount(1);
+});

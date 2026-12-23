@@ -15,9 +15,10 @@ export function neighbour(icons, current, filter, by) {
 export function createDrawList({ root, listen, api, open }) {
   const $ = id => root.querySelector(`#${id}`), sheet = $('drawList'), tiles = $('drawTiles'), search = $('drawSearch');
   let remembered = null, opener = null; try { remembered = localStorage.getItem('gw-draw-filter'); } catch {}
-  const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) if (entry.isIntersecting) { observer.unobserve(entry.target); entry.target.querySelector('.draw-picture').innerHTML = api.picture(entry.target.dataset.icon); }
-  }, { root: tiles, rootMargin: '120px 0px' });
+  const paint = button => { button.querySelector('.draw-picture').innerHTML = api.picture(button.dataset.icon); };
+  const observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) { observer.unobserve(entry.target); paint(entry.target); }
+  }, { root: tiles, rootMargin: '120px 0px' }) : null;
 
   function tile(icon, current) {
     const button = document.createElement('button'), picture = document.createElement('i'), name = document.createElement('span');
@@ -38,14 +39,14 @@ export function createDrawList({ root, listen, api, open }) {
       button.disabled = !icons.some(inFilter(button.dataset.filter));
     }
     $('drawProgress').textContent = `${drawn} of ${icons.length} drawn`;
-    observer.disconnect(); tiles.replaceChildren(...shown.map(icon => tile(icon, current)));
+    observer?.disconnect(); tiles.replaceChildren(...shown.map(icon => tile(icon, current)));
     if (!shown.length) { const empty = document.createElement('p'); empty.textContent = `No icon matches “${search.value.trim()}”.`; tiles.append(empty); }
     tiles.scrollTop = 0;
-    for (const button of tiles.querySelectorAll('button')) if (!button.querySelector('small')) observer.observe(button);
+    for (const button of tiles.querySelectorAll('button')) if (!button.querySelector('small')) { if (observer) observer.observe(button); else paint(button); }
   }
   function close(refocus = true) {
     if (sheet.hidden) return;
-    sheet.hidden = $('drawScrim').hidden = true; observer.disconnect(); tiles.replaceChildren(); search.value = '';
+    sheet.hidden = $('drawScrim').hidden = true; observer?.disconnect(); tiles.replaceChildren(); search.value = '';
     if (refocus) opener?.focus({ preventScroll: true });
   }
   function show(from) {
@@ -60,7 +61,9 @@ export function createDrawList({ root, listen, api, open }) {
     search.value = ''; render();
   });
   listen(tiles, 'click', event => { const button = event.target.closest('button'); if (button) { const name = button.dataset.icon; close(); open(name); } });
-  listen(sheet, 'keydown', event => { event.stopPropagation(); if (event.key === 'Escape') close(); }); // the canvas shortcuts stay out of the list
+  // While the list is open the canvas shortcuts do nothing, and moving on to a control behind it closes it.
+  listen(document, 'keydown', event => { if (sheet.hidden) return; event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); close(); } }, { capture: true });
+  listen(document, 'focusin', event => { if (!sheet.hidden && !sheet.contains(event.target) && !event.target.closest('.draw-top')) close(false); });
   // Ending the touch here keeps it from also pressing what is under the scrim.
   listen($('drawScrim'), 'touchend', event => { event.preventDefault(); close(); }, { passive: false });
   listen($('drawScrim'), 'click', () => close());
