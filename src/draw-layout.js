@@ -1,4 +1,6 @@
 /** The iPad draw layout: when it is on, and what its controls do. The editor supplies the actions; see `api` in editor.js. */
+import { createDrawList } from './draw-list.js';
+
 export const PREVIEW_SIZES = [16, 20, 24, 32];
 export const SNAP_STEPS = [1, 0.5, 0.25];
 export const HOLD = 500;
@@ -32,20 +34,27 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
-  function step(by) { const names = api.icons(), name = names[names.indexOf(S.glyph.name) + by]; if (name != null) api.open(name); }
+
+  // Previous goes back the way you came, then through the list.
+  const visited = [];
+  const back = names => { while (visited.length && (!names.has(visited.at(-1)) || visited.at(-1) === S.glyph.name)) visited.pop(); return visited.at(-1) ?? null; };
+  const goTo = name => { if (name !== S.glyph.name) visited.push(S.glyph.name); api.open(name); };
+  const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo });
+  const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
 
   const actions = {
-    previous: () => step(-1), next: () => step(1), undo: api.undo, redo: api.redo, full: () => choose('full'),
+    icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
+    previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, full: () => choose('full'),
     object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'),
     mirror: api.mirror, paint: api.paint, original: api.original, guides: api.guides, fit: api.fit,
     delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
   };
-  for (const [action, run] of Object.entries(actions)) listen(button(action), 'click', run);
+  for (const [action, run] of Object.entries(actions)) listen(button(action), 'click', () => { if (action !== 'icons' && action !== 'title') list.close(false); run(); });
 
   // Snap: a tap switches it, holding changes the step.
   let held = null, stepped = false;
@@ -64,9 +73,9 @@ export function createDrawLayout({ root, S, listen, api }) {
     /** the state of every control, from the editor's */
     sync() {
       if (!on || !S.glyph) return;
-      const names = api.icons(), at = names.indexOf(S.glyph.name), press = (action, value) => button(action).setAttribute('aria-pressed', String(!!value));
-      $('drawName').textContent = S.glyph.name; $('drawCount').textContent = at < 0 ? '' : `${at + 1} / ${names.length}`;
-      button('previous').disabled = at < 1; button('next').disabled = at < 0 || at === names.length - 1;
+      const icons = api.icons(), at = icons.findIndex(icon => icon.name === S.glyph.name), press = (action, value) => button(action).setAttribute('aria-pressed', String(!!value));
+      $('drawName').textContent = S.glyph.name; $('drawCount').textContent = at < 0 ? '' : `${at + 1} / ${icons.length}`;
+      button('previous').disabled = previousIcon(icons) == null; button('next').disabled = list.neighbour(icons, 1) == null;
       button('undo').disabled = !api.canUndo(); button('redo').disabled = !api.canRedo();
       for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool);
       button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';

@@ -1,5 +1,6 @@
 // The iPad draw layout's own controls. Like the shell it keeps no state: src/draw-layout.js wires and updates them.
 const PATHS = {
+  icons: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
   previous: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
   undo: <path d="M9 4L4 9l5 5M4 9h10a5 5 0 0 1 0 10h-3" />,
@@ -24,8 +25,9 @@ const Tool = ({ action, label }) => <button type="button" data-draw={action} ari
 export function DrawLayout() {
   return <>
     <div className="draw-top" role="group" aria-label="Icon">
+      <button type="button" data-draw="icons" aria-label="Icon list" aria-haspopup="dialog"><Icon name="icons" /></button>
       <Bar action="previous" label="Previous icon" />
-      <p className="draw-title"><b id="drawName" /><small id="drawCount" /></p>
+      <button type="button" className="draw-title" data-draw="title" aria-haspopup="dialog"><b id="drawName" /><small id="drawCount" /></button>
       <Bar action="next" label="Next icon" />
       <span id="drawSave" role="alert" hidden />
       <span className="spacer" />
@@ -56,6 +58,19 @@ export function DrawLayout() {
         <Bar action="thicker" label="Thicker" />
       </div>
     </div>
+    <div className="draw-scrim" id="drawScrim" hidden />
+    <section className="draw-list" id="drawList" role="dialog" aria-label="Icons" tabIndex={-1} hidden>
+      <header>
+        <input id="drawSearch" type="search" aria-label="Search icons" placeholder="Search icons" autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" />
+        <div className="draw-filter" role="group" aria-label="Show">
+          <button type="button" data-filter="todo" aria-pressed="false">To draw</button>
+          <button type="button" data-filter="drawn" aria-pressed="false">Drawn</button>
+          <button type="button" data-filter="all" aria-pressed="false">All</button>
+        </div>
+        <p id="drawProgress" />
+      </header>
+      <div className="draw-tiles" id="drawTiles" />
+    </section>
     <button type="button" className="draw-fit" data-draw="fit" hidden>Fit</button>
   </>;
 }

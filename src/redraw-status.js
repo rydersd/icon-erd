@@ -4,11 +4,14 @@ function nodeHasGeometry(node) {
   return Array.isArray(node.children) && node.children.some(nodeHasGeometry);
 }
 
+/** has artwork of its own; an icon that only shows its original has not been drawn */
+export const isDrawn = glyph => (glyph.layers || []).some(layer => nodeHasGeometry(layer?.node));
+
 export function redrawState(glyph) {
   if (glyph?.source?.project !== 'illdraw') return null;
   // Published is display-only in this slice; no action here changes publication.
   if (glyph.published?.version >= 1) return 'published';
-  return (glyph.layers || []).some(layer => nodeHasGeometry(layer?.node)) ? 'in-progress' : 'needs-drawing';
+  return isDrawn(glyph) ? 'in-progress' : 'needs-drawing';
 }
 
 export function redrawStateLabel(state) {

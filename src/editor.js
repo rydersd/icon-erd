@@ -47,7 +47,7 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, sho
 import { inspectGeometry } from './geometry-inspection.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
-import { redrawState, redrawStateLabel } from './redraw-status.js';
+import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
 const project = new paper.Project();
 const abort = new AbortController();
@@ -1034,7 +1034,9 @@ function renderRedrawReference() {
   // This group also carries the older bitmap reference, which remains independent of redraw art.
   group.innerHTML = referenceSVG(S.glyph, true);
   const reference = S.glyph.redrawReference;
-  if (!reference || reference.hidden) return;
+  if (reference && !reference.hidden) drawRedrawReference(group, reference);
+}
+function drawRedrawReference(group, reference) {
   const cached = resolveRedrawReference(reference);
   for (const layer of cached.layers) {
     if (!layer.visible || !layer.d) continue;
@@ -4212,7 +4214,16 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
     finishPen(); if (on) S.iso = null;
     setTool(on && S.tool === 'area' ? 'select' : S.tool); renderGrid(); refresh(true);
   },
-  icons: () => [...$('lib').querySelectorAll('.lib-item')].map(button => button.dataset.name),
+  icons() {
+    const icons = new Map(S.lib.map(glyph => [glyph.name, glyph])); icons.set(S.glyph.name, S.glyph);
+    return [...$('lib').querySelectorAll('.lib-item')].map(button => icons.get(button.dataset.name)).filter(Boolean).map(glyph => ({ name: glyph.name, drawn: isDrawn(glyph), original: !!glyph.redrawReference }));
+  },
+  matches: (name, query) => libMatches(S.lib[idx(name)], query, 'all'),
+  picture(name) {
+    const glyph = S.lib[idx(name)]; if (isDrawn(glyph) || !glyph.redrawReference) return thumbOf(glyph);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24');
+    drawRedrawReference(svg, glyph.redrawReference); return svg.outerHTML;
+  },
   open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
   undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
   tool: setTool, drafting: () => !!penDraft, finish: finishPen,
