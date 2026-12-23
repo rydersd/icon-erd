@@ -1,3 +1,5 @@
+import { isCutter, operationOf, setOperation } from './boolean-ops.js';
+
 const labels = { rect: 'Rectangle', polyline: 'Polyline', pen: 'Pen path', path: 'Path', compound: 'Compound path' };
 const title = value => labels[value] || value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -7,7 +9,7 @@ export function ensureLayerNames(glyph) {
     const counts = {};
     const used = new Set(nodes.map(node => node.name).filter(name => typeof name === 'string' && name.trim()));
     for (const node of nodes) {
-      const kind = node.shape || `${node.op || 'union'} group`;
+      const kind = node.shape || `${node.boolean ? 'boolean' : node.op || 'union'} group`;
       counts[kind] = (counts[kind] || 0) + 1;
       if (typeof node.name !== 'string' || !node.name.trim()) {
         while (used.has(`${title(kind)} ${counts[kind]}`)) counts[kind]++;
@@ -83,7 +85,11 @@ export function useAsCutter(glyph, selection) {
   const parent = nodeAt(glyph, { l: selection.l, p: selection.p.slice(0, -1) });
   const index = selection.p.at(-1), cutter = parent.children[index];
   if (!cutter || parent.children.length < 2) return null;
-  if (parent.op === 'subtract' && index > 0) {
+  if (parent.boolean) { // each shape has an operation of its own, so nothing has to be regrouped
+    if (!index) return null;
+    delete cutter.edge; setOperation(parent, index, operationOf(parent, index) === 'cut' ? 'join' : 'cut'); return selection;
+  }
+  if (isCutter(parent, index)) {
     delete cutter.edge;
     if (parent.children.length === 2) parent.op = 'union';
     else {

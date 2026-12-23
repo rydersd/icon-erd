@@ -45,6 +45,8 @@ import { roundableAnchor } from './anchor-rounding.js';
 import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
+import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
+import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
@@ -965,7 +967,7 @@ function leafList() {
   const out = [];
   S.glyph.layers.forEach((L, l) => {
     // cut = path of the nearest enclosing cutter (a child after the first of a subtract group), if any
-    const walk = (n, p, anc, cut) => { if (!n || n.hidden) return; if (n.shape) out.push({ l, p, n, anc, cut }); else (n.children || []).forEach((c, i) => walk(c, p.concat(i), anc.concat([n]), n.op === 'subtract' && i > 0 ? p.concat(i) : cut)); };
+    const walk = (n, p, anc, cut) => { if (!n || n.hidden) return; if (n.shape) out.push({ l, p, n, anc, cut }); else (n.children || []).forEach((c, i) => walk(c, p.concat(i), anc.concat([n]), isCutter(n, i) ? p.concat(i) : cut)); };
     walk(L.node, [], [], null);
   });
   return out;
@@ -1064,13 +1066,14 @@ function renderCutters() {
     if (L.visible === false) return;
     const walk = (n, p, anc) => {
       if (!n || n.hidden || !n.children) return;
-      if (n.op === 'subtract') {
+      const cuts = n.children.some((c, i) => isCutter(n, i)), shapes = drawLayout?.on && n.op !== 'compound' && (n.boolean || !isUnion(n)); // the draw layout shows every shape of a Boolean group
+      if (cuts || shapes) {
         const active = cutterActive(l, p);
         n.children.forEach((c, i) => {
-          if (i === 0 || c.hidden || !cutterVisible(l, p.concat(i))) return;
+          const cut = isCutter(n, i); if (i === 0 || c.hidden || !cut && !shapes || !cutterVisible(l, p.concat(i))) return;
           let fm = null; try { fm = core.form(c, anc.concat([n])); } catch (e) {}
           if (!fm || !fm.d) return;
-          el('path', Object.assign({ d: fm.d, fill: active && c.edge !== 'open' ? 'var(--cutter-fill)' : 'none', stroke: 'var(--cutter)', 'stroke-width': active ? 1.6 : 1, 'stroke-dasharray': c.edge === 'open' ? '2 3' : '6 3', opacity: active ? 1 : 0.6, 'data-cutter': l + ':' + p.concat(i).join('.'), 'data-edge': c.edge || 'drawn' }, NS), g);
+          el('path', Object.assign({ d: fm.d, fill: active && cut && c.edge !== 'open' ? 'var(--cutter-fill)' : 'none', stroke: cut ? 'var(--cutter)' : 'var(--sel)', 'stroke-width': active ? 1.6 : 1, 'stroke-dasharray': c.edge === 'open' ? '2 3' : '6 3', opacity: active ? 1 : 0.6, [cut ? 'data-cutter' : 'data-shape']: l + ':' + p.concat(i).join('.'), 'data-edge': c.edge || 'drawn' }, NS), g);
         });
       }
       n.children.forEach((c, i) => walk(c, p.concat(i), anc.concat([n])));
@@ -1541,11 +1544,11 @@ function hitForm(pos, tol = 6 / pxPerUnit()) {
     const f = formCache[i]; if (!f.fm || f.n.hidden || S.glyph.layers[f.l].visible === false) continue;
     if (!inIso(f.l, f.p)) continue; // isolation: the rest of the glyph does not take clicks
     // a cutter is only grabbable while it is drawn (show-cutters on, or its group selected)
-    if (f.cut && !cutterVisible(f.l, f.cut)) continue;
+    const edgeOnly = f.cut && !cutterVisible(f.l, f.cut); if (edgeOnly && !(drawLayout?.on && S.tool === 'direct')) continue; // Element takes the edge a cut leaves
     for (const it of [].concat(f.fm.closed ? [f.fm.closed] : [], f.fm.open)) {
       const near = it.getNearestPoint(pt); const dist = near ? near.getDistance(pt) : Infinity;
       if (dist <= tol) return f;
-      if (it.closed !== false && it.contains && it.contains(pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
+      if (!edgeOnly && it.closed !== false && it.contains && it.contains(pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
     }
   }
   if(best || bestCut)return best || bestCut;
@@ -1825,7 +1828,9 @@ listen(cv, 'pointerdown', ev => {
   const f = hitNear(pos, ev);
   if (!f) {
     if(S.tool==='direct') { drag={kind:'area-selection',mode:'marquee',...areaBase(ev,'anchors'),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return; }
-    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); drawLayout?.sync(); } return;
+    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); drawLayout?.sync(); }
+    if (drawLayout?.on) { drag = { kind: 'area-selection', mode: 'marquee', touched: true, from: pos, to: pos }; cv.setPointerCapture(ev.pointerId); }
+    return;
   }
   S.anchor = null;
   if (S.tool === 'direct') {
@@ -1860,7 +1865,7 @@ listen(cv, 'pointerdown', ev => {
   S.selectedAnchors = [];
   if (drawLayout?.on) {
     const picked = { l: f.l, p: S.tool === 'select' ? objectPath(S.glyph.layers[f.l], f.p) : f.p };
-    if (!isSel(picked)) S.sel = [picked];
+    if (!isSel(picked)) S.sel = S.tool === 'direct' ? [picked] : withGroups([picked]);
     renderTree(); renderInspector(); renderSelection(); syncToggles(); startMove(pos, ev); return;
   }
   let target = isoTargetFor(f) || { l: f.l, p: f.p };
@@ -2008,6 +2013,7 @@ function endDrag(ev) {
     $('anchorMarquee')?.remove();
     if(ev?.type!=='pointercancel') {
       const {from,to}=drag;
+      if(drag.touched){selectTouched(from,to);drag=null;return;}
       applyAreaSelection(drag.mode==='lasso'?drag.points:[from,{x:to.x,y:from.y},to,{x:from.x,y:to.y}],drag);
     }
     drag=null;refresh(true);return;
@@ -2274,7 +2280,7 @@ const treeKey = selection => `${selection.l}:${selection.p === null ? 'layer' : 
 const treeRow = selection => root.querySelector(`[data-tree-key="${treeKey(selection)}"]`);
 function cutterAction() {
   const current = primarySel();
-  const wasCutter = current?.p?.length && getParent(current)?.op === 'subtract' && current.p.at(-1) > 0;
+  const wasCutter = current?.p?.length && isCutter(getParent(current), current.p.at(-1));
   const selection = useAsCutter(S.glyph, current);
   if (!selection) { status('A cutter needs another object in the same group to cut.', true); return; }
   S.sel = [selection]; S.iso = null; S.anchor = null; commit(); refresh(true);
@@ -2284,8 +2290,8 @@ function groupMenu(selection, node) {
   menuHeading('Group type');
   for (const type of ['union', 'subtract', 'intersect', 'exclude', 'compound']) {
     menuAction(type.charAt(0).toUpperCase() + type.slice(1), type === 'compound' ? 'path' : type, () => {
-      node.op = type; commit(); refresh(true);
-    }, (node.op || 'union') === type);
+      setGroupOperation(node, type); commit(); refresh(true);
+    }, !node.boolean && (node.op || 'union') === type);
   }
   menuHeading('Group symmetry');
   menuAction(symOn(node.symmetry) ? 'Turn symmetry off' : 'Turn symmetry on', 'flip-h', () => {
@@ -2483,7 +2489,7 @@ function openCanvasMenu(event) {
     menuAction('Duplicate','duplicate',duplicate);menuAction('Delete selected objects','delete',del);
     if(node?.children)groupMenu(selection,node);
     else if(node && node.shape!=='pen')menuAction('Convert to editable path','pen',()=>{const converted=core.toPen(node);if(!converted)return;if(selection.p.length)getParent(selection).children[selection.p.at(-1)]=converted;else layerOf(selection).node=converted;commit();refresh(true);});
-    if(node)menuAction('Use as cutter','cutter',cutterAction,!!selection.p.length && getParent(selection)?.op==='subtract' && selection.p.at(-1)>0,!selection.p.length || getParent(selection)?.children.length<2);
+    if(node)menuAction('Use as cutter','cutter',cutterAction,!!selection.p.length && isCutter(getParent(selection), selection.p.at(-1)),!selection.p.length || getParent(selection)?.children.length<2);
     if(S.sel.length>1)for(const op of ['union','subtract','intersect','exclude'])menuAction(op[0].toUpperCase()+op.slice(1),op,()=>group(op));
     if(node?.component)menuAction('Detach shared instance','ungroup',()=>{delete node.component;commit();refresh(true);});
   } else menuAction('Select all objects','select',()=>{S.sel=S.glyph.layers.map((_,l)=>({l,p:[]}));refresh(true);});
@@ -2515,7 +2521,7 @@ function openTreeMenu(selection, event) {
     }, (layer.paint || 'stroke') === paint);
   }
   if (node && regularEllipse(node,core)) menuAction('Convert to circle/ellipse (4 anchors)','circle',()=>regularizeSelections([selection]));
-  if (node) menuAction('Use as cutter', 'cutter', cutterAction, !!selection.p.length && getParent(selection).op === 'subtract' && selection.p.at(-1) > 0, !selection.p.length || getParent(selection).children.length < 2);
+  if (node) menuAction('Use as cutter', 'cutter', cutterAction, !!selection.p.length && isCutter(getParent(selection), selection.p.at(-1)), !selection.p.length || getParent(selection).children.length < 2);
   componentMenuAction(selection);centerlineMenuAction(selection);fusionMenuAction(selection);libraryLayerMenu(selection);organizeActionsMenu();
   const row = treeRow(selection), bounds = row.getBoundingClientRect();
   openPopup(itemMenu, row, event.type === 'contextmenu' ? event.clientX : bounds.left, event.type === 'contextmenu' ? event.clientY : bounds.bottom, () => treeRow(selection));
@@ -2600,6 +2606,7 @@ function nodeMeta(n) {
   return m;
 }
 function renderTree() {
+  drawLayout?.layers();
   const t = $('tree'); t.innerHTML = '';
   S.glyph.layers.forEach((L, l) => {
     const sL = { l, p: null };
@@ -2616,13 +2623,13 @@ function renderTree() {
     row.ondblclick = () => renameInline(row.querySelector('.name'), L.name || L.id, v => { L.name = v; commit(); refresh(true); });
     wireTreeMenu(row, sL); wireTreeDrag(row, sL);
     t.appendChild(row);
-    const walk = (n, p, depth, isCutter) => {
+    const walk = (n, p, depth, asCutter) => {
       if (!n) return;
       const s = { l, p };
-      const r = document.createElement('div'); r.className = 'tree-row' + (isCutter ? ' cutter' : ''); r.setAttribute('role', 'treeitem'); r.tabIndex = 0;
+      const r = document.createElement('div'); r.className = 'tree-row' + (asCutter ? ' cutter' : ''); r.setAttribute('role', 'treeitem'); r.tabIndex = 0;
       r.setAttribute('aria-selected', isSel(s)); r.style.paddingLeft = (6 + depth * 14) + 'px';
-      const cutTag = isCutter && n.edge === 'open' ? 'clear · ' : '';
-      r.innerHTML = `<button class="eye" aria-pressed="${!n.hidden}" aria-label="Toggle node visibility" title="Visibility">${uiIcon(n.hidden ? 'eye-off' : 'eye')}</button><span class="kind" title="${isCutter ? 'cutter' : n.shape || n.op || 'union'}">${isCutter ? uiIcon('cutter') : kindIcon(n)}</span><span class="name"></span><span class="meta mono">${cutTag + (symOn(n.symmetry) ? 'mirror · ' : '') + (n.from ? 'converted · ' : '') + (n.deform && n.deform.length ? '~' + n.deform.length + ' ' : '') + nodeMeta(n)}</span>${n.children ? isoBtnHTML(s) : ''}`;
+      const cutTag = asCutter && n.edge === 'open' ? 'clear · ' : '';
+      r.innerHTML = `<button class="eye" aria-pressed="${!n.hidden}" aria-label="Toggle node visibility" title="Visibility">${uiIcon(n.hidden ? 'eye-off' : 'eye')}</button><span class="kind" title="${asCutter ? 'cutter' : n.shape || n.op || 'union'}">${asCutter ? uiIcon('cutter') : kindIcon(n)}</span><span class="name"></span><span class="meta mono">${cutTag + (symOn(n.symmetry) ? 'mirror · ' : '') + (n.from ? 'converted · ' : '') + (n.deform && n.deform.length ? '~' + n.deform.length + ' ' : '') + nodeMeta(n)}</span>${n.children ? isoBtnHTML(s) : ''}`;
       if (!inIso(l, p)) r.classList.add('dim');
       if (n.children) wireIso(r, s);
       r.querySelector('.name').textContent = nodeLabel(n);
@@ -2631,7 +2638,7 @@ function renderTree() {
       r.ondblclick = () => renameInline(r.querySelector('.name'), nodeLabel(n), v => { n.name = v; commit(); refresh(true); });
       wireTreeMenu(r, s); wireTreeDrag(r, s);
       t.appendChild(r);
-      if (n.children) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, n.op === 'subtract' && i > 0));
+      if (n.children) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, isCutter(n, i)));
     };
     walk(L.node, [], 1, false);
   });
@@ -2689,7 +2696,7 @@ function combineBlocker(nodes) {
 function group(op) {
   const nodes = S.sel.filter(s => s.p !== null);
   if (!nodes.length) { status('Select one or more forms first (⇧-click to add to the selection).', true); return; }
-  if (nodes.length === 1 && getNode(nodes[0]).children) { getNode(nodes[0]).op = op; commit(); refresh(true); status(`Group set to ${op}.`); return; }
+  if (nodes.length === 1 && getNode(nodes[0]).children) { setGroupOperation(getNode(nodes[0]), op); commit(); refresh(true); status(`Group set to ${op}.`); return; }
   const l = nodes[0].l, blocked = combineBlocker(nodes);
   if (blocked) { status(blocked, true); return; }
   if (nodes.length === 1 && nodes[0].p.length === 0) {
@@ -2708,8 +2715,8 @@ function ungroup() {
   if (!n || !n.children) { status('Select a boolean group to ungroup.', true); return; }
   if (!s.p.length) {
     if (n.children.length === 1) { layerOf(s).node = n.children[0]; commit(); refresh(true); return; }
-    if ((n.op || 'union') === 'union') { status('This is already the layer root union.', true); return; }
-    n.op = 'union'; commit(); refresh(true); status('Root changed to union (a layer keeps one root).'); return;
+    if (isUnion(n)) { status('This is already the layer root union.', true); return; }
+    setGroupOperation(n, 'union'); commit(); refresh(true); status('Root changed to union (a layer keeps one root).'); return;
   }
   const par = getParent(s); const i = s.p[s.p.length - 1];
   par.children.splice(i, 1, ...n.children);
@@ -2766,11 +2773,12 @@ function duplicate() {
 }
 function del() {
   if (!S.sel.length) return;
-  const list = S.sel.slice().sort((a, b) => (b.l - a.l) || ((b.p || []).length - (a.p || []).length) || (JSON.stringify(b.p) > JSON.stringify(a.p) ? 1 : -1));
+  const list = S.sel.slice().sort((a, b) => (b.l - a.l) || ((b.p || []).length - (a.p || []).length) || ((b.p?.at(-1) ?? 0) - (a.p?.at(-1) ?? 0)));
   for (const s of list) {
     if (s.p === null || s.p.length === 0) S.glyph.layers.splice(s.l, 1);
     else { const par = getParent(s); if (par) par.children.splice(s.p[s.p.length - 1], 1); }
   }
+  S.glyph.layers = S.glyph.layers.filter(layer => !layer.node?.boolean || layer.node.children.length); // a Boolean group without shapes is gone
   S.sel = []; commit(); refresh(true);
 }
 function nudge(dx, dy) {
@@ -2966,9 +2974,10 @@ function cutterSection(g, s, n) {
   const par = getParent(s);
   if (par && par.children.length > 1) {
     const toggle = smallBtn('Use as cutter', cutterAction, 'Toggle cutter or normal geometry', 'cutter');
-    toggle.setAttribute('aria-pressed', String(par.op === 'subtract' && s.p.at(-1) > 0)); g.appendChild(toggle);
+    toggle.setAttribute('aria-pressed', String(isCutter(par, s.p.at(-1)))); g.appendChild(toggle);
   }
-  if (!par || par.op !== 'subtract' || s.p[s.p.length - 1] === 0) return;
+  if (par?.boolean && operationOf(par, s.p.at(-1))) field(g, 'operation', operationOf(par, s.p.at(-1)), v => { setOperation(par, s.p.at(-1), v); }, { options: OPERATIONS });
+  if (!par || !isCutter(par, s.p.at(-1))) return;
   sub(g, 'Cutter');
   field(g, 'edge', n.edge === 'open' ? 'open (clearance)' : 'drawn', v => { if (v.startsWith('open')) n.edge = 'open'; else delete n.edge; }, { options: ['drawn', 'open (clearance)'] });
   const fi = field(g, 'group fillet r', par.fillet || 0, v => { if (v > 0) par.fillet = r4(v); else delete par.fillet; }, { step: 0.05, key: 'fillet' });
@@ -3149,11 +3158,11 @@ function renderInspector() {
   field(g, 'name', n.name || '', v => { if (v) n.name = v; else delete n.name; }, { text: true });
   if(L.paint!=='fill'&&(L.strokeWidth!=null||L.endRounding!=null)){sub(g,'Stroke end rounding (layer)');endRoundingFields(g,L);}
   if (n.children) {
-    field(g, 'boolean', n.op || 'union', v => { n.op = v; }, { options: ['union', 'subtract', 'intersect', 'exclude', 'compound'] });
+    field(g, 'boolean', n.op || 'union', v => { setGroupOperation(n, v); }, { options: ['union', 'subtract', 'intersect', 'exclude', 'compound'] });
     if (n.op === 'compound') field(g, 'fill rule', n.fillRule || 'nonzero', v => { if (v === 'evenodd') n.fillRule = v; else delete n.fillRule; }, { options: ['nonzero', 'evenodd'] });
     const p = document.createElement('div'); p.className = 'wide lbl';
     p.textContent = n.op === 'compound' ? 'One filled outline made of every child path, like an SVG path with several subpaths: counters come from each path\'s drawn direction (nonzero) or from nesting (evenodd). Imported fill glyphs use this, one pen per subpath.'
-      : (n.op === 'subtract' ? 'First child minus every later child. ' : n.op === 'intersect' ? 'Overlap of all children. ' : n.op === 'exclude' ? 'Even-odd of all children. ' : 'All children merged. ') + 'Open forms (lines, arcs, open pen paths) pass through unions and are clipped by subtract / intersect.';
+      : (n.boolean ? 'Each child has its own operation on the ones before it; choosing one here gives it to all. ' : n.op === 'subtract' ? 'First child minus every later child. ' : n.op === 'intersect' ? 'Overlap of all children. ' : n.op === 'exclude' ? 'Even-odd of all children. ' : 'All children merged. ') + 'Open forms (lines, arcs, open pen paths) pass through unions and are clipped by subtract / intersect.';
     g.appendChild(p);
     if (n.op === 'subtract') {
       sub(g, 'Clean-up (on the result)');
@@ -3681,7 +3690,7 @@ function symmetryTarget() {
 function syncToggles() {
   $('proximityMergeBtn').setAttribute('aria-pressed', String(!!S.proximityMerge));
   const selection = primarySel();
-  const cutter = !!selection?.p?.length && getParent(selection)?.op === 'subtract' && selection.p.at(-1) > 0;
+  const cutter = !!selection?.p?.length && isCutter(getParent(selection), selection.p.at(-1));
   $('makeCutterBtn').setAttribute('aria-pressed', String(cutter));
   root.querySelectorAll('[data-snap]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.snap === S.snap)));
   const target = symmetryTarget();
@@ -4201,10 +4210,95 @@ function changeThickness(by) {
 /** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
   const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
-  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
   addLayer(false); return S.glyph.layers.at(-1).id;
 }
+/** objects as selections; an object of a plain group brings the whole group */
+function withGroups(objects) {
+  const ids = new Set(objects.map(s => S.glyph.layers[s.l].group?.id).filter(Boolean)), out = [];
+  S.glyph.layers.forEach((layer, l) => {
+    const paths = listsItems(layer) ? itemsOf(layer).map((_, i) => [i]) : [[]];
+    for (const p of paths) { const s = { l, p }; if (ids.has(layer.group?.id) || objects.some(other => same(other, s))) out.push(s); }
+  });
+  return out;
+}
+/** the Object tool's box: every visible object it touches */
+function selectTouched(from, to) {
+  $('anchorMarquee')?.remove();
+  const box = new paper.Path.Rectangle({ from: [from.x, from.y], to: [to.x, to.y], insert: false }), touched = [];
+  if (Math.hypot(to.x - from.x, to.y - from.y) * pxPerUnit() > 6) for (const form of formCache) {
+    if (!form.fm || form.n.hidden || S.glyph.layers[form.l].visible === false) continue;
+    const paths = [...(form.fm.closed ? form.fm.closed.children || [form.fm.closed] : []), ...form.fm.open];
+    if (paths.some(path => box.bounds.contains(path.bounds) || path.intersects(box))) touched.push({ l: form.l, p: objectPath(S.glyph.layers[form.l], form.p) });
+  }
+  box.remove(); S.sel = withGroups(touched); S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform';
+  renderTree(); renderInspector(); renderSelection(); syncToggles();
+}
+/** the selected whole objects, or null when a part of one is selected */
+function pickedObjects() {
+  const nodes = new Set();
+  for (const s of S.sel) {
+    const layer = S.glyph.layers[s.l]; if (!layer?.node) return null;
+    if (s.p === null) { for (const item of itemsOf(layer)) nodes.add(item); continue; }
+    if (s.p.length !== objectPath(layer, s.p).length) return null;
+    nodes.add(getNode(s));
+  }
+  return [...nodes];
+}
+function canGroup() {
+  const nodes = pickedObjects(); if (!nodes || nodes.length < 2) return false;
+  const layers = S.glyph.layers.filter(layer => itemsOf(layer).some(item => nodes.includes(item))), id = layers[0].group?.id; // one whole group is grouped already
+  return !(id && layers.every(layer => layer.group?.id === id) && S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf).length === nodes.length);
+}
+/** changes layers or groups through change(glyph); what it returns, or the same nodes as before, stays selected */
+function changeLayers(change) {
+  if (S.tool === 'pen') finishPen();
+  const before = clone(S.glyph), picked = S.sel.map(s => s.p === null ? itemsOf(S.glyph.layers[s.l]) : [getNode(s)]).flat(), result = change(S.glyph);
+  if (!result) return null;
+  if (S.glyph.layers.length > 128) { S.glyph = before; refresh(true); status('This icon has too many layers for that.', true); return null; }
+  S.sel = (Array.isArray(result) ? result : picked).map(node => locate(S.glyph, node)).filter(Boolean); S.anchor = null; S.selectedAnchors = [];
+  commit(); refresh(true); return result;
+}
+const groupNodes = id => S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf);
+/** true when a shape lies fully inside the closed shapes below it */
+function insideOthers(node, below) {
+  const shape = core.form(node, []), others = below.map(other => core.form(other, []).closed).filter(Boolean);
+  if (!shape.closed || !others.length) return false;
+  const area = item => (item.children || [item]).reduce((sum, path) => sum + Math.abs(path.area), 0);
+  return others.some(other => { const rest = shape.closed.subtract(other); return area(rest) < 1e-3 && area(shape.closed) < area(other) - 1e-3; });
+}
+const pictures = new Map();
+/** a small picture of one row of the Layers panel */
+function rowPicture(row) {
+  const layers = leafRows(row).map(({ l, node }) => ({ ...S.glyph.layers[l], visible: true, node: { op: 'union', children: [{ ...node, hidden: false }] } }));
+  const key = JSON.stringify([layers, S.glyph.symmetry, S.glyph.weight, S.glyph.setStyle, S.rt.weight]);
+  if (!pictures.has(key)) { if (pictures.size > 300) pictures.clear(); let picture = ''; try { picture = core.toSVG({ ...S.glyph, layers }, { size: 28 }); } catch {} pictures.set(key, picture); }
+  return pictures.get(key);
+}
+const layerActions = {
+  rows: () => layerRows(S.glyph), rowPicture, canGroup,
+  isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
+  select(row, several) {
+    const own = leafRows(row).map(({ l, p }) => ({ l, p })), on = layerActions.isSelected(row), all = S.sel.flatMap(s => s.p === null ? itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })) : [s]);
+    S.sel = !several ? own : on ? all.filter(s => !own.some(other => same(other, s))) : [...all, ...own.filter(s => !all.some(other => same(other, s)))];
+    S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
+  },
+  toggle: row => changeLayers(glyph => { toggleRow(glyph, row); return true; }),
+  move: (siblings, from, to) => changeLayers(glyph => moveRow(glyph, siblings, from, to, core.rawBounds)),
+  group: () => changeLayers(glyph => { const nodes = pickedObjects(), id = nodes && groupObjects(glyph, nodes, core.rawBounds); return id && groupNodes(id); }),
+  canChange: row => !!row.id || canSeparate(S.glyph, row.node),
+  ungroup: row => changeLayers(glyph => { const id = row.id || booleanOff(glyph, row.node, core.rawBounds); if (!id) return null; const nodes = groupNodes(id); ungroupLayers(glyph, id); return nodes; }),
+  /** returns what the group is now: a node when Boolean is on, an id when it is off */
+  boolean(row, on) {
+    let now = null;
+    changeLayers(glyph => { now = on ? booleanOn(glyph, row.id, insideOthers) : booleanOff(glyph, row.node, core.rawBounds); return now && (on ? [now] : groupNodes(now)); });
+    if (!now) status(on ? 'These shapes mirror differently, so they cannot work on each other.' : 'This group cannot be taken apart here.', true);
+    return now;
+  },
+  operation: (row, operation) => changeLayers(() => setOperation(row.list, row.p.at(-1), operation)),
+};
 drawLayout = createDrawLayout({ root, S, listen, api: {
+  ...layerActions,
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();

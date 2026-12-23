@@ -1,4 +1,5 @@
 /** The iPad draw layout: when it is on, and what its controls do. The editor supplies the actions; see `api` in editor.js. */
+import { createDrawLayers } from './draw-layers.js';
 import { createDrawList } from './draw-list.js';
 
 export const PREVIEW_SIZES = [16, 20, 24, 32];
@@ -44,11 +45,13 @@ export function createDrawLayout({ root, S, listen, api }) {
   const back = names => { while (visited.length && (!names.has(visited.at(-1)) || visited.at(-1) === S.glyph.name)) visited.pop(); return visited.at(-1) ?? null; };
   const goTo = name => { if (name !== S.glyph.name) visited.push(S.glyph.name); api.open(name); };
   const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo });
+  const layers = createDrawLayers({ root, listen, api });
+  let layersOf = null;
   const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
 
   const actions = {
     icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
-    previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, full: () => choose('full'),
+    previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, full: () => choose('full'),
     object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'),
     mirror: api.mirror, paint: api.paint, original: api.original, guides: api.guides, fit: api.fit,
     delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
@@ -87,6 +90,8 @@ export function createDrawLayout({ root, S, listen, api }) {
       if (picked) { $('drawWeight').textContent = picked.weight == null ? '–' : picked.weight.toFixed(1); button('thinner').disabled = button('thicker').disabled = picked.weight == null; }
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
+    /** the selection or the shapes changed */
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); } layers.render(); button('group').hidden = !api.canGroup(); },
     view() { button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
     save(message) { $('drawSave').hidden = !message; $('drawSave').textContent = message || ''; },
   };

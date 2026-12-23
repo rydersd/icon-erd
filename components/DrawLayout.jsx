@@ -1,6 +1,7 @@
 // The iPad draw layout's own controls. Like the shell it keeps no state: src/draw-layout.js wires and updates them.
 const PATHS = {
   icons: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
+  layers: <><path d="M12 4l9 5-9 5-9-5z" /><path d="M3 14l9 5 9-5" /></>,
   previous: <path d="M15 5l-7 7 7 7" />,
   next: <path d="M9 5l7 7-7 7" />,
   undo: <path d="M9 4L4 9l5 5M4 9h10a5 5 0 0 1 0 10h-3" />,
@@ -34,6 +35,7 @@ export function DrawLayout() {
       <Bar action="undo" label="Undo" />
       <Bar action="redo" label="Redo" />
       <button type="button" data-draw="full">All tools</button>
+      <button type="button" data-draw="layers" aria-label="Layers" aria-expanded="false" aria-controls="drawLayers"><Icon name="layers" /></button>
     </div>
     <div className="draw-rail" role="group" aria-label="Drawing">
       <Tool action="object" label="Object" />
@@ -56,8 +58,13 @@ export function DrawLayout() {
         <Bar action="thinner" label="Thinner" />
         <output id="drawWeight" />
         <Bar action="thicker" label="Thicker" />
+        <button type="button" data-draw="group" hidden>Group</button>
       </div>
     </div>
+    <section className="draw-layers" id="drawLayers" aria-label="Layers" hidden>
+      <header><h2>Layers</h2><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>
+      <div className="draw-rows" id="drawRows" />
+    </section>
     <div className="draw-scrim" id="drawScrim" hidden />
     <section className="draw-list" id="drawList" role="dialog" aria-label="Icons" tabIndex={-1} hidden>
       <header>

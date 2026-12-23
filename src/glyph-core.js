@@ -2,6 +2,7 @@ import {resolveFusionLayer} from './proximity-fusion.js';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
+import {isMixed,operationOf} from './boolean-ops.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
 export function createGlyphCore(paper) {
   'use strict';
@@ -369,11 +370,42 @@ export function createGlyphCore(paper) {
     if (item.children) return new paper.CompoundPath({ children: item.children.map(p => filletCurves(p, r)), insert: false, fillRule: 'nonzero' });
     return filletCurves(item, r);
   }
+  /** open paths cut by, or kept inside, a closed shape */
+  function trimOpen(paths, shape, method) {
+    return paths.flatMap(p => openParts(p[method](shape, { trace: false })).map(q => { if (p.data.cap) q.data.cap = p.data.cap; return q; }));
+  }
+  /** a clearance cut removes outline without drawing an edge of its own, so the closed result becomes open strokes */
+  function clearOutline(closed, open, clear, cap) {
+    const trimmed = [];
+    for (const p0 of closed ? (closed.children ? closed.children.slice() : [closed]) : []) {
+      // open the loop first (trace:false on a closed path is ambiguous in paper.js); joinOpen re-welds the seam
+      const p = p0.clone(); p.closed = false; p.add(new paper.Segment(p0.firstSegment.point, p0.firstSegment.handleIn, null));
+      for (const q of openParts(p.subtract(clear, { trace: false }))) { if (cap) q.data.cap = cap; trimmed.push(q); }
+    }
+    return { closed: null, open: [...trimmed, ...trimOpen(open, clear, 'subtract')] };
+  }
+  /** a group whose shapes have operations of their own: each works on the result of those below it */
+  function evalMixed(n, kids) {
+    let { closed, open } = kids[0]; const clears = [];
+    for (let i = 1; i < kids.length; i++) {
+      const shape = kids[i].closed, operation = operationOf(n, i);
+      if (operation === 'join' || operation === 'exclude') open = open.concat(kids[i].open);
+      if (!shape) continue;
+      if (operation === 'cut' && n.children[i].edge === 'open') { clears.push(shape); continue; }
+      if (operation === 'join') closed = uniteAll([closed, shape]);
+      else if (operation === 'exclude') closed = closed ? closed.exclude(shape) : shape;
+      else { const method = operation === 'cut' ? 'subtract' : 'intersect'; closed = closed && closed[method](shape); open = trimOpen(open, shape, method); }
+      if (isEmpty(closed)) closed = null;
+    }
+    if (closed && +n.fillet > 0) closed = fillet(closed, +n.fillet);
+    return clears.length ? clearOutline(closed, open, uniteAll(clears), n.cap) : { closed, open };
+  }
   function evalRaw(n) {
     if (!n || n.hidden) return EMPTY();
     if (n.shape) return evalShape(n);
     const kids = (n.children || []).map(evalNode);
     if (!kids.length) return EMPTY();
+    if (isMixed(n)) return evalMixed(n, kids);
     switch (n.op) {
       case 'subtract': {
         // Cutters are children[1..]. A cutter with edge:'open' is a clearance cutter: it removes outline
@@ -391,15 +423,7 @@ export function createGlyphCore(paper) {
           for (const q of cutter ? openParts(p.subtract(cutter, { trace: false })) : [p.clone()]) { if (cap) q.data.cap = cap; open.push(q); }
         }
         if (clear) {
-          const outline = closed ? (closed.children ? closed.children.slice() : [closed]) : [];
-          const trimmed = [];
-          for (const p0 of outline) {
-            // open the loop first (trace:false on a closed path is ambiguous in paper.js); joinOpen re-welds the seam
-            const p = p0.clone(); p.closed = false; p.add(new paper.Segment(p0.firstSegment.point, p0.firstSegment.handleIn, null));
-            for (const q of openParts(p.subtract(clear, { trace: false }))) { if (n.cap) q.data.cap = n.cap; trimmed.push(q); }
-          }
-          for (const p of open) { const cap = p.data.cap; for (const q of openParts(p.subtract(clear, { trace: false }))) { if (cap) q.data.cap = cap; trimmed.push(q); } }
-          return { closed: null, open: trimmed };
+          return clearOutline(closed, open, clear, n.cap);
         }
         return { closed, open };
       }
