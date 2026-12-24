@@ -58,7 +58,10 @@ import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, 
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
-import { carryVariants, keepWork, knowDrawings, onNewDrawing, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
+import { knowDrawings, onNewDrawing } from './drawing-store.js';
+import { addFrame, inbetween, keyframes, moveFrame, removeFrame, setAnimated, setTiming, showFrame, still, switches } from './icon-animation.js';
+import { createKeyframeStrip } from './keyframe-strip.js';
+import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
 import { createVariantStrip } from './variant-strip.js';
 import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
@@ -159,6 +162,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let keyframeStrip = null, playing = null; // the keyframes under the variants; see keyframe-strip.js
 let variantStrip = null; // the variants under the drawing; see variant-strip.js
 let drawLayout = null; // the iPad draw layout; see draw-layout.js
 let gesture = null; // the press that owns the canvas; see beginGesture
@@ -174,6 +178,7 @@ function setSaveState(state, detail) {
   el.title = state === 'saved' ? 'Every edit is kept in this browser (IndexedDB) and survives a reload. Export to move them elsewhere.' : (detail ? String(detail.message || detail) : '');
 }
 function thumbFor(g) {
+  g = standing(g);
   try { return core.toSVG(g, g === S.glyph && S.resolved.length ? { size: 24, resolved: S.resolved } : { size: 24 }); } catch (e) { return ''; }
 }
 function queueSave(name) {
@@ -3614,7 +3619,7 @@ function renderVariantPreviews() {
     $('approvePreviewSolid').disabled=approved||source.variantFamily?.status==='needs-review';
     $('approvePreviewSolid').onclick=()=>{const at=idx(source.name);if(at<0||source.variantFamily?.status==='needs-review')return;if(sourceSignature(S.lib[at],core)!==signature){refresh(true);status('Source changed; review the updated solid first.',true);return;}if(S.cur!==at)loadGlyph(at);S.glyph.solidReview={recipe,status:'approved',stale:false,sourceSignature:signature,reason:'Owner approved current solid preview'};commit();renderLibrary();refresh(true);};
   }catch(error){$('solidPreviewStatus').textContent=`Solid unavailable: ${error.message}`;}
-  try{const size=outputSize(),designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined,variants=variantGlyphs([S.glyph],S.lib,core,output,{evaluate});for(const glyph of variants)figure($('exportPreview'),core.toSVG(glyph,{mode:'baked',weight:designspace?strokeWeight(glyph):S.rt.weight,cap:S.rt.cap,join:S.rt.join,size,useColorTokens:true}),`${glyph.name}.svg · ${size} × ${size}`);
+  try{const size=outputSize(),designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined,variants=variantGlyphs([standing(S.glyph)],S.lib.map(standing),core,output,{evaluate});for(const glyph of variants)figure($('exportPreview'),core.toSVG(glyph,{mode:'baked',weight:designspace?strokeWeight(glyph):S.rt.weight,cap:S.rt.cap,join:S.rt.join,size,useColorTokens:true}),`${glyph.name}.svg · ${size} × ${size}`);
     $('exportPreviewStatus').textContent=`${output?.variant||'source'} · ${OUTPUT_PROFILES[output?.profile||'interface'].label} · ${output?.sizes?.join(', ')||size}px. SVG color tokens use their fallback colors here. Single downloads use the first variant; ZIP includes all.`;
   }catch(error){$('exportPreviewStatus').textContent=`Export blocked: ${error.message}`;}
   variantPreviewCache={key};
@@ -3625,7 +3630,7 @@ function renderPreviews() {
   root.setProperty('--icon-stroke-linecap', S.rt.cap);
   root.setProperty('--icon-stroke-linejoin', S.rt.join);
   if (drawLayout?.on) { drawLayout.previews(); return; } // the panels below are closed; leaving the layout draws them
-  renderVariantPreviews();
+  if (!playing) renderVariantPreviews();
   const output=S.libraryProperties?.output;let previews=[{glyph:S.glyph,resolved:S.resolved}];
 
   const sizes=output?.profile==='menu-bar'?output.sizes:SIZES;
@@ -3958,7 +3963,7 @@ function refresh(full) {
   S.resolved = core.resolve(S.glyph,S.rt);
   const errs = S.resolved.filter(r => r.error);
   if (errs.length) status('Geometry error in ' + errs.map(e => e.id).join(', ') + ': ' + errs[0].error, true);
-  renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();
+  renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();keyframeStrip?.render();
   if (full) { renderTree(); renderInspector(); }
   $('hdrName').textContent = S.glyph.name;
   const style = S.libraryProperties ? tokenStyle(S.libraryProperties) : S.glyph.setStyle || {};
@@ -4295,7 +4300,7 @@ $('copyBtn').onclick = async () => {
 };
 $('importBtn').onclick = () => { closeExportSheet(); requestLibraryImport(io.value, 'pasted JSON'); };
 const outputSize=()=>{const output=S.libraryProperties?.output;return output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : S.glyph.exportSize || 24;};
-const outputGlyph=(size=outputSize())=>{const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined;return variantGlyphs([S.glyph],S.lib,core,output,{evaluate})[0];};
+const outputGlyph=(size=outputSize())=>{const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,evaluate=designspace?glyph=>atSize(glyph,designspace,pointSize(output?.profile,size)):undefined;return variantGlyphs([standing(S.glyph)],S.lib.map(standing),core,output,{evaluate})[0];};
 const bakedSVG = (useColorTokens=false) => {const glyph=outputGlyph();return core.toSVG(glyph, { mode: 'baked', weight:S.libraryProperties?.designspace?strokeWeight(glyph):S.rt.weight, cap: S.rt.cap, join: S.rt.join,size:outputSize(),useColorTokens });};
 $('downloadSvg').onclick = () => {try{if (penDraft) finishPen();const glyph=outputGlyph();downloadBlob(`${glyph.name.replace(/[^a-z0-9_-]+/gi,'-')}.svg`, new Blob([bakedSVG(true)], { type: 'image/svg+xml' })); closeExportSheet(); status('Downloaded SVG.');}catch(error){status(error.message,true);} };
 $('downloadPng').onclick = async () => {
@@ -4309,9 +4314,9 @@ async function exportLibrary(scope) {
   if (!glyphs.length) { status('No glyphs to export.', true); return; }
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
   try {
-    const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,renderGlyphs=variantGlyphs(glyphs,S.lib,core,output),outputAt=size=>output ? (output.profile==='custom'?size:pointSize(output.profile,size)) : size;
+    const output=S.libraryProperties?.output,designspace=S.libraryProperties?.designspace,still=S.lib.map(standing),renderGlyphs=variantGlyphs(glyphs.map(standing),still,core,output),outputAt=size=>output ? (output.profile==='custom'?size:pointSize(output.profile,size)) : size;
     const svgForGlyph=glyph=>core.toSVG(glyph,{mode:'baked',weight:strokeWeight(glyph),size:output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : glyph.exportSize || 24,useColorTokens:true});
-    const variantCache=new Map(),sizeSVG=designspace?(glyph,size)=>{const source=glyph.generatedFrom?S.lib.find(candidate=>candidate.name===glyph.generatedFrom)||glyph:glyph,evaluate=candidate=>atSize(candidate,designspace,outputAt(size)),key=`${source.name}\u0000${size}`;if(!variantCache.has(key))variantCache.set(key,variantGlyphs([source],S.lib,core,output,{evaluate}));const evaluated=variantCache.get(key).find(candidate=>candidate.name===glyph.name),rendered=evaluated||evaluate(source);return core.toSVG(rendered,{mode:'baked',weight:strokeWeight(rendered),size,useColorTokens:true});}:undefined;
+    const variantCache=new Map(),sizeSVG=designspace?(glyph,size)=>{const source=glyph.generatedFrom?still.find(candidate=>candidate.name===glyph.generatedFrom)||glyph:glyph,evaluate=candidate=>atSize(candidate,designspace,outputAt(size)),key=`${source.name}\u0000${size}`;if(!variantCache.has(key))variantCache.set(key,variantGlyphs([source],still,core,output,{evaluate}));const evaluated=variantCache.get(key).find(candidate=>candidate.name===glyph.name),rendered=evaluated||evaluate(source);return core.toSVG(rendered,{mode:'baked',weight:strokeWeight(rendered),size,useColorTokens:true});}:undefined;
     const data = await libraryZIP(libraryDocument(glyphs, scope, ORIG, S.components,S.libraryProperties), svgForGlyph, { structure: $('exportStructure').value, root: $('exportRoot').value, includeSVG: $('exportSVGs').checked,renderGlyphs,includePNG:$('exportPNGs').checked,sizeSVG,rasterize:async(svg,size)=>new Uint8Array(await (await svgToPNG(svg.replace(/var\(--[\w-]+,\s*(#[0-9a-f]{6})\)/gi,'$1'),size)).arrayBuffer()) });
     downloadBlob(`glyph-library-${scope}-${stamp}.zip`, new Blob([data], { type: 'application/zip' }));
     closeExportSheet();
@@ -4812,7 +4817,7 @@ function todaysDrawing(glyph) { const next = tokenColored(glyph); projectCompone
 const variantsReady = () => { if (guidedRepair?.active) return false; if (gesture) cancelGesture(); finishPen(); return true; };
 variantStrip = createVariantStrip({ root, listen, api: {
   state: () => ({ ...shownVariants(S.glyph), count: slotCount(S.glyph), drawn: isDrawn(S.glyph) }),
-  picture: variantPicture, current: () => { const svg = isDrawn(S.glyph) ? thumbFor(S.glyph) : ''; return { key: svg, svg }; },
+  picture: variantPicture, current: () => { const [first] = S.glyph.animation?.at ? keyframes(S.glyph).list : []; if (first) return variantPicture(first); const svg = isDrawn(S.glyph) ? thumbFor(S.glyph) : ''; return { key: svg, svg }; },
   save(slot) {
     if (!variantsReady() || !isDrawn(S.glyph)) return;
     const over = shownVariants(S.glyph).saved.some(entry => entry.slot === slot), next = saveVariant(S.glyph, slot); if (next === S.glyph) return;
@@ -4821,11 +4826,60 @@ variantStrip = createVariantStrip({ root, listen, api: {
   show(id) {
     if (!variantsReady()) return;
     const next = showVariant(S.glyph, id); if (next === S.glyph) return;
-    S.glyph = todaysDrawing(next); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; penHover = null; penCloseHover = null; grabHover = null;
-    S.rt.weight = strokeWeight(S.glyph); if (S.glyph.strokeCap) S.rt.cap = S.glyph.strokeCap; if (S.glyph.strokeJoin) S.rt.join = S.glyph.strokeJoin;
-    commit(); renderAll(); status('');
+    showDrawing(next);
   },
 } });
+/** another drawing of this icon comes on the canvas */
+function showDrawing(next) {
+  S.glyph = todaysDrawing(next); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; penHover = null; penCloseHover = null; grabHover = null;
+  S.rt.weight = strokeWeight(S.glyph); if (S.glyph.strokeCap) S.rt.cap = S.glyph.strokeCap; if (S.glyph.strokeJoin) S.rt.join = S.glyph.strokeJoin;
+  commit(); renderAll(); status('');
+}
+// ---------- keyframes of an animated icon ----------
+/** the icon as it stands still, whichever keyframe is on the canvas */
+function standing(glyph) { const next = still(glyph); return next === glyph ? glyph : todaysDrawing(clone(next)); }
+const changeKeyframes = change => { if (!variantsReady()) return; const next = change(S.glyph); if (next !== S.glyph) showDrawing(next); };
+let switching = { of: '', list: [] };
+keyframeStrip = createKeyframeStrip({ root, listen, api: {
+  drawn: () => isDrawn(S.glyph),
+  state() {
+    const state = keyframes(S.glyph); if (!state?.on) return state;
+    const of = JSON.stringify([S.glyph.layers, S.glyph.symmetry, S.glyph.animation]); if (switching.of !== of) switching = { of, list: switches(S.glyph) };
+    return { ...state, switching: switching.list };
+  },
+  picture(index) {
+    const { list, at } = keyframes(S.glyph); if (index !== at) return variantPicture(list[index]);
+    let svg = ''; try { svg = core.toSVG(S.glyph, { size: 24, resolved: S.resolved }); } catch {} return { key: svg, svg };
+  },
+  animate: on => { stopPlaying(); changeKeyframes(glyph => setAnimated(glyph, on)); },
+  show: index => { stopPlaying(); changeKeyframes(glyph => showFrame(glyph, index)); },
+  add: () => { stopPlaying(); changeKeyframes(addFrame); },
+  remove: () => { stopPlaying(); changeKeyframes(removeFrame); },
+  move: (from, to) => { stopPlaying(); changeKeyframes(glyph => moveFrame(glyph, from, to)); },
+  timing(change) { if (!variantsReady()) return; S.glyph = setTiming(S.glyph, change); commit(); refresh(false); },
+  play: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); },
+} });
+function startPlaying() {
+  playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true);
+  const step = time => {
+    if (!S.glyph.animation?.on) { stopPlaying(); return; }
+    const { seconds, repeat } = S.glyph.animation, through = Math.max(0, time - playing.start) / 1000 / seconds;
+    if (!repeat && through >= 1) { stopPlaying(); return; }
+    showMoment(inbetween(S.glyph, through % 1, { steps: matchMedia('(prefers-reduced-motion: reduce)').matches })); playing.frame = requestAnimationFrame(step);
+  };
+  playing.frame = requestAnimationFrame(step);
+}
+/** draws one moment of the animation; the icon itself is back before anything else runs */
+function showMoment(glyph) {
+  const { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show } = S, weight = S.rt.weight;
+  try {
+    Object.assign(S, { glyph: todaysDrawing(clone(glyph)), sel: [], iso: null, anchor: null, selectedAnchors: [], sourceAnchor: null, show: { ...show, forms: false, points: false, cutters: false, original: false } });
+    S.rt.weight = strokeWeight(S.glyph); S.resolved = core.resolve(S.glyph, S.rt); renderCanvas(); renderPreviews();
+  } finally { Object.assign(S, { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show }); S.rt.weight = weight; }
+}
+function stopPlaying() { if (!playing) return; cancelAnimationFrame(playing.frame); playing = null; keyframeStrip.playing(false); refresh(true); }
+// touching anything but the row, or a key outside it, goes back to the drawing first
+for (const type of ['pointerdown', 'keydown']) listen(root, type, event => { if (playing && !keyframeStrip.row.contains(event.target)) stopPlaying(); }, true);
 drawLayout = createDrawLayout({ root, S, listen, api: {
   ...layerActions,
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
@@ -4865,7 +4919,7 @@ const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) retu
 resizeObserver.observe(cv);
 
 appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),getColors:()=>libraryColors().colors,listColorTokens,status});
-const repairLocked=[...root.querySelectorAll('#componentsPanel,#tokenNotice,#variants,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
+const repairLocked=[...root.querySelectorAll('#componentsPanel,#tokenNotice,#variants,#keyframes,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
 function repairWorking(glyph){S.glyph=clone(glyph);S.sel=[];S.selectedAnchors=[];S.anchor=null;S.sourceAnchor=null;S.iso=null;penDraft=null;penHover=null;penCloseHover=null;S.rt.weight=strokeWeight(S.glyph);S.rt.cap=S.glyph.strokeCap||'round';S.rt.join=S.glyph.strokeJoin||'round';}
 const fusionDialog=createFusionDialog({root,core,getGlyph:()=>S.glyph,apply:(selection,recipe)=>{getNode({...selection,p:selection.p||[]}).fusion=recipe;commit();refresh(true);renderLibrary();},status});
 const shapeCenterline=createShapeCenterline({root,core,getGlyph:()=>S.glyph,apply:layer=>{S.glyph.layers.push(layer);S.iso=null;S.sel=[{l:S.glyph.layers.length-1,p:null}];S.anchor=null;S.selectedAnchors=[];commit();refresh(true);},status});

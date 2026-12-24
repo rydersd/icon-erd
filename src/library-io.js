@@ -6,6 +6,7 @@ import {validateLibraryProperties} from './library-tokens.js';
 import {validateOutput} from './library-output.js';
 import {validateTokenNames} from './color-tokens.js';
 import {readVariants,withDrawings} from './icon-variants.js';
+import {readAnimation} from './icon-animation.js';
 // Versioned JSON interchange; no dependency on the DOM, storage, or a particular icon vendor.
 import { ensureLayerNames } from './layer-tree.js';
 import { OPERATIONS, isUnion } from './boolean-ops.js';
@@ -149,7 +150,9 @@ export function normalizeGlyph(input) {
     }
   }
   if (glyph.variants != null) { glyph.variants = readVariants(glyph, normalizeGlyph); if (!glyph.variants.saved.length && !glyph.variants.now) delete glyph.variants; } else delete glyph.variants;
-  return ensureLayerNames(glyph);
+  ensureLayerNames(glyph);
+  if (glyph.animation != null) glyph.animation = readAnimation(glyph, normalizeGlyph); else delete glyph.animation;
+  return glyph;
 }
 
 export function parseLibrary(text) {

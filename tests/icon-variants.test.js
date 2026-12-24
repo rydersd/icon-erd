@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carryVariants, keepWork, onNewDrawing, saveVariant, shownVariants, showVariant, slotCount, SLOTS } from '../src/icon-variants.js';
+import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, SLOTS } from '../src/icon-variants.js';
+import { onNewDrawing } from '../src/drawing-store.js';
 import { libraryDocument, normalizeGlyph, parseLibraryArchive } from '../src/library-io.js';
 
 const box = (w, more = {}) => ({ name: 'home', group: 'Places', layers: [{ id: 'a', name: 'a', node: { op: 'union', children: [{ shape: 'rect', x: 2, y: 2, w, h: 4 }] } }], ...more });

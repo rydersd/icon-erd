@@ -177,7 +177,19 @@ export function WorkbenchShell() {
           <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gLayers"></g><g id="gStroke" pointerEvents="none"></g><g id="gErase" pointerEvents="none" opacity=".8"></g><use id="gKeyOver" href="#gKey" pointerEvents="none"></use><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
         </svg>
       </div></div>
-      <div className="variants" id="variants" role="group" aria-label="Variants"><span className="variants-title" aria-hidden="true">Variants</span><div className="variant-cells" id="variantCells"></div></div>
+      <div className="variants" id="variants" role="group" aria-label="Variants"><span className="variants-title" aria-hidden="true">Variants</span><div className="variant-cells" id="variantCells"></div><span className="spacer"></span><button type="button" className="strip-text" id="animatedToggle" aria-pressed="false" title="Gives this icon keyframes">Animated</button></div>
+      <div className="variants" id="keyframes" role="group" aria-label="Keyframes" hidden>
+        <span className="variants-title" aria-hidden="true">Keyframes</span>
+        <button type="button" className="strip-control" id="playKeyframes" aria-label="Play" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path className="play" d="M8 5l11 7-11 7z" /><path className="stop" d="M7 7h10v10H7z" /></svg></button>
+        <div className="variant-cells" id="keyframeCells"></div>
+        <button type="button" className="strip-control" id="addKeyframe" aria-label="Add keyframe" title="Adds a copy of this keyframe after it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+        <span className="spacer"></span>
+        <button type="button" className="strip-control" id="removeKeyframe" aria-label="Remove keyframe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg></button>
+        <button type="button" className="strip-control" id="shorterKeyframes" aria-label="Shorter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg></button>
+        <output id="keyframeSeconds" aria-label="Length"></output>
+        <button type="button" className="strip-control" id="longerKeyframes" aria-label="Longer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg></button>
+        <button type="button" className="strip-text" id="repeatKeyframes" aria-pressed="true">Repeat</button>
+      </div>
       <div className="canvas-tools view-controls" aria-label="View controls">
         <Button className="btn icon" id="showToggle" aria-label="Show view controls" title="Show" aria-haspopup="dialog" aria-controls="showPalette" aria-expanded="false" data-icon-ui="eye"></Button>
         <div className="floating-panel show-palette" id="showPalette" role="dialog" aria-label="Show overlays" hidden>
