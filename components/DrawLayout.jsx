@@ -124,10 +124,19 @@ export function DrawLayout() {
           <button type="button" data-filter="drawn" aria-pressed="false">Drawn</button>
           <button type="button" data-filter="all" aria-pressed="false">All</button>
         </div>
+        <div className="draw-filter draw-arrange" id="drawArrange" role="group" aria-label="Arrange by" hidden>
+          <button type="button" data-arrange="function" aria-pressed="true">Function</button>
+          <button type="button" data-arrange="media" aria-pressed="false">Media</button>
+        </div>
         <p id="drawProgress" />
       </header>
       <div className="draw-tiles" id="drawTiles" />
     </section>
+    <div className="icon-sheet" id="iconSheet" role="menu" aria-label="Icon actions" tabIndex={-1} hidden>
+      <h2 />
+      <div className="sheet-items" role="none" />
+      <form hidden><input type="text" aria-label="Icon name" autoComplete="off" autoCapitalize="sentences" spellCheck={false} enterKeyHint="done" /><button type="submit">Save</button><p role="alert" /></form>
+    </div>
     <div className="draw-top draw-pastebar" id="pasteBar" role="group" aria-label="Picture" hidden>
       <span className="draw-kinds" id="pasteModes" role="group" aria-label="What a drag does">
         <button type="button" data-paste="move" aria-pressed="true">Move</button>

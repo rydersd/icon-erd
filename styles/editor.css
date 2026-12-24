@@ -657,6 +657,25 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-filter { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; border-radius: 10px; background: var(--panel-2); }
 .draw-filter button { color: var(--text-2); font-size: 13px; }
 .draw-filter button[aria-pressed="true"] { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--border-strong); }
+.draw-filter.draw-arrange { grid-template-columns: repeat(2, 1fr); }
+.draw-arrange[hidden] { display: none; }
+.draw-heading { position: sticky; top: -8px; z-index: 1; grid-column: 1 / -1; display: flex; margin: 0 -8px; padding: 0 8px; background: var(--bg); }
+.draw-list .draw-tiles .draw-heading button { flex: 0 0 44px; flex-direction: row; justify-content: center; min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 18px; }
+.draw-list .draw-tiles .draw-heading [data-fold] { flex: 1; justify-content: flex-start; min-width: 0; text-align: left; font-size: 14px; font-weight: 600; }
+.draw-heading small { font-weight: 400; }
+.draw-heading [aria-expanded="false"] { color: var(--text-2); }
+.icon-sheet { position: fixed; z-index: 20; width: 264px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 10px 32px rgb(0 0 0 / .25); outline: 0; }
+.icon-sheet[hidden], .icon-sheet form[hidden] { display: none; }
+.icon-sheet h2 { margin: 0; padding: 8px 10px; overflow: hidden; color: var(--text-2); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.icon-sheet button { display: block; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font-size: 15px; text-align: left; touch-action: manipulation; }
+.icon-sheet button:active { background: var(--panel-2); }
+.icon-sheet button:disabled { color: var(--text-3); }
+.icon-sheet button.danger { color: var(--danger); }
+.icon-sheet button small { display: block; color: var(--text-2); font-size: 12px; }
+.icon-sheet form { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 0 4px 4px; }
+.icon-sheet input { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--panel); color: inherit; font-size: 16px; -webkit-user-select: text; user-select: text; }
+.icon-sheet form button { width: auto; font-weight: 600; }
+.icon-sheet form p { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 12px; }
 .draw-tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 8px; padding: 8px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .draw-tiles p { grid-column: 1 / -1; padding: 16px 4px; }
 .draw-list .draw-tiles button { display: flex; flex-direction: column; align-items: center; gap: 6px; height: auto; min-height: 112px; padding: 8px 6px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; line-height: 1.25; touch-action: pan-y; }

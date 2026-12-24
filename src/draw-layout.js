@@ -48,7 +48,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   const visited = [];
   const back = names => { while (visited.length && (!names.has(visited.at(-1)) || visited.at(-1) === S.glyph.name)) visited.pop(); return visited.at(-1) ?? null; };
   const goTo = name => { if (name !== S.glyph.name) visited.push(S.glyph.name); api.open(name); };
-  const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo });
+  const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo, hold: api.holdIcon });
   const layers = createDrawLayers({ root, listen, api });
   const paste = createPasteView({ root, listen, api: { ...api.pasted, on: () => on, ready() { list.close(false); openMirror(false); closeArray(); if (layers.open) actions.layers(); api.pasted.ready(); } } });
   let layersOf = null, arrayOpen = false, mirrorOpen = false;
@@ -121,7 +121,7 @@ export function createDrawLayout({ root, S, listen, api }) {
 
   return {
     get on() { return on; }, get arrayOpen() { return on && arrayOpen; }, get mirrorOpen() { return on && mirrorOpen; }, array: syncArray, get pasting() { return paste.on; }, key: paste.key,
-    update,
+    update, closeList: () => list.close(false), listChanged: list.changed,
     /** the state of every control, from the editor's */
     sync() {
       if (!on || !S.glyph) return;

@@ -58,8 +58,9 @@ import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, 
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
-import { knowDrawings, onNewDrawing } from './drawing-store.js';
-import { addFrame, inbetween, keyframes, moveFrame, removeFrame, setAnimated, setTiming, showFrame, still, switches } from './icon-animation.js';
+import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
+import { addFrame, inbetween, keyframes, moveFrame, removeFrame, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
+import { createIconSheet } from './icon-sheet.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
 import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
 import { createVariantStrip } from './variant-strip.js';
@@ -162,6 +163,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let iconSheet = null; // what a hold on an icon offers; see icon-sheet.js
 let keyframeStrip = null, playing = null, moment = false; // the keyframes under the variants; see keyframe-strip.js
 let variantStrip = null; // the variants under the drawing; see variant-strip.js
 let drawLayout = null; // the iPad draw layout; see draw-layout.js
@@ -1792,9 +1794,12 @@ const restsAt = (from, ev) => Math.hypot(ev.clientX - from.x, ev.clientY - from.
 function releaseHold() { if (!held) return; const { timer, remove } = held; clearTimeout(timer); held = null; if (remove) renderSelection(); }
 function watchHold(ev) {
   releaseHold();
-  if (!drawLayout?.on || !drag || gesture?.id !== ev.pointerId || !['pen', 'direct'].includes(S.tool) || ev.altKey || ev.shiftKey || guidedRepair?.active) return;
-  if (!['stroke', 'move', 'anchor', 'anchors'].includes(drag.kind) && !(drag.kind === 'handle' && drag.h.kind === 'pt' && drag.h.ai != null)) return;
-  const pos = pointAt(ev), at = litAt(pos, ev); if (!at || at.action === 'close') return;
+  if (!drawLayout?.on || gesture?.id !== ev.pointerId || ev.altKey || ev.shiftKey || guidedRepair?.active) return;
+  const pos = pointAt(ev), points = drag && ['pen', 'direct'].includes(S.tool) && (['stroke', 'move', 'anchor', 'anchors'].includes(drag.kind) || drag.kind === 'handle' && drag.h.kind === 'pt' && drag.h.ai != null), at = points && litAt(pos, ev);
+  if (!at || at.action === 'close') {
+    if (ev.pointerType === 'touch' && !penDraft && !handleAt(toUnits(ev), ev)) held = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pos, drag, timer: setTimeout(() => { cancelGesture(); iconSheet.show(S.glyph.name, ev.clientX, ev.clientY); }, HOLD) };
+    return;
+  }
   held = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pos, drag, timer: setTimeout(() => pressHeld(ev), HOLD) };
 }
 function pressHeld(ev) {
@@ -4907,7 +4912,34 @@ function showMoment(glyph, canvas = false) {
 function stopPlaying() { if (!playing) return; cancelAnimationFrame(playing.frame); playing = null; keyframeStrip.playing(false); refresh(true); }
 // touching anything but the row, or a key outside it, goes back to the drawing first
 for (const type of ['pointerdown', 'keydown']) listen(root, type, event => { if (playing && !keyframeStrip.row.contains(event.target)) stopPlaying(); }, true);
+// ---------- an icon as a whole: copy, paste, duplicate, rename ----------
+let copiedIcon = null;
+const iconNamed = name => name === S.glyph.name ? S.glyph : S.lib[idx(name)];
+const openIcon = name => { finishPen(); if (name !== S.glyph.name) selectLibraryIcon(name, {}); };
+iconSheet = createIconSheet({ root, listen, api: {
+  about(name) { const glyph = iconNamed(name), drawn = isDrawn(glyph); return { copied: copiedIcon, drawn, copyable: drawn || !!glyph.redrawReference, removable: !glyph.source?.meaning && S.lib.length > 1 }; },
+  taken: name => idx(name) >= 0,
+  copy(name) { finishPen(); const glyph = iconNamed(name); copiedIcon = { name, drawing: isDrawn(glyph) ? clone(wholeDrawing(glyph)) : null, original: glyph.redrawReference ? clone(glyph.redrawReference) : null }; },
+  /** the drawing that was there goes to a free variant, so a paste never loses one */
+  paste(name) {
+    if (!copiedIcon) return; openIcon(name); drawLayout.closeList(); const { drawing, original } = copiedIcon;
+    if (!drawing) { S.glyph.redrawReference = clone(original); commit(); renderAll(); return; }
+    const kept = shownVariants(S.glyph), taken = new Set(kept.saved.map(({ slot }) => slot)); let glyph = S.glyph, slot = 0; while (taken.has(slot)) slot++;
+    if (isDrawn(glyph) && !kept.from) { glyph = saveVariant(glyph, slot); delete glyph.variants.from; } // the canvas gets another drawing
+    showDrawing({ ...iconOf(glyph), ...clone(drawing) });
+  },
+  /** a new icon, empty or like another one; it is the app's own only once it gets a key */
+  create({ like, group, tags }) {
+    finishPen(); const from = like && clone(iconNamed(like)), glyph = from || { ...TEMPLATES.blank(), provenance: 'hand-built', ...(group ? { group } : {}), ...(tags ? { tags: [...tags] } : {}) }, base = like ? `${like} copy` : 'New icon';
+    if (glyph.source) { delete glyph.source.meaning; delete glyph.source.locations; } delete glyph.published;
+    let name = base, n = 1; while (idx(name) >= 0) name = `${base} ${++n}`; glyph.name = name; ensureLayerNames(glyph);
+    const at = like ? idx(like) + 1 : S.lib.length; S.lib.splice(at, 0, glyph); if (S.cur >= at) S.cur++; renderLibrary(); selectLibraryIcon(name, {}); storeCurrent(); drawLayout.listChanged(); return name;
+  },
+  rename(name, next) { openIcon(name); S.glyph.name = next; commit(); refresh(true); drawLayout.listChanged(); },
+  async remove(name) { finishPen(); librarySelection.clear(); librarySelection.add(name); await deleteLibraryIcons(); drawLayout.listChanged(); },
+} });
 drawLayout = createDrawLayout({ root, S, listen, api: {
+  holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
   ...layerActions,
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
@@ -4920,7 +4952,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   },
   icons() {
     const icons = new Map(S.lib.map(glyph => [glyph.name, glyph])); icons.set(S.glyph.name, S.glyph);
-    return [...$('lib').querySelectorAll('.lib-item')].map(button => icons.get(button.dataset.name)).filter(Boolean).map(glyph => ({ name: glyph.name, drawn: isDrawn(glyph), original: !!glyph.redrawReference }));
+    return [...$('lib').querySelectorAll('.lib-item')].map(button => icons.get(button.dataset.name)).filter(Boolean).map(glyph => ({ name: glyph.name, drawn: isDrawn(glyph), original: !!glyph.redrawReference, group: glyph.group?.trim(), tags: glyph.tags }));
   },
   matches: (name, query) => libMatches(S.lib[idx(name)], query, 'all'),
   picture(name) {
@@ -4962,7 +4994,7 @@ $('insetReviewBtn').onclick=()=>{setPlace('icon');insetReview.open().catch(error
 
 // ---------- boot: saved edits applied, then the last-open glyph (or camera) loaded ----------
 window.__gw = { S, core, refresh, group, addShape, commit, setTool, setOrigin, getNode, fullMatrix, loadGlyph, idx, paintUI, isoEnter, isoExit,
-  revert, flushSaves, linkFormGroup, findSharedForms:()=>findSharedForms(S.lib,core), exportLibrary, importLibraryText, withDrawings, isEdited, EDITS, ORIG, ready: false };
+  revert, flushSaves, linkFormGroup, findSharedForms:()=>findSharedForms(S.lib,core), exportLibrary, importLibraryText, withDrawings, isEdited, EDITS, ORIG, queueSave, saveHistory, ready: false };
 const ready = (async () => {
   await loadSaved();
   if (disposed) return;

@@ -54,7 +54,7 @@ test('search looks in every icon, whatever the filter, by name and tag', async (
 
 test('every control in the list is at least 44 px and only the icons scroll', async ({ page }) => {
   await boot(page, Array.from({ length: 200 }, (_, i) => todo(`icon ${i}`))); await button(page, 'Icon list').tap();
-  const small = await sheet(page).evaluate(e => [...e.querySelectorAll('button,input')].filter(b => { const r = b.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length); expect(small).toBe(0);
+  const small = await sheet(page).evaluate(e => [...e.querySelectorAll('button,input')].filter(b => b.offsetParent).filter(b => { const r = b.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).length); expect(small).toBe(0);
   const list = page.locator('#drawTiles'); expect(await list.evaluate(e => [e.scrollHeight > e.clientHeight, e.scrollWidth <= e.clientWidth])).toEqual([true, true]); expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
   expect(await tiles(page).evaluateAll(all => all.filter(e => e.querySelector('svg path')).length)).toBeLessThan(80); // pictures are made as they come into view
   await list.evaluate(e => e.scrollTo(0, e.scrollHeight)); await expect(tiles(page).last().locator('svg path').first()).toBeAttached();
