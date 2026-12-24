@@ -287,9 +287,14 @@ textarea { height: auto; padding: 6px; width: 100%; resize: vertical; font-famil
 .variants button.strip-text { width: auto; padding: 0 10px; font-size: 13px; }
 .variants button.strip-text[aria-pressed="true"] { border-color: var(--accent); }
 .variants button.strip-control svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.variants select { flex: 0 0 auto; width: 80px; height: 44px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--canvas-bg); color: var(--text); font-size: 13px; }
+/* the row scrolls before a tile gets too narrow to tap */
+#keyframes { gap: 6px; overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#keyframes .variants-title { display: none; }
+#keyframeCells { flex: 0 1 auto; min-width: 112px; }
 #playKeyframes path { fill: currentColor; }
 #playKeyframes[aria-pressed="false"] .stop, #playKeyframes[aria-pressed="true"] .play { display: none; }
-#keyframeSeconds { min-width: 36px; margin: 0 -8px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+#keyframeSeconds { flex: 0 0 auto; min-width: 36px; margin: 0 -4px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 .variants button.lifted { z-index: 1; box-shadow: 0 4px 12px rgb(0 0 0 / .25); }
 .variants button[data-switches]::before { content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .canvas-wrap:has(> .stage[hidden]) ~ .variants, .workbench[data-paste] .variants { display: none; }

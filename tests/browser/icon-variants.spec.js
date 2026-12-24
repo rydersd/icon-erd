@@ -21,7 +21,7 @@ for (const [name, viewport, touch] of [['full editor', { width: 1500, height: 10
   test.use({ viewport, hasTouch: touch });
   test('the strip sits under the drawing, with Now and seven slots', async ({ page }) => {
     await boot(page);
-    await expect(strip(page).getByRole('button')).toHaveCount(8); await expect(now(page)).toHaveAttribute('aria-pressed', 'true');
+    await expect(strip(page).locator('[data-variant]')).toHaveCount(8); await expect(strip(page).getByRole('button')).toHaveCount(9); await expect(now(page)).toHaveAttribute('aria-pressed', 'true');
     const canvas = await page.locator('#canvas').boundingBox(), band = await strip(page).boundingBox(), tiles = await strip(page).getByRole('button').evaluateAll(all => all.map(tile => { const { width, height, right } = tile.getBoundingClientRect(); return { width, height, inside: right <= innerWidth }; }));
     expect(band.y).toBeGreaterThanOrEqual(canvas.y + canvas.height - 1); expect(band.y + band.height).toBeLessThanOrEqual(viewport.height);
     for (const tile of tiles) { expect(tile.width).toBeGreaterThanOrEqual(44); expect(tile.height).toBeGreaterThanOrEqual(44); expect(tile.inside).toBe(true); }

@@ -15,7 +15,7 @@ const waves = () => draw(addFrame(draw(addFrame(setAnimated(icon(), true)), 14))
 
 test('switching on makes the drawing keyframe 1, and an untouched icon switches back to what it was', () => {
   const on = setAnimated(icon(), true); assert.deepEqual(ys(on), [10]); assert.equal(keyframes(on).on, true);
-  assert.deepEqual([keyframes(on).seconds, keyframes(on).repeat], [0.9, true]); assert.deepEqual(setAnimated(on, false), icon());
+  assert.deepEqual([keyframes(on).seconds, keyframes(on).repeat], [0.9, 'loop']); assert.deepEqual(setAnimated(on, false), icon());
 });
 
 test('a new keyframe is a copy after the current one, and each keeps its own drawing', () => {
@@ -38,9 +38,11 @@ test('the still icon is keyframe 1, whichever is on the canvas', () => {
   const glyph = waves(); assert.equal(y(still(glyph)), 10); const plain = icon(); assert.equal(still(plain), plain);
 });
 
-test('parts move in a straight line between keyframes, and back to the first when it repeats', () => {
+test('parts move in a straight line between keyframes, then on to the first again, back the way they came, or only once', () => {
   const glyph = waves(); assert.equal(y(inbetween(glyph, 0)), 10); assert.equal(y(inbetween(glyph, 1 / 6)), 12); assert.equal(y(inbetween(glyph, .5)), 16); assert.equal(y(inbetween(glyph, 5 / 6)), 14);
-  const once = setTiming(glyph, { repeat: false }); assert.equal(y(inbetween(once, .5)), 14); assert.equal(y(inbetween(once, 1)), 18);
+  const once = setTiming(glyph, { repeat: 'once' }); assert.equal(y(inbetween(once, .5)), 14); assert.equal(y(inbetween(once, 1)), 18);
+  const back = setTiming(glyph, { repeat: 'back' }); assert.deepEqual([0, .25, .5, .75, 1].map(at => y(inbetween(back, at))), [10, 14, 18, 14, 10]); assert.equal(y(inbetween(glyph, 1)), 10);
+  const single = setAnimated(icon(), true); for (const repeat of ['loop', 'back', 'once']) assert.equal(y(inbetween(setTiming(single, { repeat }), .4)), 10);
   assert.equal(y(inbetween(glyph, .5, { steps: true })), 14, 'without motion it steps');
 });
 
@@ -53,8 +55,37 @@ test('a new handle and a new turn grow from nothing', () => {
 
 test('a part that does not match switches at its keyframe while the others still move', () => {
   let glyph = draw(addFrame(setAnimated(icon(), true)), 14); glyph = structuredClone(glyph); glyph.layers[0].node.children[0] = { shape: 'circle', cx: 5, cy: 5, r: 2 }; glyph.layers.push(layer('spark', line(20)));
-  const half = inbetween(glyph, .25); assert.equal(y(half), 12); assert.equal(half.layers[0].node.children[0].shape, 'rect'); assert.equal(half.layers.length, 2);
+  const half = inbetween(setTiming(glyph, { ease: 'even' }), .25); assert.equal(y(half), 12); assert.equal(half.layers[0].node.children[0].shape, 'rect'); assert.equal(half.layers.length, 2);
   assert.equal(inbetween(glyph, .5).layers.length, 3); assert.deepEqual(switches(glyph), [true, true]);
+});
+
+const path = (pts, more = {}) => icon({ layers: [layer('wave', { shape: 'pen', closed: false, pts, ...more })] });
+const node = glyph => glyph.layers[0].node.children[0];
+/** two keyframes, moved evenly */
+const pair = (from, to) => { const glyph = addFrame(setAnimated(from, true)); return setTiming({ ...glyph, layers: to.layers }, { ease: 'even' }); };
+
+test('a point that only one keyframe has grows out of the line, and the line starts and ends as drawn', () => {
+  const glyph = pair(path([{ x: 0, y: 10 }, { x: 20, y: 10 }]), path([{ x: 0, y: 10 }, { x: 10, y: 2 }, { x: 20, y: 10 }]));
+  assert.deepEqual(switches(glyph), [false, false]); assert.deepEqual(node(inbetween(glyph, .25)).pts.map(({ x, y }) => [x, y]), [[0, 10], [10, 6], [20, 10]]);
+  assert.deepEqual(node(inbetween(glyph, 0)).pts.length, 2); assert.deepEqual(node(inbetween(glyph, .75)).pts.map(({ x, y }) => [x, y]), [[0, 10], [10, 6], [20, 10]]);
+});
+
+test('a curve keeps its shape where a point is put in, and a longer line grows from its end', () => {
+  const curve = [{ x: 0, y: 0, out: [0, 8] }, { x: 12, y: 0, in: [0, 8] }], glyph = pair(path(curve), path([{ x: 0, y: 0, out: [0, 4] }, { x: 6, y: 6, in: [-3, 0], out: [3, 0] }, { x: 12, y: 0, in: [0, 4] }]));
+  const start = node(inbetween(glyph, 1e-6)).pts; assert.deepEqual(start.map(({ x, y }) => [+x.toFixed(2), +y.toFixed(2)]), [[0, 0], [6, 6], [12, 0]]); assert.deepEqual(start[1].in.map(value => +value.toFixed(2)), [-3, 0]);
+  const longer = pair(path([{ x: 0, y: 0 }, { x: 5, y: 0 }]), path([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 8 }])); assert.deepEqual(node(inbetween(longer, .25)).pts.map(({ x, y }) => [x, y]), [[0, 0], [5, 0], [5, 4]]);
+});
+
+test('corner tags stay on their points, and copies stay whole numbers', () => {
+  const glyph = pair(path([{ x: 0, y: 10 }, { x: 10, y: 0 }, { x: 20, y: 10 }], { roundingAnchors: [1] }), path([{ x: 0, y: 10 }, { x: 4, y: 7 }, { x: 10, y: 0 }, { x: 20, y: 10 }], { roundingAnchors: [2] }));
+  assert.deepEqual(node(inbetween(glyph, .25)).roundingAnchors, [2]);
+  const array = count => path([{ x: 0, y: 0 }, { x: 5, y: 0 }], { array: { kind: 'row', count, spacing: 4 } }); assert.ok(Number.isInteger(node(inbetween(pair(array(2), array(5)), .2)).array.count));
+});
+
+test('the movement can be even, smooth, start slowly, end slowly or spring', () => {
+  const at = (ease, progress) => y(inbetween(setTiming(waves(), { ease }), progress / 3)) - 10; assert.equal(at('even', .25), 1); assert.equal(at('smooth', .5), 2); assert.ok(at('smooth', .25) < 1); assert.ok(at('in', .5) < 2); assert.ok(at('out', .5) > 2); assert.ok(at('spring', .8) > 4);
+  for (const ease of ['even', 'smooth', 'in', 'out', 'spring']) { assert.equal(at(ease, 0), 0); assert.ok(Math.abs(at(ease, .9999999) - 4) < .001, ease); }
+  assert.equal(keyframes(setAnimated(icon(), true)).ease, 'smooth'); assert.equal(normalizeGlyph(icon({ animation: { frames: [{}], ease: 'odd', repeat: 'odd' } })).animation.ease, 'smooth');
 });
 
 test('length stays between 0.1 and 20 seconds', () => {

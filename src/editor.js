@@ -162,7 +162,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
-let keyframeStrip = null, playing = null; // the keyframes under the variants; see keyframe-strip.js
+let keyframeStrip = null, playing = null, moment = false; // the keyframes under the variants; see keyframe-strip.js
 let variantStrip = null; // the variants under the drawing; see variant-strip.js
 let drawLayout = null; // the iPad draw layout; see draw-layout.js
 let gesture = null; // the press that owns the canvas; see beginGesture
@@ -859,7 +859,8 @@ function handlesFor(n, px) {
 // ---------- canvas ----------
 const cv = $('canvas');
 const resolveRedrawReference = createRedrawReferenceResolver((glyph, runtime) => core.resolve(glyph, runtime));
-function pxPerUnit() { return (cv.clientWidth || 600) / S.view.s; } // the width before the canvas is turned
+/** the width before the canvas is turned, with its fraction of a pixel */
+function pxPerUnit() { return ((S.view.r ? parseFloat(getComputedStyle(cv).width) : cv.getBoundingClientRect().width) || 600) / S.view.s; }
 function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); cv.style.rotate = S.view.r ? `${S.view.r}deg` : ''; $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); drawLayout?.view(); }
 /** the full editor has rulers, and a picture is placed on whole pixels: both need an upright canvas */
 function uprightCanvas() { if (S.view.r) { delete S.view.r; applyView(); } }
@@ -3588,6 +3589,7 @@ function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved) {
   }
   return `<svg class="icon ${extraClass || ''}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${defs.length?`<defs>${defs.join('')}</defs>`:''}${parts.join('')}</svg>`;
 }
+const previewSizes=()=>{const output=S.libraryProperties?.output;return output?.profile==='menu-bar'?output.sizes:SIZES;};
 let variantPreviewCache=null;
 function applySolidConstruction() {
   const source=variantSource(S.glyph,S.lib),at=idx(source.name);if(at<0)return;
@@ -3625,15 +3627,17 @@ function renderVariantPreviews() {
   variantPreviewCache={key};
 }
 function renderPreviews() {
+  if (moment) { renderMomentPreviews(); return; }
+  for (const id of ['drawLight', 'drawDark', 'pvLight', 'pvDark']) $(id)?.style.removeProperty('--icon-stroke-width');
   const root = document.documentElement.style;
   root.setProperty('--icon-stroke-width', S.rt.weight);
   root.setProperty('--icon-stroke-linecap', S.rt.cap);
   root.setProperty('--icon-stroke-linejoin', S.rt.join);
   if (drawLayout?.on) { drawLayout.previews(); return; } // the panels below are closed; leaving the layout draws them
-  if (!playing) renderVariantPreviews();
+  renderVariantPreviews();
   const output=S.libraryProperties?.output;let previews=[{glyph:S.glyph,resolved:S.resolved}];
 
-  const sizes=output?.profile==='menu-bar'?output.sizes:SIZES;
+  const sizes=previewSizes();
   const tiles=previews.map(({glyph,resolved})=>sizes.map(sz=>`<div class="pv">${previewSVG(sz,'',glyph,resolved)}<span>${sz}${previews.length>1 ? (glyph.generatedFrom?' solid':' outline') : ''}</span></div>`).join('')).join('');
   $('pvLight').innerHTML = tiles; $('pvDark').innerHTML = tiles;
   $('pvGrid').classList.toggle('rtl', S.rt.rtl);
@@ -3963,7 +3967,7 @@ function refresh(full) {
   S.resolved = core.resolve(S.glyph,S.rt);
   const errs = S.resolved.filter(r => r.error);
   if (errs.length) status('Geometry error in ' + errs.map(e => e.id).join(', ') + ': ' + errs[0].error, true);
-  renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();keyframeStrip?.render();
+  renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();keyframeStrip?.render();if(keyframeStrip)runPreviews();
   if (full) { renderTree(); renderInspector(); }
   $('hdrName').textContent = S.glyph.name;
   const style = S.libraryProperties ? tokenStyle(S.libraryProperties) : S.glyph.setStyle || {};
@@ -4859,23 +4863,46 @@ keyframeStrip = createKeyframeStrip({ root, listen, api: {
   timing(change) { if (!variantsReady()) return; S.glyph = setTiming(S.glyph, change); commit(); refresh(false); },
   play: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); },
 } });
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+/** the real-size previews run by themselves while an animated icon is on the canvas; they wait while a drag needs the time */
+let previewTimer = null; const previewStart = performance.now(), PREVIEW_STEP = 33, PREVIEW_REST = .8;
+const previewsMove = () => { const { animation } = S.glyph; return !!animation?.on && animation.frames.length > 1 && !lessMotion.matches; };
+function runPreviews() {
+  if (previewTimer || !previewsMove()) return;
+  previewTimer = setTimeout(() => requestAnimationFrame(time => {
+    previewTimer = null; if (disposed || !previewsMove()) return;
+    if (!playing && !gesture && !penDraft && !guidedRepair?.active) {
+      const { seconds, repeat } = S.glyph.animation, length = seconds + (repeat === 'once' ? PREVIEW_REST : 0), at = Math.max(0, time - previewStart) / 1000 % length;
+      showMoment(inbetween(S.glyph, at / seconds));
+    }
+    runPreviews();
+  }), PREVIEW_STEP);
+}
+listen(lessMotion, 'change', () => { refresh(false); runPreviews(); });
+/** only the real-size tiles: the controls around them keep the values of the icon */
+function renderMomentPreviews() {
+  const boxes = drawLayout?.on ? [$('drawLight'), $('drawDark')] : [$('pvLight'), $('pvDark')];
+  for (const box of boxes) box.style.setProperty('--icon-stroke-width', S.rt.weight);
+  if (drawLayout?.on) { drawLayout.previews(); return; }
+  const tiles = previewSizes().map(size => `<div class="pv">${previewSVG(size)}<span>${size}</span></div>`).join(''); for (const box of boxes) box.innerHTML = tiles;
+}
 function startPlaying() {
   playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true);
   const step = time => {
     if (!S.glyph.animation?.on) { stopPlaying(); return; }
     const { seconds, repeat } = S.glyph.animation, through = Math.max(0, time - playing.start) / 1000 / seconds;
-    if (!repeat && through >= 1) { stopPlaying(); return; }
-    showMoment(inbetween(S.glyph, through % 1, { steps: matchMedia('(prefers-reduced-motion: reduce)').matches })); playing.frame = requestAnimationFrame(step);
+    if (repeat === 'once' && through >= 1) { stopPlaying(); return; }
+    showMoment(inbetween(S.glyph, through % 1, { steps: lessMotion.matches }), true); playing.frame = requestAnimationFrame(step);
   };
   playing.frame = requestAnimationFrame(step);
 }
 /** draws one moment of the animation; the icon itself is back before anything else runs */
-function showMoment(glyph) {
+function showMoment(glyph, canvas = false) {
   const { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show } = S, weight = S.rt.weight;
   try {
     Object.assign(S, { glyph: todaysDrawing(clone(glyph)), sel: [], iso: null, anchor: null, selectedAnchors: [], sourceAnchor: null, show: { ...show, forms: false, points: false, cutters: false, original: false } });
-    S.rt.weight = strokeWeight(S.glyph); S.resolved = core.resolve(S.glyph, S.rt); renderCanvas(); renderPreviews();
-  } finally { Object.assign(S, { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show }); S.rt.weight = weight; }
+    S.rt.weight = strokeWeight(S.glyph); S.resolved = core.resolve(S.glyph, S.rt); moment = true; if (canvas) renderCanvas(); renderPreviews();
+  } finally { moment = false; Object.assign(S, { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show }); S.rt.weight = weight; }
 }
 function stopPlaying() { if (!playing) return; cancelAnimationFrame(playing.frame); playing = null; keyframeStrip.playing(false); refresh(true); }
 // touching anything but the row, or a key outside it, goes back to the drawing first
@@ -4967,7 +4994,7 @@ return {
     shapeCenterline.dispose();fusionDialog.dispose();
     guidedRepair?.dispose();
     insetReview?.cancel();
-    abort.abort(); resizeObserver.disconnect(); thumbObserver?.disconnect();
+    clearTimeout(previewTimer); abort.abort(); resizeObserver.disconnect(); thumbObserver?.disconnect();
     clearTimeout(saveTimer);
     if (pendingSave.size && DB.db) flushSaves().finally(() => DB.db?.close());
     else DB.db?.close();

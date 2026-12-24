@@ -30,10 +30,10 @@ const undoSteps = page => page.evaluate(() => window.__gw.S.undo.length);
 const controls = page => page.evaluate(() => [...document.querySelectorAll('button,input,select,textarea,summary,a[href]')].filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width).map(e => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label') || e.textContent, w: r.width, h: r.height, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }));
 
 for (const [name, viewport] of [['landscape', LANDSCAPE], ['portrait', PORTRAIT]]) {
-  test(`an iPad-size touch screen opens the draw layout with at most 19 controls and the variant tiles, each at least 44 px (${name})`, async ({ page }) => {
+  test(`an iPad-size touch screen opens the draw layout with at most 19 controls, the variant tiles and the Animated switch, each at least 44 px (${name})`, async ({ page }) => {
     await page.setViewportSize(viewport); await boot(page);
     await expect(workbench(page)).toHaveAttribute('data-layout', 'draw');
-    const all = await controls(page), tiles = all.filter(c => /^(Now|Variant \d)/.test(c.name)).length; expect(tiles).toBe(8); expect(all.length - tiles).toBeGreaterThan(8); expect(all.length - tiles).toBeLessThanOrEqual(19);
+    const all = await controls(page), tiles = all.filter(c => /^(Now|Variant \d)/.test(c.name)).length; expect(tiles).toBe(8); expect(all.length - tiles).toBeGreaterThan(8); expect(all.length - tiles).toBeLessThanOrEqual(19 + 1);
     for (const c of all) { expect(c.w, c.name).toBeGreaterThanOrEqual(44); expect(c.h, c.name).toBeGreaterThanOrEqual(44); expect(c.inside, c.name).toBe(true); }
     const canvas = await page.locator('#canvas').boundingBox(); expect(canvas.width).toBeGreaterThan(640); expect(Math.abs(canvas.width - canvas.height)).toBeLessThan(2);
     expect(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight])).toEqual([true, true]);

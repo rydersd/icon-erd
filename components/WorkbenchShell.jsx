@@ -188,7 +188,8 @@ export function WorkbenchShell() {
         <button type="button" className="strip-control" id="shorterKeyframes" aria-label="Shorter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" /></svg></button>
         <output id="keyframeSeconds" aria-label="Length"></output>
         <button type="button" className="strip-control" id="longerKeyframes" aria-label="Longer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12" /></svg></button>
-        <button type="button" className="strip-text" id="repeatKeyframes" aria-pressed="true">Repeat</button>
+        <select id="easeKeyframes" aria-label="Movement" defaultValue="smooth"><option value="smooth">Smooth</option><option value="even">Even</option><option value="in">Slow start</option><option value="out">Slow end</option><option value="spring">Spring</option></select>
+        <select id="repeatKeyframes" aria-label="Repeat" defaultValue="loop"><option value="loop">Loop</option><option value="back">Back and forth</option><option value="once">Once</option></select>
       </div>
       <div className="canvas-tools view-controls" aria-label="View controls">
         <Button className="btn icon" id="showToggle" aria-label="Show view controls" title="Show" aria-haspopup="dialog" aria-controls="showPalette" aria-expanded="false" data-icon-ui="eye"></Button>

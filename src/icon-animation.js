@@ -1,8 +1,9 @@
-// Animated icons. `glyph.animation` is { on, seconds, repeat, frames: [id], at }: the drawing on the canvas is keyframe
+// Animated icons. `glyph.animation` is { on, seconds, repeat, ease, frames: [id], at }: the drawing on the canvas is keyframe
 // `at`, and the others are in the drawing store. Keyframe 1 is the icon wherever it stands still.
 import { clone, drawingById, drawingOf, iconOf, keep, keepRead } from './drawing-store.js';
-import { between } from './tween.js';
+import { between, EASES } from './tween.js';
 
+export const REPEATS = ['loop', 'back', 'once'];
 const MOST = 60, SECONDS = [0.1, 20];
 const frameOf = glyph => { const { animation, ...drawing } = drawingOf(glyph); return drawing; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -16,7 +17,7 @@ export function keyframes(glyph) {
     const here = index === animation.at, drawing = here ? frameOf(glyph) : drawingById(id); if (here) at = list.length;
     if (drawing) list.push({ id, drawing });
   });
-  return { on: animation.on, seconds: animation.seconds, repeat: animation.repeat, at, list };
+  return { on: animation.on, seconds: animation.seconds, repeat: animation.repeat, ease: animation.ease, at, list };
 }
 /** the ids of all keyframes; the one on the canvas is stored first if it changed */
 function settled(glyph) {
@@ -26,7 +27,7 @@ function settled(glyph) {
 const onCanvas = (glyph, animation) => ({ ...iconOf(glyph), ...clone(drawingById(animation.frames[animation.at])), animation });
 
 export function setAnimated(glyph, on) {
-  if (!glyph.animation) return on ? { ...glyph, animation: { on: true, seconds: 0.9, repeat: true, at: 0, frames: [keep(frameOf(glyph))] } } : glyph;
+  if (!glyph.animation) return on ? { ...glyph, animation: { on: true, seconds: 0.9, repeat: 'loop', ease: 'smooth', at: 0, frames: [keep(frameOf(glyph))] } } : glyph;
   if (on) return { ...glyph, animation: { ...glyph.animation, on: true } };
   if (keyframes(glyph).list.length < 2) { const { animation, ...rest } = glyph; return rest; }
   return onCanvas(glyph, { ...settled(glyph), on: false, at: 0 });
@@ -46,24 +47,25 @@ export function moveFrame(glyph, from, to) {
   const now = settled(glyph), order = now.frames.map((id, index) => index); if (from === to || !(from in order) || !(to in order)) return glyph;
   order.splice(to, 0, ...order.splice(from, 1)); return { ...glyph, animation: { ...now, at: order.indexOf(now.at), frames: order.map(index => now.frames[index]) } };
 }
-export const setTiming = (glyph, { seconds = glyph.animation.seconds, repeat = glyph.animation.repeat }) => ({ ...glyph, animation: { ...glyph.animation, seconds: within(seconds), repeat } });
+export const setTiming = (glyph, { seconds = glyph.animation.seconds, repeat = glyph.animation.repeat, ease = glyph.animation.ease }) => ({ ...glyph, animation: { ...glyph.animation, seconds: within(seconds), repeat, ease } });
 
 /** the icon as it stands still */
 export function still(glyph) {
   if (!glyph.animation?.at) return glyph;
   const [first] = keyframes(glyph).list; return { ...iconOf(glyph), ...first.drawing };
 }
+/** the keyframes in the order they play: on to the first again, back the way they came, or once */
+const course = (count, repeat) => { const all = Array.from({ length: count }, (_, index) => index); return repeat === 'loop' ? [...all, 0] : repeat === 'back' ? [...all, ...all.slice(0, -1).reverse()] : all; };
 /** the icon at `progress` (0 to 1) through its animation; with `steps`, it goes from keyframe to keyframe */
 export function inbetween(glyph, progress, { steps = false } = {}) {
-  const { list, repeat } = keyframes(glyph), parts = repeat ? list.length : Math.max(1, list.length - 1), place = Math.min(Math.max(progress, 0), 1) * parts;
-  let index = Math.floor(place + 1e-9), t = Math.max(0, place - index); if (repeat) index %= list.length; else if (index >= list.length - 1) { index = list.length - 1; t = 0; }
-  const a = list[index].drawing, b = list[(index + 1) % list.length].drawing;
-  return { ...iconOf(glyph), ...(steps || !t ? a : between(a, b, t).drawing) };
+  const { list, repeat, ease } = keyframes(glyph), order = course(list.length, repeat), place = Math.min(Math.max(progress, 0), 1) * (order.length - 1);
+  const index = Math.floor(place + 1e-9), t = Math.max(0, place - index), a = list[order[index]].drawing, b = list[order[index + 1]]?.drawing;
+  return { ...iconOf(glyph), ...(steps || !t || !b ? a : between(a, b, EASES[ease](t)).drawing) };
 }
 /** for each keyframe: does a part switch, instead of move, on the way to the next one */
 export function switches(glyph) {
   const { list, repeat } = keyframes(glyph);
-  return list.map(({ drawing }, index) => index === list.length - 1 && !repeat ? false : !between(drawing, list[(index + 1) % list.length].drawing, .5).all);
+  return list.map(({ drawing }, index) => index === list.length - 1 && repeat !== 'loop' ? false : !between(drawing, list[(index + 1) % list.length].drawing, .5).all);
 }
 
 /** the drawing without the keyframe that is on view, to compare or to save it */
@@ -95,5 +97,5 @@ export function readAnimation(glyph, check) {
     let read; try { read = checked(drawing); } catch (error) { fail(error.message); }
     frames.push(keepRead(id, read, checked));
   });
-  return { on: input.on !== false, seconds: Number.isFinite(input.seconds) ? within(input.seconds) : 0.9, repeat: input.repeat !== false, at, frames };
+  return { on: input.on !== false, seconds: Number.isFinite(input.seconds) ? within(input.seconds) : 0.9, repeat: REPEATS.includes(input.repeat) ? input.repeat : 'loop', ease: Object.hasOwn(EASES, input.ease) ? input.ease : 'smooth', at, frames };
 }

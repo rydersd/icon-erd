@@ -27,7 +27,7 @@ export function createKeyframeStrip({ root, listen, api }) {
   listen($('playKeyframes'), 'click', () => api.play());
   listen($('addKeyframe'), 'click', () => { api.add(); tiles[api.state().at]?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   listen($('removeKeyframe'), 'click', () => api.remove());
-  listen($('repeatKeyframes'), 'click', () => api.timing({ repeat: !api.state().repeat }));
+  for (const [id, key] of [['repeatKeyframes', 'repeat'], ['easeKeyframes', 'ease']]) listen($(id), 'change', event => api.timing({ [key]: event.target.value }));
   for (const [id, step] of [['shorterKeyframes', -.1], ['longerKeyframes', .1]]) listen($(id), 'click', () => api.timing({ seconds: api.state().seconds + step }));
 
   return {
@@ -35,7 +35,7 @@ export function createKeyframeStrip({ root, listen, api }) {
       const state = api.state(), on = !!state?.on; row.hidden = !on;
       toggle.setAttribute('aria-pressed', String(on)); toggle.disabled = !on && !api.drawn();
       if (!on) return;
-      const { list, at, seconds, repeat, switching } = state;
+      const { list, at, seconds, repeat, ease, switching } = state;
       while (tiles.length < list.length) addTile(); while (tiles.length > list.length) tiles.pop().remove();
       tiles.forEach((tile, index) => {
         const { key, svg } = api.picture(index), art = tile.firstChild; if (art.dataset.key !== key) { art.dataset.key = key; art.innerHTML = svg; }
@@ -44,7 +44,7 @@ export function createKeyframeStrip({ root, listen, api }) {
         tile.title = switching[index] ? 'A part has other points in the next keyframe, so it jumps instead of moving.' : 'Shows this keyframe. Hold and drag to move it.';
       });
       $('removeKeyframe').disabled = list.length < 2; $('playKeyframes').disabled = list.length < 2;
-      $('keyframeSeconds').textContent = `${seconds.toFixed(1)} s`; $('repeatKeyframes').setAttribute('aria-pressed', String(repeat));
+      $('keyframeSeconds').textContent = `${seconds.toFixed(1)} s`; $('repeatKeyframes').value = repeat; $('easeKeyframes').value = ease;
     },
     playing(on) { $('playKeyframes').setAttribute('aria-pressed', String(on)); $('playKeyframes').setAttribute('aria-label', on ? 'Stop' : 'Play'); },
     row,

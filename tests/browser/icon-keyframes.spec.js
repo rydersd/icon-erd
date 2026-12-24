@@ -18,14 +18,14 @@ const undo = page => page.evaluate(() => document.querySelector('#undoBtn').clic
 /** keyframes at 6 and 18, the second on the canvas */
 const two = async page => { await toggle(page).click(); await button(page, 'Add keyframe').click(); await move(page, 18); };
 
-for (const [name, viewport, draw] of [['full editor', { width: 1500, height: 1000 }, false], ['iPad landscape', IPAD, true], ['iPad portrait', PORTRAIT, true]]) test.describe(name, () => {
+for (const [name, viewport, draw] of [['full editor', { width: 1500, height: 1000 }, false], ['a narrow full editor', { width: 1280, height: 720 }, false], ['iPad landscape', IPAD, true], ['iPad portrait', PORTRAIT, true]]) test.describe(name, () => {
   test.use({ viewport, hasTouch: draw });
   test('the row appears under the variants only when the icon is animated, and every control can be reached', async ({ page }) => {
     await boot(page, draw); await expect(row(page)).toBeHidden(); await toggle(page).click(); await expect(row(page)).toBeVisible(); await expect(tiles(page)).toHaveCount(1);
     for (let i = 0; i < 3; i++) await button(page, 'Add keyframe').click(); await expect(tiles(page)).toHaveCount(4);
     const variants = await page.locator('#variants').boundingBox(), band = await row(page).boundingBox(), canvas = await page.locator('#canvas').boundingBox();
     expect(band.y).toBeGreaterThanOrEqual(variants.y + variants.height - 1); expect(band.y + band.height).toBeLessThanOrEqual(viewport.height); expect(canvas.y + canvas.height).toBeLessThanOrEqual(variants.y + 1);
-    for (const box of await page.locator('#animatedToggle, #keyframes button').evaluateAll(all => all.map(one => { const { width, height, left, right } = one.getBoundingClientRect(), band = one.closest('.variants').getBoundingClientRect(); return { width, height, inside: left >= band.left - 1 && right <= band.right + 1 }; }))) { expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44); expect(box.inside).toBe(true); }
+    for (const box of await page.locator('#animatedToggle, #keyframes button, #keyframes select').evaluateAll(all => all.map(one => { if (one.dataset.keyframe) one.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const { width, height, left, right } = one.getBoundingClientRect(), band = one.closest('.variant-cells, .variants').getBoundingClientRect(); return { width, height, inside: left >= band.left - 1 && right <= band.right + 1 }; }))) { expect(box.width).toBeGreaterThanOrEqual(44); expect(box.height).toBeGreaterThanOrEqual(44); expect(box.inside).toBe(true); }
     await toggle(page).click(); await expect(row(page)).toBeHidden();
   });
 });
@@ -45,24 +45,35 @@ test('keyframes move by hold and drag, or with Alt and an arrow, and can be remo
 });
 
 for (const draw of [false, true]) test(`Play moves the drawing and the small previews, and a touch brings the drawing back (${draw ? 'draw layout' : 'full editor'})`, async ({ page }) => {
-  await page.setViewportSize(draw ? IPAD : { width: 1500, height: 1000 }); await boot(page, draw); await two(page); const before = await seen(page), small = page.locator(draw ? '#drawLight' : '#pvLight'), still = await small.innerHTML();
+  await page.setViewportSize(draw ? IPAD : { width: 1500, height: 1000 }); await boot(page, draw); await two(page); const before = await seen(page);
   const saved = await page.evaluate(() => JSON.stringify(window.__gw.S.lib[0])); await button(page, 'Play').click();
-  const drawn = new Set(); for (let i = 0; i < 8; i++) { drawn.add(await seen(page)); await page.waitForTimeout(40); } expect(drawn.size).toBeGreaterThan(3); expect(await small.innerHTML()).not.toBe(still);
+  const drawn = new Set(); for (let i = 0; i < 8; i++) { drawn.add(await seen(page)); await page.waitForTimeout(40); } expect(drawn.size).toBeGreaterThan(3);
   expect(await page.evaluate(() => JSON.stringify(window.__gw.S.lib[0]))).toBe(saved); expect(await y(page)).toBe(18);
   await page.locator('#canvas').click({ position: { x: 8, y: 8 } }); await expect(button(page, 'Play')).toBeVisible(); expect(await seen(page)).toBe(before);
 });
 
-test('without Repeat it plays once, and with less motion it steps from keyframe to keyframe', async ({ page }) => {
+test('set to Once it plays once, and with less motion it steps from keyframe to keyframe', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); await boot(page); await two(page); await button(page, 'Play').click();
   const drawn = new Set(); for (let i = 0; i < 20; i++) { drawn.add(await seen(page)); await page.waitForTimeout(50); } expect(drawn.size).toBe(2);
-  await button(page, 'Stop').click(); await button(page, 'Repeat').click(); for (let i = 0; i < 4; i++) await button(page, 'Shorter').click(); await expect(page.locator('#keyframeSeconds')).toHaveText('0.5 s');
+  await button(page, 'Stop').click(); await page.getByLabel('Repeat').selectOption('once'); for (let i = 0; i < 4; i++) await button(page, 'Shorter').click(); await expect(page.locator('#keyframeSeconds')).toHaveText('0.5 s');
   await button(page, 'Play').click(); await expect(button(page, 'Play')).toBeVisible({ timeout: 2000 }); expect(await y(page)).toBe(18);
 });
 
-test('a part with other points is marked, because it jumps', async ({ page }) => {
+test('a part that got a point still moves, and one that became another shape is marked, because it jumps', async ({ page }) => {
   await boot(page); await two(page); await expect(row(page).locator('[data-switches]')).toHaveCount(0);
-  await page.evaluate(() => { const { S, commit, refresh } = window.__gw; S.glyph.layers[0].node.children[0].pts.push({ x: 22, y: 20 }); commit(); refresh(true); });
+  const change = run => page.evaluate(`{ const { S, commit, refresh } = window.__gw, node = S.glyph.layers[0].node; ${run}; commit(); refresh(true); }`);
+  await change('node.children[0].pts.push({ x: 22, y: 20 })'); await expect(row(page).locator('[data-switches]')).toHaveCount(0);
+  await change('node.children[0] = { shape: "circle", cx: 12, cy: 12, r: 4 }');
   await expect(row(page).locator('[data-switches]')).toHaveCount(2); await expect(tiles(page).first()).toHaveAccessibleName(/jumps/);
+});
+
+for (const draw of [false, true]) test(`the real-size previews loop by themselves while the canvas stays on its keyframe (${draw ? 'draw layout' : 'full editor'})`, async ({ page }) => {
+  await page.setViewportSize(draw ? IPAD : { width: 1500, height: 1000 }); await boot(page, draw); const small = page.locator(draw ? '#drawLight' : '#pvLight'), count = async () => { const all = new Set(); for (let i = 0; i < 8; i++) { all.add(await small.innerHTML()); await page.waitForTimeout(60); } return all.size; };
+  expect(await count()).toBe(1); await toggle(page).click(); expect(await count()).toBe(1); await button(page, 'Add keyframe').click(); await move(page, 18); const canvas = await seen(page);
+  expect(await count()).toBeGreaterThan(3); expect(await seen(page)).toBe(canvas); expect(await small.locator('svg').count()).toBeGreaterThan(3);
+  await page.getByLabel('Repeat').selectOption('back'); expect(await count()).toBeGreaterThan(3); await page.getByLabel('Movement').selectOption('spring'); expect(await page.evaluate(() => window.__gw.S.glyph.animation)).toMatchObject({ repeat: 'back', ease: 'spring' });
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(100); expect(await count()).toBe(1); await page.emulateMedia({ reducedMotion: 'no-preference' }); expect(await count()).toBeGreaterThan(3);
+  await page.evaluate(() => window.__gw.loadGlyph(1)); await page.waitForTimeout(100); expect(await count()).toBe(1);
 });
 
 test('exports and the icon list show keyframe 1, whichever is on the canvas, and it lasts through a reload', async ({ page }) => {
