@@ -1,10 +1,18 @@
 // Match the evaluator's fillet eligibility and use actual curve tangents,
 // retaining the original broken handles when a corner is rounded.
+const pathOf = (node, core) => core.shapeItems({...node,pts:node.pts.map(point=>({...point,r:0}))})[0];
+/** the anchors of a path where it turns, so where a corner can be rounded or cut */
+export function sharpAnchors(node, core) {
+  if (node?.shape !== 'pen' || !node.pts?.length) return [];
+  const path = pathOf(node, core); return node.pts.map((_, index) => index).filter(index => turnAt(node, index, path));
+}
 export function roundableAnchor(node, index, core) {
   if (node?.shape !== 'pen' || !Number.isInteger(index) || !node.pts?.[index]) return null;
+  return turnAt(node, index, pathOf(node, core));
+}
+function turnAt(node, index, path) {
   const count = node.pts.length;
   if (!node.closed && (index === 0 || index === count-1)) return null;
-  const path = core.shapeItems({...node,pts:node.pts.map(point=>({...point,r:0}))})[0];
   if (!path?.curves.length) return null;
   const incoming = path.curves[(index-1+path.curves.length)%path.curves.length];
   const outgoing = path.curves[index%path.curves.length];

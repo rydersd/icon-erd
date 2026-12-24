@@ -1,3 +1,4 @@
+import {isUnion} from './boolean-ops.js';
 import paper from 'paper';
 import {offset,offsetStroke} from 'paperjs-offset';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
@@ -15,7 +16,7 @@ export function fusionTarget(glyph,selection) {
   if(!selection || !glyph.layers[selection.l] || (glyph.layers[selection.l].paint||'stroke')!=='stroke')return null;
   const path=selection.p||[],ancestors=[];let node=glyph.layers[selection.l].node;
   for(const i of path){ancestors.push(node);node=node.children?.[i];if(!node)return null;}
-  if(node.hidden||!node.children?.length||(node.op||'union')!=='union'||ancestors.some(n=>n.hidden||fusionOn(n)||(n.op||'union')!=='union'))return null;
+  if(node.hidden||!node.children?.length||!isUnion(node)||ancestors.some(n=>n.hidden||fusionOn(n)||!isUnion(n)))return null;
   if((node.children||[]).some(n=>fusionGroups(n).length))return null;
   return {node,path,ancestors};
 }
@@ -91,7 +92,7 @@ export function resolveFusionLayer(layer,glyph,layerIndex,raw,core,opts={}) {
     for(const {node,path,ancestors} of groups) {
       validateFusion(node.fusion);
       if(!fusionTarget(glyph,{l:layerIndex,p:path}))throw Error('Nested or incompatible fusion group');
-      if((node.op||'union')!=='union'||ancestors.some(n=>(n.op||'union')!=='union'))throw Error('Fusion groups need union ancestors');
+      if(!isUnion(node)||ancestors.some(n=>!isUnion(n)))throw Error('Fusion groups need union ancestors');
       let isolated=at(frozen,path);at(residual,path).hidden=true;
       for(let i=path.length-1;i>=0;i--){const ancestor=at(frozen,path.slice(0,i));isolated={...ancestor,op:'union',children:[isolated]};}
       const source=core.resolve({...glyph,layers:[{...layer,node:isolated}]},{...opts,skipFusion:true})[0];if(source.error)throw Error(source.error);

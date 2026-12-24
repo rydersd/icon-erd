@@ -41,7 +41,9 @@ test('named library checkpoints restore complete libraries and retain the pre-re
 test('proximity merge also applies during Pen drawing while ordinary drawing remains unchanged when off',async({page})=>{
  await ready(page);await page.evaluate(async()=>{const w=window.__gw;await w.importLibraryText(JSON.stringify({name:'draw-test',layers:[{id:'empty-area',node:{shape:'circle',cx:22,cy:22,r:0.1}}]}),'draw.json');w.S.sel=[];w.setTool('pen');});
  await page.locator('#proximityMergeBtn').click();await page.locator('[data-snap="0"]').click();
- for(const xy of [[3,3],[5,3],[5.1,3]]){const p=await screen(page,...xy);await page.mouse.click(p.x,p.y);}
+ // Within 8 pixels a press takes hold of the anchor, so the merge distance reaches further than that here.
+ await page.evaluate(()=>{const e=document.querySelector('#mergeDistance');e.value=16;e.onchange();});
+ for(const [x,y,past] of [[3,3,0],[5,3,0],[5,3,12]]){const p=await screen(page,x,y);await page.mouse.click(p.x+past,p.y);}
  expect(await page.evaluate(()=>window.__gw.S.glyph.layers.flatMap(l=>l.node.shape==='pen'?[l.node]:l.node.children || []).find(n=>n.shape==='pen').pts.length)).toBe(2);
  await page.locator('#canvas').press('Enter');await page.locator('#undoBtn').click();
  expect(await page.evaluate(()=>window.__gw.S.glyph.layers.flatMap(l=>l.node.shape==='pen'?[l.node]:l.node.children || []).find(n=>n.shape==='pen').pts[1].x)).toBe(5);

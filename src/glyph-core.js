@@ -2,6 +2,9 @@ import {resolveFusionLayer} from './proximity-fusion.js';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
+import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
+import {arrayMatrices} from './array.js';
+import {cornerOf} from './corner-treatment.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
 export function createGlyphCore(paper) {
   'use strict';
@@ -308,6 +311,25 @@ export function createGlyphCore(paper) {
   }
   /** Untransformed bounds of a node's own geometry (in its parent's space) as [x,y,w,h]. */
   function rawBounds(n) { const b = resultBounds(evalRaw(n)); return b ? [b.x, b.y, b.width, b.height] : null; }
+  const arrayOf = node => (arrayMatrices(node?.array) || [[1, 0, 0, 1, 0, 0]]).map(m => new paper.Matrix(...m));
+  function applyArray(r, array) {
+    const places = arrayMatrices(array); if (!places) return r;
+    const closed = [], open = [];
+    for (const place of places.map(m => new paper.Matrix(...m))) {
+      if (r.closed) { const copy = r.closed.clone(); copy.transform(place); closed.push(copy); }
+      for (const line of r.open) { const copy = line.clone(); copy.transform(place); copy.data = { ...line.data }; open.push(copy); }
+    }
+    // Only copies that can touch are united; the rest lie beside each other.
+    const groups = [];
+    for (const copy of closed) {
+      const near = groups.filter(group => group.some(other => other.bounds.expand(.02).intersects(copy.bounds)));
+      for (const group of near.slice(1)) { near[0].push(...group); groups.splice(groups.indexOf(group), 1); }
+      if (near.length) near[0].push(copy); else groups.push([copy]);
+    }
+    const united = groups.map(group => group.length > 1 ? uniteAll(group) : group[0]).filter(item => item && !isEmpty(item));
+    const all = united.length > 1 ? new paper.CompoundPath({ children: united.flatMap(item => item.children ? item.children.slice() : [item]), insert: false }) : united[0];
+    return { closed: all || null, open: joinOpen(dedupeOpen(open)) };
+  }
   function evalNode(n) {
     if (!n || n.hidden) return EMPTY();
     let r = evalRaw(n);
@@ -316,6 +338,8 @@ export function createGlyphCore(paper) {
       const b = n.transform.origin ? null : resultBounds(r);
       applyMatrix(r, transformMatrix(n.transform, b ? b.center : null));
     }
+    r = applyArray(r, n.array);
+    if (n.foldMatrix) applyMatrix(r, n.foldMatrix);
     return r;
   }
   // ---------- fillet: round the sharp corners of a boolean result ----------
@@ -335,10 +359,10 @@ export function createGlyphCore(paper) {
       if (t1.isZero() || t2.isZero()) { corner.push(null); continue; }
       const phi = Math.abs(t1.getDirectedAngle(t2)) * Math.PI / 180;
       if (phi < 0.1 || phi > Math.PI - 0.05) { corner.push(null); continue; }
-      const ri = typeof r === 'function' ? r(path.segments[i].point) : Array.isArray(r) ? r[i] : r;
+      const wanted = typeof r === 'function' ? r(path.segments[i].point) : Array.isArray(r) ? r[i] : r, ri = wanted?.size ?? wanted;
       if (!(ri > 0)) { corner.push(null); continue; }
       const d = Math.min(ri * Math.tan(phi / 2), a.length * 0.45, b.length * 0.45);
-      corner.push(d > 1e-3 ? { d, phi } : null);
+      corner.push(d > 1e-3 ? { d, phi, straight: wanted?.style === 'chamfer' } : null);
     }
     const parts = curves.map((c, i) => {
       const s0 = corner[i], s1 = corner[(i + 1) % n];
@@ -351,7 +375,7 @@ export function createGlyphCore(paper) {
       const cur = closed ? parts[i % m] : (i < m ? parts[i] : null);
       const k = corner[i];
       if (k && prev && cur) {
-        const reff = k.d / Math.tan(k.phi / 2), h = (4 / 3) * Math.tan(k.phi / 4) * reff;
+        const reff = k.d / Math.tan(k.phi / 2), h = k.straight ? 0 : (4 / 3) * Math.tan(k.phi / 4) * reff;
         const ta = prev.getTangentAtTime(1).normalize(h), tb = cur.getTangentAtTime(0).normalize(h);
         segs.push(new paper.Segment(prev.point2, prev.handle2, ta));
         segs.push(new paper.Segment(cur.point1, tb.multiply(-1), cur.handle1));
@@ -368,11 +392,42 @@ export function createGlyphCore(paper) {
     if (item.children) return new paper.CompoundPath({ children: item.children.map(p => filletCurves(p, r)), insert: false, fillRule: 'nonzero' });
     return filletCurves(item, r);
   }
+  /** open paths cut by, or kept inside, a closed shape */
+  function trimOpen(paths, shape, method) {
+    return paths.flatMap(p => openParts(p[method](shape, { trace: false })).map(q => { if (p.data.cap) q.data.cap = p.data.cap; return q; }));
+  }
+  /** a clearance cut removes outline without drawing an edge of its own, so the closed result becomes open strokes */
+  function clearOutline(closed, open, clear, cap) {
+    const trimmed = [];
+    for (const p0 of closed ? (closed.children ? closed.children.slice() : [closed]) : []) {
+      // open the loop first (trace:false on a closed path is ambiguous in paper.js); joinOpen re-welds the seam
+      const p = p0.clone(); p.closed = false; p.add(new paper.Segment(p0.firstSegment.point, p0.firstSegment.handleIn, null));
+      for (const q of openParts(p.subtract(clear, { trace: false }))) { if (cap) q.data.cap = cap; trimmed.push(q); }
+    }
+    return { closed: null, open: [...trimmed, ...trimOpen(open, clear, 'subtract')] };
+  }
+  /** a group whose shapes have operations of their own: each works on the result of those below it */
+  function evalMixed(n, kids) {
+    let { closed, open } = kids[0]; const clears = [];
+    for (let i = 1; i < kids.length; i++) {
+      const shape = kids[i].closed, operation = operationOf(n, i);
+      if (operation === 'join' || operation === 'exclude') open = open.concat(kids[i].open);
+      if (!shape) continue;
+      if (operation === 'cut' && n.children[i].edge === 'open') { clears.push(shape); continue; }
+      if (operation === 'join') closed = uniteAll([closed, shape]);
+      else if (operation === 'exclude') closed = closed ? closed.exclude(shape) : shape;
+      else { const method = operation === 'cut' ? 'subtract' : 'intersect'; closed = closed && closed[method](shape); open = trimOpen(open, shape, method); }
+      if (isEmpty(closed)) closed = null;
+    }
+    if (closed && +n.fillet > 0) closed = fillet(closed, +n.fillet);
+    return clears.length ? clearOutline(closed, open, uniteAll(clears), n.cap) : { closed, open };
+  }
   function evalRaw(n) {
     if (!n || n.hidden) return EMPTY();
     if (n.shape) return evalShape(n);
     const kids = (n.children || []).map(evalNode);
     if (!kids.length) return EMPTY();
+    if (isMixed(n)) return evalMixed(n, kids);
     switch (n.op) {
       case 'subtract': {
         // Cutters are children[1..]. A cutter with edge:'open' is a clearance cutter: it removes outline
@@ -390,15 +445,7 @@ export function createGlyphCore(paper) {
           for (const q of cutter ? openParts(p.subtract(cutter, { trace: false })) : [p.clone()]) { if (cap) q.data.cap = cap; open.push(q); }
         }
         if (clear) {
-          const outline = closed ? (closed.children ? closed.children.slice() : [closed]) : [];
-          const trimmed = [];
-          for (const p0 of outline) {
-            // open the loop first (trace:false on a closed path is ambiguous in paper.js); joinOpen re-welds the seam
-            const p = p0.clone(); p.closed = false; p.add(new paper.Segment(p0.firstSegment.point, p0.firstSegment.handleIn, null));
-            for (const q of openParts(p.subtract(clear, { trace: false }))) { if (n.cap) q.data.cap = n.cap; trimmed.push(q); }
-          }
-          for (const p of open) { const cap = p.data.cap; for (const q of openParts(p.subtract(clear, { trace: false }))) { if (cap) q.data.cap = cap; trimmed.push(q); } }
-          return { closed: null, open: trimmed };
+          return clearOutline(closed, open, clear, n.cap);
         }
         return { closed, open };
       }
@@ -483,6 +530,63 @@ export function createGlyphCore(paper) {
     for (const rg of regions) { const v = score(rg); if (v > bs + 1e-6) { bs = v; best = rg; } }
     return best;
   }
+  // One-sided mirroring: the icon is drawn on one side of a left/right mirror and the other side only ever shows its
+  // reflection. A form drawn mostly on the other side is folded over, and what still crosses the axis is cut there, so
+  // nothing shows twice. The recipe keeps every form where it was drawn. Forms marked beforeMirror were already on the
+  // other side when the mirror was turned on; they are cut away instead, and return when it is turned off.
+  function oneSide(sym) { return sym && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half && (sym.oneSided === 'left' || sym.oneSided === 'right') ? sym.oneSided : null; }
+  /** signed distance from the mirror line: negative on its left */
+  function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y)).x; }
+  function sideRegion(sym, side) {
+    const L = 1000, r = new paper.Path.Rectangle({ point: [side === 'left' ? -L : 0, -L], size: [L, 2 * L], insert: false });
+    r.transform(axisFrame(sym)); return r;
+  }
+  /** how far the middle of a node's result is from the mirror line, or 0 when it draws nothing; space: node to glyph */
+  function middleFromAxis(sym, node, space) {
+    const r = evalNode(node); if (!r.closed && !r.open.length) return 0;
+    applyMatrix(r, axisFrame(sym).inverted().append(space)); return resultBounds(r).center.x;
+  }
+  /** calls visit for each form that is folded as a whole: a shape, or a group with symmetry of its own */
+  function eachFold(node, space, visit, path = []) {
+    if (!node || node.hidden) return node;
+    if (node.shape || node.array || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
+    const inner = space.clone().append(new paper.Matrix(...nodeMatrix(node)));
+    let changed = false;
+    const children = (node.children || []).map((child, i) => { const next = eachFold(child, inner, visit, path.concat(i)); changed ||= next !== child; return next; });
+    return changed ? { ...node, children } : node;
+  }
+  function foldNode(node, sym) {
+    const side = oneSide(sym); if (!side) return node;
+    const reflection = symMatrices(sym)[1];
+    const fold = (n, space) => {
+      if (!n.beforeMirror && arrayMatrices(n.array)) { // every copy goes to the side it belongs to
+        const { array, combine, edge, ...one } = n;
+        return { op: 'union', ...(combine ? { combine } : {}), ...(edge ? { edge } : {}), children: arrayOf(n).map(place => { const next = fold(one, space.clone().append(place)); return { ...one, foldMatrix: next.foldMatrix ? place.append(next.foldMatrix) : place }; }) };
+      }
+      if (n.beforeMirror || middleFromAxis(sym, n, space) * (side === 'left' ? 1 : -1) <= 1e-3) return n;
+      return { ...n, foldMatrix: space.inverted().append(reflection).append(space) }; // only in the evaluated copy
+    };
+    return eachFold(node, new paper.Matrix(), fold);
+  }
+  /** Turns on one-sided mirroring for the icon, on the side that shows more of the drawing. */
+  function startOneSided(glyph) {
+    const sym = glyph.symmetry, layers = glyph.layers.filter(layer => layer.symmetry !== false);
+    const shown = side => layers.reduce((total, layer) => {
+      const { closed, open } = evalNode(layer.node), region = sideRegion(sym, side);
+      return total + (closed ? Math.abs(closed.intersect(region).area || 0) : 0) + open.flatMap(o => clipOpen(o, region)).reduce((t, o) => t + o.length, 0);
+    }, 0);
+    sym.oneSided = shown('right') > shown('left') + 1e-6 ? 'right' : 'left';
+    for (const layer of layers) eachFold(layer.node, new paper.Matrix(), (n, space) => {
+      if (middleFromAxis(sym, n, space) * (sym.oneSided === 'left' ? 1 : -1) > 1e-3) n.beforeMirror = true;
+      return n;
+    });
+  }
+  function stopOneSided(glyph) {
+    delete glyph.symmetry.oneSided;
+    // a component made from the mirrored drawing keeps its own side and marks
+    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; (n.children || []).forEach(clear); };
+    glyph.layers.forEach(layer => clear(layer.node));
+  }
   function clipOpen(o, region) {
     const r = o.intersect(region, { trace: false });
     const parts = (r.children ? r.children.slice() : [r]).filter(q => q.segments && q.segments.length > 1 && q.length > 1e-4);
@@ -493,10 +597,12 @@ export function createGlyphCore(paper) {
     const Ms = symMatrices(sym);
     if (Ms.length < 2) return base;
     let closed = base.closed, open = base.open;
-    if (sym.half && sym.mirror) {
-      const rg = halfRegion(sym, closed, open);
+    const side = oneSide(sym);
+    if (side || sym.half && sym.mirror) {
+      const rg = side ? sideRegion(sym, side) : halfRegion(sym, closed, open);
       if (closed) closed = closed.intersect(rg);
-      open = open.flatMap(o => clipOpen(o, rg));
+      // A line that runs along the axis is on both sides, so it is kept whole.
+      open = open.flatMap(o => side && Math.max(...o.segments.map(s => Math.abs(fromAxis(sym, s.point)))) < 1e-3 && !o.curves.some(c => c.hasHandles()) ? [o] : clipOpen(o, rg));
     }
     const cl = [], op = [];
     for (const M of Ms) {
@@ -521,7 +627,7 @@ export function createGlyphCore(paper) {
     if (!n || !n.shape) return null;
     if (n.shape === 'pen' && !(n.deform?.length) && !(n.pts || []).some(point => point.r > 0)) return JSON.parse(JSON.stringify(n));
     const keep = {};
-    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component']) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
+    for (const key of ['name', 'transform', 'symmetry', 'symmetryStage', 'array', 'edge', 'cap', 'hidden', 'fillRule', 'roundingAnchors', 'component', ...OPERAND_KEYS]) if (n[key] != null) keep[key] = JSON.parse(JSON.stringify(n[key]));
     // Bake the visible local geometry once; deformers and parametric radii must not run again afterward.
     let items = shapeItems(n);
     for (const deformer of n.deform || []) if (DEFORMERS[deformer.type]) items = DEFORMERS[deformer.type](items, deformer);
@@ -590,17 +696,29 @@ export function createGlyphCore(paper) {
   }
 
   // Anchor tags refer to source segment indices, before set rounding inserts new segments.
-  function roundingExcluded(node, ancestors = []) {
+  /** where the anchors of paths with corner tags are: the tagged ones, or those that stay sharp */
+  function cornerPoints(node, tagged, ancestors = []) {
     if (!node || node.hidden) return [];
-    if (!node.shape) return (node.children || []).flatMap(child => roundingExcluded(child, ancestors.concat(node)));
+    if (!node.shape) return (node.children || []).flatMap(child => cornerPoints(child, tagged, ancestors.concat(node)));
     if (!Array.isArray(node.roundingAnchors)) return [];
-    const result = evalNode(node);
+    // The anchors are those of the shape as drawn; its own symmetry and array repeat them.
+    const mirrored = symmetryGroup(node.symmetry).length > 1, places = node.array && arrayOf(node);
+    const result = mirrored ? evalRaw(node) : evalNode(places ? { ...node, array: null } : node);
     let points = [...(result.closed ? result.closed.children || [result.closed] : []), ...result.open].flatMap(path => path.segments.map(segment => segment.point.clone()));
-    points = points.filter((point, index) => !node.roundingAnchors.includes(index));
+    points = points.filter((point, index) => node.roundingAnchors.includes(index) === tagged);
+    if (mirrored) {
+      const images = symMatrices(node.symmetry); points = points.flatMap(point => images.map(image => image.transform(point)));
+      if (hasTransform(node.transform)) {
+        const bounds = node.transform.origin ? null : resultBounds(applySym(result, node.symmetry)), matrix = transformMatrix(node.transform, bounds ? bounds.center : null);
+        points = points.map(point => matrix.transform(point));
+      }
+    }
+    if (places) points = points.flatMap(point => places.map(place => place.transform(point)));
+    if (mirrored && node.foldMatrix) points = points.map(point => node.foldMatrix.transform(point));
     for (const ancestor of ancestors.slice().reverse()) {
       points = points.flatMap(point => symMatrices(ancestor.symmetry).map(matrix => matrix.transform(point)));
-      const m = nodeMatrix(ancestor), matrix = new paper.Matrix(...m);
-      points = points.map(point => matrix.transform(point));
+      const matrix = new paper.Matrix(...nodeMatrix(ancestor)), places = arrayOf(ancestor).map(place => place.append(matrix));
+      points = points.flatMap(point => places.map(place => place.transform(point)));
     }
     return points;
   }
@@ -611,19 +729,24 @@ export function createGlyphCore(paper) {
       return layer.symmetry === false ? points : points.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point)));
     });
   }
-  const radiusAt = (radius, excluded) => point => excluded.some(other => other.isClose(point, 1e-4)) ? 0 : radius;
+  const roundingExcluded = (node, ancestors) => cornerPoints(node, false, ancestors);
+  const radiusAt = (radius, excluded, tagged = [], corner = null) => point => {
+    const here = other => other.isClose(point, 1e-4);
+    return excluded.some(here) ? 0 : corner && tagged.some(here) ? corner : radius;
+  };
 
   function evalLayer(layer, glyph) {
     // A promoted component retains the original layer-stage symmetry order:
     // fillet closed source contours first, then mirror the complete form.
     const deferred = layer.node.symmetryStage === 'layer';
-    const source = deferred ? {...layer.node,symmetry:false,transform:undefined} : layer.node;
+    const drawn = deferred ? {...layer.node,symmetry:false,transform:undefined} : layer.node;
+    const source = foldNode(drawn, deferred ? layer.node.symmetry : layer.symmetry === false ? null : glyph.symmetry);
     const base = evalNode(source);
     const rounding = Math.max(0, num(layer.rounding ?? glyph.setStyle?.rounding));
-    const excluded = roundingExcluded(layer.node);
-    if (rounding > 0) {
-      if (base.closed) base.closed = fillet(base.closed, radiusAt(rounding, deferred ? roundingExcluded(source) : excluded));
-    }
+    // An icon's own corner treatment is for its tagged corners only; every other corner keeps following the library.
+    const corner = glyph.corner ? cornerOf(glyph, layer) : null, tagged = corner?.size > 0 ? cornerPoints(deferred ? layer.node : source, true) : [];
+    const rounds = rounding > 0 || tagged.length > 0, excluded = rounds ? roundingExcluded(deferred ? layer.node : source) : [];
+    if (rounds && base.closed) base.closed = fillet(base.closed, deferred ? radiusAt(rounding, roundingExcluded(source), tagged.length ? cornerPoints(source, true) : [], corner) : radiusAt(rounding, excluded, tagged, corner));
     const useSym = layer.symmetry !== false;
     let closed = base.closed, open = base.open;
     if(deferred) {
@@ -635,7 +758,10 @@ export function createGlyphCore(paper) {
     }
     if (useSym && glyph.symmetry && symmetryGroup(glyph.symmetry).length > 1) ({ closed, open } = applySym(base, glyph.symmetry));
     open = joinOpen(open);
-    if (rounding > 0) open = open.map(path => filletCurves(path, radiusAt(rounding, layer.symmetry === false ? excluded : excluded.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point))))));
+    if (rounds && open.length) {
+      const copies = points => layer.symmetry === false ? points : points.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point)));
+      const policy = radiusAt(rounding, copies(excluded), copies(tagged), corner); open = open.map(path => filletCurves(path, policy));
+    }
     return { closed: isEmpty(closed) ? null : closed, open };
   }
 
@@ -778,8 +904,9 @@ export function createGlyphCore(paper) {
   }
 
   /** Raw form geometry of one node (after its deformers / booleans, before symmetry) — for canvas guides and hit-testing. */
+  /** the geometry of one node on the canvas: for an array that is the original, not its copies */
   function form(node, ancestors, rounding = 0) {
-    const r = evalNode(node);
+    const r = evalNode(node?.array ? { ...node, array: null } : node);
     for (const a of (ancestors || []).slice().reverse()) { const m = nodeMatrix(a); if (m.join() !== '1,0,0,1,0,0') applyMatrix(r, new paper.Matrix(m[0], m[1], m[2], m[3], m[4], m[5])); }
     if (rounding > 0) {
       const policy = radiusAt(rounding, roundingExcluded(node, ancestors));
@@ -791,5 +918,5 @@ export function createGlyphCore(paper) {
   function scaleD(d, scale) { const cp = new paper.CompoundPath(d); cp.scale(scale, P(0,0)); return itemD(cp); }
   function translateD(d, dx, dy) { const cp = new paper.CompoundPath(d); cp.translate(P(dx, dy)); return itemD(cp); }
 
-  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
+  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
 }
