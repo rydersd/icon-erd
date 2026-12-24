@@ -22,10 +22,11 @@ import { suggestedGroup, iconGroup } from './icon-organization.js';
 import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
-import { createTouchRules, pinchView } from './touch-gestures.js';
+import { VIEW_MOVE_THRESHOLD, createTouchRules, pinchView } from './touch-gestures.js';
 import { HOLD, createDrawLayout, snapDots } from './draw-layout.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
+import { pointReadout } from './point-readout.js';
 
 import paper from 'paper';
 import { downloadBlob, svgToPNG } from './downloads.js';
@@ -47,13 +48,13 @@ import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
-import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
-import { arrayMatrices, changeArray, newArray, placeArray } from './array.js';
+import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
+import { arrayMatrices, changeArray, newArray, ownCopy, placeArray } from './array.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
 import { RADIUS as ERASER, createEraser } from './erase.js';
-import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
+import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, renameRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
@@ -823,7 +824,7 @@ function handlesFor(n, px) {
         for (const side of ['in', 'out']) {
           if (!Array.isArray(q[side])) continue;
           const other = side === 'in' ? 'out' : 'in';
-          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', of: i, anchor: [q.x, q.y], set: (m, s, p, ev) => {
+          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', of: i, side, anchor: [q.x, q.y], set: (m, s, p, ev) => {
             const a = m.pts[i]; const v = [r4(p.x - a.x), r4(p.y - a.y)]; a[side] = v;
             // smooth by default: the opposite handle keeps its length and turns to stay collinear (⌥ breaks it)
             const so = s.pts[i][other];
@@ -1562,7 +1563,44 @@ function renderSelection() {
       if (penCloseHover) el('circle',Object.assign({cx:penCloseHover.x,cy:penCloseHover.y,r:sz*2.5,fill:'none',stroke:'var(--sel)','stroke-width':2,'data-close-preview':'true'},NS),gS);
     }
   }
-  renderHandleHover(); renderMergePreview();
+  if (held?.remove) {
+    const at = ap(fullMatrix(held.remove.s), getNode(held.remove.s).pts[held.remove.i]);
+    el('circle', { cx: at.x, cy: at.y, r: sz * 3, fill: 'var(--danger)', 'fill-opacity': .2, stroke: 'var(--danger)', 'stroke-width': 2, 'data-remove': 'true', ...NS }, gS);
+    el('path', { d: `M${at.x - sz} ${at.y - sz}L${at.x + sz} ${at.y + sz}M${at.x + sz} ${at.y - sz}L${at.x - sz} ${at.y + sz}`, stroke: 'var(--danger)', 'stroke-width': 2, ...NS }, gS);
+  }
+  renderHandleHover(); renderMergePreview(); renderReadout();
+}
+// ---------- the numbers of the point or handle being adjusted, at the top of the view ----------
+let lastHandle = null; // { on, s, i, side }: the curve handle dragged last, shown until something else is selected
+const selectionKey = () => JSON.stringify([S.glyph.name, S.sel, S.anchor, S.selectedAnchors]);
+function readoutState() {
+  if (held?.remove) return { note: 'Lift to remove this point' };
+  const world = ({ s, i }) => {
+    const point = getNodeOrNull(s)?.pts?.[i]; if (!point) return null;
+    const M = fullMatrix(s), arm = side => Array.isArray(point[side]) ? { [side]: apv(M, { x: point[side][0], y: point[side][1] }) } : {};
+    return { ...ap(M, point), ...arm('in'), ...arm('out') };
+  };
+  const kind = drag?.kind, h = kind === 'handle' ? drag.h : null, last = () => ({ s: penDraft.s, i: getNode(penDraft.s).pts.length - 1 });
+  if (kind === 'stroke' || kind === 'erase') return {};
+  if (h?.kind === 'ctrl') lastHandle = { on: selectionKey(), s: drag.s, i: h.of, side: h.side };
+  else if (drag && kind !== 'move' || lastHandle && lastHandle.on !== selectionKey()) lastHandle = null;
+  if (lastHandle) { const point = world(lastHandle); if (point) return { points: [point], side: lastHandle.side }; }
+  if (h?.kind === 'radius' && h.cornerIndex != null) return { radius: getNode(drag.s).pts[h.cornerIndex].r || 0 };
+  if (h?.kind === 'pt' && h.ai == null) { const at = activeHandles[drag.index]; return at ? { points: [{ x: at.x, y: at.y }] } : {}; }
+  if (kind === 'pen' && penDraft) { const point = world(last()); return { points: point ? [point] : [], side: point?.out ? 'out' : null }; }
+  const chosen = kind === 'anchor' ? [{ s: drag.s, i: drag.i }] : kind === 'continue' && drag.moved && penDraft ? [last()] : h?.ai != null ? [{ s: drag.s, i: h.ai }]
+    : S.selectedAnchors.length ? S.selectedAnchors.map(({ selection, index }) => ({ s: selection, i: index })) : S.anchor != null && primarySel()?.p ? [{ s: primarySel(), i: S.anchor }] : penDraft && getNodeOrNull(penDraft.s)?.pts?.length ? [last()] : [];
+  const points = chosen.map(world).filter(Boolean); if (!points.length) return {};
+  const pulled = ['anchor', 'anchors'].includes(kind) || h; if (pulled && !drag.began) drag.began = points[0];
+  return { points, moved: pulled && drag.moved ? { x: points[0].x - drag.began.x, y: points[0].y - drag.began.y } : null };
+}
+function renderReadout() {
+  const parts = pointReadout(readoutState()), key = JSON.stringify(parts);
+  for (const line of root.querySelectorAll('.point-readout')) {
+    if (line.dataset.key === key) continue;
+    line.dataset.key = key; line.hidden = !parts.length;
+    line.replaceChildren(...parts.map(([name, value]) => { const part = document.createElement('span'), label = document.createElement('small'); label.textContent = name; part.append(label, value && ` ${value}`); return part; }));
+  }
 }
 function toUnits(ev) { const pt = cv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(cv.getScreenCTM().inverse()); return { x: q.x, y: q.y }; }
 function hitForm(pos, tol = 6 / pxPerUnit()) {
@@ -1739,6 +1777,31 @@ function hitGuide(pos) {
 }
 function overRuler(ev, axis) { const r = cv.getBoundingClientRect(); return axis === 'x' ? ev.clientX < r.left + 2 : ev.clientY < r.top + 2; }
 
+// ---------- press and hold in the draw layout: on a line it adds a point; on a point it marks it, and the lift removes it ----------
+let held = null; // { id, x, y, pos, drag, timer, remove }: a press on a line or a point that has not moved yet
+const restsAt = (from, ev) => Math.hypot(ev.clientX - from.x, ev.clientY - from.y) <= (ev.pointerType === 'touch' ? VIEW_MOVE_THRESHOLD : SLOP);
+function releaseHold() { if (!held) return; const { timer, remove } = held; clearTimeout(timer); held = null; if (remove) renderSelection(); }
+function watchHold(ev) {
+  releaseHold();
+  if (!drawLayout?.on || !drag || gesture?.id !== ev.pointerId || !['pen', 'direct'].includes(S.tool) || ev.altKey || ev.shiftKey || guidedRepair?.active) return;
+  if (!['stroke', 'move', 'anchor', 'anchors'].includes(drag.kind) && !(drag.kind === 'handle' && drag.h.kind === 'pt' && drag.h.ai != null)) return;
+  const pos = pointAt(ev), at = litAt(pos, ev); if (!at || at.action === 'close') return;
+  held = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, pos, drag, timer: setTimeout(() => pressHeld(ev), HOLD) };
+}
+function pressHeld(ev) {
+  const at = held && drag === held.drag && gesture?.id === held.id && litAt(held.pos, ev); if (!at) { releaseHold(); return; }
+  if (at.action !== 'reshape') {
+    const node = getNode(at.s), least = node.closed ? 3 : 2;
+    if (node.pts.length <= least) { releaseHold(); status(`A path keeps at least ${least} anchors.`, true); return; }
+    held.remove = { s: at.s, i: at.i }; renderSelection(); return;
+  }
+  const rest = { x: held.x, y: held.y }; releaseHold(); drag = { kind: 'held' }; grabHover = insertHover = null;
+  if (!insertAnchor(at, ev)) { status('A point cannot be added here.', true); return; }
+  if (S.tool === 'direct' && S.anchor != null) { S.selectedAnchors = [{ selection: clone(S.sel[0]), index: S.anchor }]; renderSelection(); }
+  drag.rest = rest; // the new point stays on the line until the press clearly moves
+}
+function removeHeld({ s, i }) { drag = null; grabHover = insertHover = null; S.sel = [s]; S.selectedAnchors = []; S.anchor = i; deleteAnchor(); }
+
 // ---------- pointer interaction ----------
 let drag = null;
 const touchRules = createTouchRules();
@@ -1758,14 +1821,16 @@ function beginGesture(ev, target) {
   if (deferred) target.setPointerCapture(ev.pointerId);
 }
 function finishGesture(ev) {
-  const unpublished = gesture?.unpublished;
-  gesture = null; endDrag(ev);
+  const unpublished = gesture?.unpublished, remove = held?.remove;
+  releaseHold(); gesture = null;
+  if (remove) removeHeld(remove); else endDrag(ev);
   if (unpublished) { commit(); refresh(true); }
+  renderReadout();
 }
 function cancelGesture() {
   if (!gesture) return;
   const { start, status: line } = gesture, changed = JSON.stringify(S.glyph) !== JSON.stringify(start.glyph);
-  gesture = null; drag = null; handlePointer = null;
+  releaseHold(); gesture = null; drag = null; handlePointer = null;
   S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
   S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
   ({ penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown } = start);
@@ -1877,7 +1942,7 @@ listen(cv, 'pointerdown', ev => {
     }
     if (hit.ai != null && S.anchor !== hit.ai) { S.anchor = hit.ai; renderInspector(); renderSelection(); }
     if (hit.kind === 'tscale' || hit.kind === 'trotate' || hit.kind === 'torigin') ensureT(n);
-    drag = { kind: hit.kind.startsWith('t') ? hit.kind : 'handle', h: hit, s, start: clone(n), from: pos, Mp: parentMatrix(s), moved: false };
+    drag = { kind: hit.kind.startsWith('t') ? hit.kind : 'handle', h: hit, s, start: clone(n), from: pos, Mp: parentMatrix(s), index: activeHandles.indexOf(hit), moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
   if (S.tool === 'direct') {
@@ -1935,8 +2000,11 @@ function startMove(pos, ev) {
   drag = { kind: 'move', from: pos, starts: S.sel.filter(s => s.p !== null).map(s => ({ s, n: clone(getNode(s)) })), moved: false };
   cv.setPointerCapture(ev.pointerId);
 }
+listen(cv, 'pointerdown', watchHold);
 listen(cv, 'pointermove', ev => {
   if (claimMove(ev)) return;
+  if (held?.id === ev.pointerId) { if (restsAt(held, ev)) return; releaseHold(); }
+  if (drag?.rest) { if (restsAt(drag.rest, ev)) return; delete drag.rest; }
   const pos = pointAt(ev);
   handlePointer = pos; renderHandleHover();
   if (S.tool === 'erase' && !drag && ev.pointerType !== 'touch') { renderErase(null, pos); return; }
@@ -3590,7 +3658,10 @@ function paintThumb(b) {
 const problemGroups=new Set();
 function libraryProblems(glyph){const own=iconProblems(glyph);if(S.libraryProperties?.output?.familyView && glyph.name.endsWith('-outline')){const reference=S.lib[idx(solidName(glyph.name))];if(reference)own.push(...iconProblems(reference).map(reason=>`Filled reference: ${reason}`));}return own;}
 function libMatches(g, q, f) {
-  if (q && ![g.name, g.description || '', g.group || '', ...(g.tags || []), ...(g.aliases || [])].join(' ').toLowerCase().includes(q)) return false;
+  if (q) { // "hairdryer" and "hair-dryer" find "Hair dryer"
+    const words = [g.name, g.description || '', g.group || '', ...(g.tags || []), ...(g.aliases || [])].map(text => text.toLowerCase()), close = text => text.replace(/[\s-]+/g, ''), wanted = close(q);
+    if (!words.join(' ').includes(q) && !(wanted && words.some(text => close(text).includes(wanted)))) return false;
+  }
   switch (f) {
     case 'all': return true;
     case 'edited': return isEdited(g);
@@ -4508,12 +4579,51 @@ function setArray(change) {
   }
   commit(); refresh(true);
 }
+/** the mirrored copy of what is selected: null without a selection, otherwise its direction, or `other` for another kind of array */
+function mirrorCopy() {
+  const [first] = arrayTargets(); if (!first) return null;
+  const { array } = getNode(first); return { way: array?.kind === 'mirror' ? array.axis : null, other: !!array && array.kind !== 'mirror' };
+}
+function setMirrorCopy(way) {
+  const targets = arrayTargets(); if (!targets.length || mirrorCopy().other) return;
+  for (const s of targets) {
+    const node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds);
+    if (!way) { delete node.array; continue; }
+    const center = ap(inv(parentMatrix(s)), { x: 12, y: 12 }); node.array = { kind: 'mirror', count: 2, x: r4(center.x), y: r4(center.y), ...node.array, axis: way };
+  }
+  commit(); refresh(true);
+}
+/** every copy of the selection becomes a shape of its own, right above the original, and is selected; the drawing looks the same */
+function detachCopies() {
+  const made = [];
+  for (const node of arrayTargets().map(getNode)) {
+    const places = arrayMatrices(node.array); if (!places) continue;
+    const s = locate(S.glyph, node); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds);
+    const own = core.evalNode({ ...node, transform: undefined, array: undefined }), bounds = [...(own.closed ? [own.closed] : []), ...own.open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); if (!bounds) continue;
+    const copies = places.slice(1).map(place => ownCopy(node, place, [bounds.center.x, bounds.center.y], translateNode)), parent = s.p.length ? getParent(s) : null; delete node.array;
+    if (parent && isUnion(parent)) parent.children.splice(s.p.at(-1) + 1, 0, ...copies);
+    else { // inside a Boolean operation the shapes keep acting as one
+      const whole = { op: 'union', ...(node.name && parent ? { name: node.name } : {}), children: [node, ...copies] };
+      for (const key of OPERAND_KEYS) { if (node[key] != null) whole[key] = node[key]; for (const part of whole.children) delete part[key]; }
+      if (parent) parent.children[s.p.at(-1)] = whole; else layerOf(s).node = whole;
+    }
+    made.push(...copies);
+  }
+  if (!made.length) return;
+  S.sel = made.map(node => locate(S.glyph, node)); S.anchor = null; S.selectedAnchors = []; commit(); refresh(true);
+}
 /** the copies of what is selected, dashed; with the Array strip open, a row also has a handle for its spacing and direction */
 function renderCopies(parent, px) {
   for (const s of S.sel) {
     if (s.p === null) continue;
     const maps = copyMaps(s).slice(1); if (!maps.length) continue;
     const { d } = core.form(getNode(s), ancestorsOf(s)); for (const map of maps) el('path', { d, transform: `matrix(${map.join(' ')})`, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-copy': 'true', ...NS }, parent);
+  }
+  if (drawLayout?.mirrorOpen && mirrorCopy()?.way) {
+    const targets = arrayTargets(), s = targets[0], { axis, x, y } = getNode(s).array, M = parentMatrix(s), key = axis === 'y' ? 'y' : 'x', [a, z] = axis === 'y' ? [ap(M, { x: 0, y }), ap(M, { x: 24, y })] : [ap(M, { x, y: 0 }), ap(M, { x, y: 24 })];
+    el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'data-mirror-line': 'true', ...NS }, parent);
+    el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
+    activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) { for (const target of targets) getNode(target).array = { ...getNode(target).array, [key]: p[key] }; } });
   }
   if (!drawLayout?.arrayOpen) return;
   const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array; if (array?.kind !== 'row') return;
@@ -4658,7 +4768,7 @@ function editPicture(reference) {
 }
 const layerActions = {
   chip: chipState, setChip: changeChip,
-  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(),
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(), mirrorCopy, setMirrorCopy, detach: detachCopies,
   corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
@@ -4668,6 +4778,7 @@ const layerActions = {
     S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
   },
   toggle: row => changeLayers(glyph => { toggleRow(glyph, row); return true; }),
+  rename: (row, name) => changeLayers(glyph => { renameRow(glyph, row, name); return true; }),
   move: (siblings, from, to) => changeLayers(glyph => moveRow(glyph, siblings, from, to, core.rawBounds)),
   group: () => changeLayers(glyph => { const nodes = pickedObjects(), id = nodes && groupObjects(glyph, nodes, core.rawBounds); return id && groupNodes(id); }),
   canChange: row => !!row.id || canSeparate(S.glyph, row.node),

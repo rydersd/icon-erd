@@ -43,6 +43,12 @@ export function layerRows(glyph) {
   for (const group of groups.values()) group.hidden = group.rows.every(row => row.hidden);
   return rows;
 }
+/** gives a row the name a person chose, also where the editor would otherwise prefer the name of its layer */
+export function renameRow(glyph, row, name) {
+  if (row.id) { for (const layer of glyph.layers) if (layer.group?.id === row.id) layer.group.name = name; return; }
+  row.node.name = name; if (row.node.ownLayer) row.node.ownLayer.name = name;
+  const layer = glyph.layers[row.l]; if (!row.operation && itemsOf(layer).length === 1) layer.name = name;
+}
 export const leafRows = row => row.id ? row.rows : [row];
 
 /** marks these objects as one group, directly above each other where the topmost one was; returns its id, or null for fewer than two */

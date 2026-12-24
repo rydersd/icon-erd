@@ -42,7 +42,7 @@ export function DrawLayout() {
       <button type="button" className="draw-title" data-draw="title" aria-haspopup="dialog"><b id="drawName" /><small id="drawCount" /></button>
       <Bar action="next" label="Next icon" />
       <span id="drawSave" role="alert" hidden />
-      <span className="spacer" />
+      <span className="spacer"><output className="point-readout" aria-label="Point" aria-live="off" hidden /></span>
       <Bar action="undo" label="Undo" />
       <Bar action="redo" label="Redo" />
       <button type="button" data-draw="full">All tools</button>
@@ -55,7 +55,7 @@ export function DrawLayout() {
       <Tool action="erase" label="Erase" />
       <hr />
       <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
-      <Tool action="mirror" label="Mirror" />
+      <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for a mirrored copy of the selected shape"><Icon name="mirror" /><span>Mirror</span><small aria-hidden="true">…</small></button>
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
       <Tool action="original" label="Original" />
       <Tool action="guides" label="Guides" />
@@ -96,6 +96,20 @@ export function DrawLayout() {
       <span className="spacer" />
       <button type="button" data-draw="arrayOff">Off</button>
       <button type="button" data-draw="arrayDone">Done</button>
+    </div>
+    <div className="draw-array" id="drawMirror" role="group" aria-label="Mirror options" hidden>
+      <div className="draw-kinds" role="group" aria-label="What to mirror">
+        <button type="button" data-mirror-of="icon" aria-pressed="false">Whole icon</button>
+        <button type="button" data-mirror-of="copy" aria-pressed="false">Copy of shape</button>
+      </div>
+      <div className="draw-kinds" id="drawMirrorWay" role="group" aria-label="Direction of the copy">
+        <button type="button" data-mirror-way="x" aria-pressed="false">Left to right</button>
+        <button type="button" data-mirror-way="y" aria-pressed="false">Top to bottom</button>
+      </div>
+      <span id="drawMirrorHint" />
+      <span className="spacer" />
+      <button type="button" data-draw="mirrorDetach">Detach</button>
+      <button type="button" data-draw="mirrorDone">Done</button>
     </div>
     <section className="draw-layers" id="drawLayers" aria-label="Layers" hidden>
       <header><h2>Layers</h2><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>

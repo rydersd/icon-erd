@@ -18,7 +18,7 @@ const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</
 
 export function createDrawLayers({ root, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set();
-  let several = false, more = null, shown = new Map(), dragging = null, focus = null;
+  let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null; // naming: { key, row, input, pressed }
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
 
   function make(name, label, content, attributes = {}) {
@@ -30,10 +30,10 @@ export function createDrawLayers({ root, listen, api }) {
     const el = document.createElement('div'); el.className = 'draw-row'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', row.name); el.style.setProperty('--depth', depth);
     el.toggleAttribute('data-hidden', row.hidden); el.toggleAttribute('data-selected', api.isSelected(row));
     if (row.rows) el.append(make('open', `${isOpen(row) ? 'Close' : 'Open'} ${row.name}`, svg('open'), { 'aria-expanded': isOpen(row) }));
-    const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i><span></span>`, { 'aria-pressed': api.isSelected(row) });
-    main.lastElementChild.textContent = row.name;
-    if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : `${row.rows.length} shapes`; main.lastElementChild.append(note); }
-    el.append(main);
+    const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i>`, { 'aria-pressed': api.isSelected(row) }), name = make('rename', several ? `Select ${row.name} by name` : `Rename ${row.name}`, '<span></span>');
+    name.lastElementChild.textContent = row.name;
+    if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : `${row.rows.length} shapes`; name.lastElementChild.append(note); }
+    el.append(main, name);
     if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
     el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));
     if (row.rows && api.canChange(row)) el.append(make('more', `More for ${row.name}`, svg('more'), { 'aria-expanded': more === identity(row) }));
@@ -46,7 +46,7 @@ export function createDrawLayers({ root, listen, api }) {
     el.append(boolean, ungroup); return el;
   }
   function render() {
-    if (panel.hidden || dragging) return;
+    if (panel.hidden || dragging || naming) return;
     const active = document.activeElement?.closest?.('.draw-row, .draw-more'), kept = focus || (active && list.contains(active) ? { key: identity(shown.get(active).row), action: document.activeElement.dataset.layer } : null);
     focus = null; shown = new Map(); const out = [];
     const walk = (rows, depth) => {
@@ -62,9 +62,32 @@ export function createDrawLayers({ root, listen, api }) {
     $('drawSeveral').setAttribute('aria-pressed', String(several));
     if (kept) for (const [el, { row }] of shown) { const target = identity(row) === kept.key && el.querySelector(`[data-layer="${kept.action}"]:not(:disabled)`); if (target) { target.focus({ preventScroll: true }); break; } }
   }
+  const find = key => [...shown].find(([, entry]) => !entry.menu && identity(entry.row) === key);
+  /** A real text field, so the iPad's keyboard comes with its microphone and the Pencil can write in it. The list waits while it is open. */
+  function rename(row) {
+    const key = identity(row); api.select(row, false); render();
+    const place = find(key)?.[0].querySelector('[data-layer="rename"]'); if (!place) return;
+    const input = document.createElement('input'); Object.assign(input, { type: 'text', value: row.name, maxLength: 80, enterKeyHint: 'done', autocomplete: 'off', spellcheck: false }); input.setAttribute('aria-label', `New name for ${row.name}`);
+    naming = { key, row, input, pressed: false }; place.replaceWith(input);
+    input.addEventListener('keydown', event => {
+      event.stopPropagation(); if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+      event.preventDefault(); focus = { key, action: 'rename' }; endNaming(event.key === 'Enter');
+    });
+    // A press on another row must find its button still there: the list is drawn again only after that press.
+    input.addEventListener('blur', () => { const mine = naming; if (mine?.input !== input) return; if (mine.pressed) setTimeout(() => { if (naming === mine) endNaming(true); }, 400); else endNaming(true); });
+    input.focus(); input.select();
+  }
+  function endNaming(keep) {
+    if (!naming) return;
+    const { row, input } = naming, name = input.value.replace(/\s+/g, ' ').trim(); naming = null;
+    if (keep && name && name !== row.name) api.rename(row, name);
+    render(); if (window.scrollY) window.scrollTo(0, 0); // the keyboard can leave the page moved up
+  }
+  listen(root, 'pointerdown', event => { if (!naming) return; if (list.contains(event.target)) naming.pressed = true; else endNaming(true); }, { capture: true });
   const step = operation => OPERATIONS[(OPERATIONS.indexOf(operation) + 1) % OPERATIONS.length];
   const act = {
     select: ({ row }) => api.select(row, several),
+    rename: ({ row }) => several ? api.select(row, true) : rename(row),
     open: ({ row }) => { const set = row.id ? closedGroups : closed, key = identity(row); if (set.has(key)) set.delete(key); else set.add(key); render(); },
     operation: ({ row }) => api.operation(row, step(row.operation)),
     visible: ({ row }) => api.toggle(row),
@@ -74,7 +97,9 @@ export function createDrawLayers({ root, listen, api }) {
   };
   listen(list, 'click', event => {
     const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more'));
-    if (entry) act[button.dataset.layer]?.(entry);
+    if (!entry) return;
+    const action = button.dataset.layer; if (!naming) { act[action]?.(entry); return; }
+    endNaming(true); const now = entry.menu ? null : find(identity(entry.row)); if (now) act[action]?.(now[1]);
   });
 
   // Reorder by the grip: the row follows, a line shows where it lands.
@@ -107,7 +132,8 @@ export function createDrawLayers({ root, listen, api }) {
   }
   listen(list, 'pointerdown', event => {
     const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button) return;
-    event.preventDefault(); const el = grip.closest('.draw-row'), entry = shown.get(el);
+    event.preventDefault(); let el = grip.closest('.draw-row'), entry = shown.get(el);
+    if (naming) { endNaming(true); [el, entry] = find(identity(entry.row)) || []; if (!el) return; }
     dragging = { id: event.pointerId, el, entry, from: event.clientY, y: event.clientY, scroll: list.scrollTop, to: entry.siblings.indexOf(entry.row), moved: false };
     list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); scroll();
   });
@@ -125,8 +151,8 @@ export function createDrawLayers({ root, listen, api }) {
   return {
     render,
     get open() { return !panel.hidden; },
-    toggle(open = panel.hidden) { drop(false); panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
+    toggle(open = panel.hidden) { endNaming(true); drop(false); panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
     /** another icon: nothing of the old one stays open or marked */
-    reset() { drop(false); several = false; more = null; list.scrollTop = 0; },
+    reset() { naming = null; drop(false); several = false; more = null; list.scrollTop = 0; },
   };
 }

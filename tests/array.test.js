@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import paper from 'paper/dist/paper-core.js';
 import { createGlyphCore } from '../src/glyph-core.js';
 import { normalizeGlyph } from '../src/library-io.js';
-import { arrayMatrices, changeArray, newArray } from '../src/array.js';
+import { arrayMatrices, changeArray, newArray, ownCopy } from '../src/array.js';
 import { listsItems } from '../src/layer-objects.js';
 import { booleanOff, booleanOn } from '../src/layer-groups.js';
 import { createEraser } from '../src/erase.js';
@@ -66,4 +66,14 @@ test('values stay in range and files are checked', () => {
 test('tagged corners follow a shape through its own symmetry, turn and array', () => {
   const node = { ...pen([[2, 2], [6, 2], [6, 6], [2, 6]]), closed: true, roundingAnchors: [0], symmetry: { mirror: 'x' }, transform: { rotate: 90 }, array: { kind: 'row', count: 2, rows: 2, spacing: 40, angle: 0, sweep: 360, x: 12, y: 12 } };
   const glyph = icon([node], { corner: { style: 'chamfer', size: 1 } }); assert.deepEqual(new paper.CompoundPath(core.resolve(glyph)[0].d).children.map(p => p.segments.length), [5, 5, 5, 5]);
+});
+test('a mirrored copy is an array of two; a detached copy of any array draws the same as before', () => {
+  const mirror = (axis, at = {}) => ({ kind: 'mirror', count: 2, axis, x: 12, y: 12, ...at }), L = pen([[2, 3], [6, 3], [6, 9]]), lines = glyph => new paper.CompoundPath(core.resolve(glyph)[0].d).children.map(p => p.segments.map(s => [s.point.x, s.point.y].map(v => Math.round(v * 100) / 100 + 0).join()).sort().join(' ')).sort();
+  assert.deepEqual(lines(icon([{ ...L, array: mirror('x') }], {}, 'stroke')), ['18,3 18,9 22,3', '2,3 6,3 6,9']); assert.deepEqual(lines(icon([{ ...L, array: mirror('y', { y: 10 }) }], {}, 'stroke')), ['2,17 6,11 6,17', '2,3 6,3 6,9']);
+  assert.throws(() => icon([{ ...L, array: { kind: 'mirror', count: 2 } }]), /array/);
+  const move = (n, dx, dy) => { if (n.transform?.origin) n.transform.origin = [n.transform.origin[0] + dx, n.transform.origin[1] + dy]; for (const p of n.pts) { p.x += dx; p.y += dy; } };
+  for (const transform of [undefined, { rotate: 30 }, { rotate: 30, scaleX: 1.5, flipY: true, origin: [3, 4] }]) for (const array of [mirror('x'), mirror('y', { y: 11 }), row(3, 5, 45), { kind: 'around', count: 3, x: 12, y: 12 }]) {
+    const node = { ...clone(L), ...(transform ? { transform } : {}), array }, one = { ...node, transform: undefined, array: undefined }, b = core.rawBounds(one), copies = arrayMatrices(array).slice(1).map(place => ownCopy(node, place, [b[0] + b[2] / 2, b[1] + b[3] / 2], move));
+    const near = (a, b) => a.map((line, i) => line.split(/[ ,]/).every((v, k) => Math.abs(v - b[i].split(/[ ,]/)[k]) < .02)).every(Boolean); const before = lines(icon([node], {}, 'stroke')), after = lines(icon([{ ...node, array: undefined }, ...copies], {}, 'stroke')); assert.equal(after.length, before.length); assert.ok(near(before, after), JSON.stringify([array, transform, before, after])); assert.equal(copies[0].name, 'line copy'); assert.equal(copies[0].array, undefined);
+  }
 });

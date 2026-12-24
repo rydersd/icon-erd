@@ -168,7 +168,7 @@ export function WorkbenchShell() {
         </div></div>
       </div>
       <div className="iso-bar" id="isoBar" role="status" hidden><span className="lbl">Isolated</span><span className="crumbs" id="isoCrumbs"></span><Button className="btn sm" id="isoExit" title="Exit isolation (Esc)">Exit</Button></div>
-      <div className="canvas-wrap"><div className="stage">
+      <div className="canvas-wrap"><output className="point-readout" aria-label="Point" aria-live="off" hidden></output><div className="stage">
         <div className="ruler-corner" aria-hidden="true"></div>
         <svg id="rulerTop" className="ruler top" xmlns="http://www.w3.org/2000/svg" aria-label="Top ruler: drag down to add a horizontal guide"></svg>
         <svg id="rulerLeft" className="ruler left" xmlns="http://www.w3.org/2000/svg" aria-label="Left ruler: drag right to add a vertical guide"></svg>
@@ -359,7 +359,7 @@ export function WorkbenchShell() {
           <h2 id="gestureSheetTitle">Gestures and shortcuts</h2>
           <section className="gesture-sheet-section"><h3>Canvas</h3><p>Double-click an object to isolate it (Esc exits). Drag a form to move.</p></section>
           <section className="gesture-sheet-section"><h3>Selection and anchors</h3><p>double-click an anchor for corner / smooth, ⌫ deletes it. arrows nudge (⇧ ×10).</p></section>
-          <section className="gesture-sheet-section"><h3>Pen</h3><p>Pen on an outline adds an anchor (primitives convert to vectors). Alt-click an anchor removes it. Pen: click / drag anchors, click the first to close, Enter ends.</p></section>
+          <section className="gesture-sheet-section"><h3>Pen</h3><p>Pen on an outline adds an anchor (primitives convert to vectors). Alt-click an anchor removes it. In the iPad drawing layout, hold a line to add a point; hold a point and lift to remove it. Pen: click / drag anchors, click the first to close, Enter ends.</p></section>
           <section className="gesture-sheet-section"><h3>Area selection</h3><p>Marquee, lasso and polygon selection. ⇧ adds, ⌥ subtracts. Polygon: click vertices; Return, double-click or click first vertex to finish; Esc cancels.</p></section>
           <section className="gesture-sheet-section"><h3>Shapes and transforms</h3><p>Shape handles resize, round corners (inner dot), taper (◆). Transform handles: corners scale, ○ rotates, ⊕ is the anchor point.</p></section>
           <section className="gesture-sheet-section"><h3>Cutters and symmetry</h3><p>drag the mirror axis by its square, turn it by its circle (snaps 0 / 45 / 90°). Select a subtract group to see its cutters (dashed orange). click a cutter to drag it or pull its radius handle.</p></section>
