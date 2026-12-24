@@ -1,3 +1,4 @@
+import { validateArray } from './array.js';
 import {validateSolidConstruction} from './solid-construction.js';
 import {validateFusion,fusionOn} from './proximity-fusion.js';
 import {validateGradient,validateReferenceImage} from './app-icon-paint.js';
@@ -5,6 +6,8 @@ import {validateLibraryProperties} from './library-tokens.js';
 import {validateOutput} from './library-output.js';
 // Versioned JSON interchange; no dependency on the DOM, storage, or a particular icon vendor.
 import { ensureLayerNames } from './layer-tree.js';
+import { OPERATIONS, isUnion } from './boolean-ops.js';
+import { CORNER_STYLES } from './corner-treatment.js';
 const SHAPES = new Set(['rect', 'circle', 'triangle', 'pen', 'ellipse', 'line', 'polyline', 'polygon', 'arc', 'path']);
 const OPS = new Set(['union', 'subtract', 'intersect', 'exclude', 'compound']);
 const PROVENANCE = new Set(['hand-built', 'converted-stroke', 'imported-fill', 'imported-stroke']);
@@ -15,6 +18,7 @@ function validateSymmetry(sym) {
   if (typeof sym !== 'object' || Array.isArray(sym)) throw new Error('Invalid symmetry');
   if (sym.axis) for (const key of ['x','y','angle']) if (sym.axis[key] != null && !Number.isFinite(sym.axis[key])) throw new Error('Invalid symmetry axis');
   if (sym.mirror != null && !['x', 'y', 'xy'].includes(sym.mirror)) throw new Error('Invalid mirror axis');
+  if (sym.oneSided != null && !['left', 'right'].includes(sym.oneSided)) throw new Error('Invalid mirror drawing side');
   if (sym.rotate != null && (!Number.isInteger(sym.rotate) || sym.rotate < 1 || sym.rotate > 32)) throw new Error('Radial copies must be an integer from 1 to 32');
 }
 
@@ -41,16 +45,30 @@ export function normalizeGlyph(input) {
   if (glyph.tags != null && (!Array.isArray(glyph.tags) || !glyph.tags.every(tag => typeof tag === 'string'))) throw new Error(`${glyph.name}: usage tags must be strings`);
   if (glyph.description != null && typeof glyph.description !== 'string') throw new Error(`${glyph.name}: description must be text`);
   if (glyph.exportSize != null && (!Number.isInteger(glyph.exportSize) || glyph.exportSize < 16 || glyph.exportSize > 4096)) throw new Error(`${glyph.name}: invalid export size`);
+  if (glyph.corner != null && (!CORNER_STYLES.includes(glyph.corner.style) || !Number.isFinite(glyph.corner.size) || glyph.corner.size < 0 || glyph.corner.size > 8)) throw new Error(`${glyph.name}: invalid corner treatment`);
   if (glyph.setStyle != null) {
     if (glyph.setStyle.thickness != null && (!Number.isFinite(glyph.setStyle.thickness) || glyph.setStyle.thickness < 0.1 || glyph.setStyle.thickness > 8)) throw new Error(`${glyph.name}: invalid set thickness`);
     if (glyph.setStyle.rounding != null && (!Number.isFinite(glyph.setStyle.rounding) || glyph.setStyle.rounding < 0 || glyph.setStyle.rounding > 6)) throw new Error(`${glyph.name}: invalid rounding`);
   }
   if (glyph.setStyle?.endRounding != null && (!Number.isFinite(glyph.setStyle.endRounding) || glyph.setStyle.endRounding < 0 || glyph.setStyle.endRounding > 6)) throw new Error(`${glyph.name}: invalid line-end rounding`);
+  const validateStyle = layer => {
+    if (layer.role != null && !['primary', 'secondary', 'accent'].includes(layer.role)) throw new Error(`${glyph.name}: invalid color role`);
+    if(layer.fillGradient!=null)layer.fillGradient=validateGradient(layer.fillGradient);
+    if (layer.paint != null && !['stroke', 'fill', 'both'].includes(layer.paint)) throw new Error(`${glyph.name}: invalid paint mode`);
+    for(const key of ['color','fillColor','strokeColor'])if(layer[key]!=null && !/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(layer[key]))throw new Error(`${glyph.name}: ${key} must be a hex color`);
+    if(layer.strokeCap!=null&&!['round','butt','square'].includes(layer.strokeCap))throw Error(`${glyph.name}: invalid layer stroke cap`);
+    if(layer.strokeJoin!=null&&!['round','miter','bevel'].includes(layer.strokeJoin))throw Error(`${glyph.name}: invalid layer stroke join`);
+    if(layer.strokeWidth!=null && (!Number.isFinite(layer.strokeWidth)||layer.strokeWidth<.1||layer.strokeWidth>8))throw Error(`${glyph.name}: invalid layer stroke width`);
+    if(layer.endRounding!=null && (!Number.isFinite(layer.endRounding)||layer.endRounding<0))throw Error(`${glyph.name}: invalid layer end rounding`);
+    if(layer.rounding!=null && (!Number.isFinite(layer.rounding)||layer.rounding<0))throw Error(`${glyph.name}: invalid layer rounding`);
+    if (layer.opacity != null && (!Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1)) throw new Error(`${glyph.name}: invalid opacity`);
+  };
   let count = 0;
   const walk = (node, depth = 0, linkedAncestor = false, fusionAncestor = false, paint = 'stroke', unionAncestors = true) => {
     if (!node || typeof node !== 'object' || depth > 32 || ++count > 10000) throw new Error(`${glyph.name}: invalid or oversized form tree`);
-    if(node.fusion!=null){validateFusion(node.fusion);if(fusionOn(node)&&(!node.children || (node.op||'union')!=='union' || fusionAncestor || !unionAncestors))throw Error(`${glyph.name}: fusion needs a union group without nested fusion`);}
+    if(node.fusion!=null){validateFusion(node.fusion);if(fusionOn(node)&&(!node.children || !isUnion(node) || fusionAncestor || !unionAncestors))throw Error(`${glyph.name}: fusion needs a union group without nested fusion`);}
     validateSymmetry(node.symmetry);
+    if (node.array != null) try { validateArray(node.array); } catch (error) { throw new Error(`${glyph.name}: ${error.message}`); }
     if(node.symmetryStage!=null && node.symmetryStage!=='layer')throw Error(`${glyph.name}: invalid symmetry stage`);
     if(node.component != null) {
       if(linkedAncestor)throw new Error(`${glyph.name}: nested shared forms are unsupported`);
@@ -59,6 +77,13 @@ export function normalizeGlyph(input) {
     }
     if (node.component?.scale != null && (!Number.isFinite(node.component.scale) || node.component.scale <= 0)) throw new Error(`${glyph.name}: invalid shared form scale`);
     if (node.roundingAnchors != null && (!Array.isArray(node.roundingAnchors) || !node.roundingAnchors.every(index => Number.isInteger(index) && index >= 0))) throw new Error(`${glyph.name}: invalid rounding anchor tags`);
+    if ([node.boolean, node.positioned].some(value => value != null && typeof value !== 'boolean')) throw new Error(`${glyph.name}: invalid Boolean group`);
+    if (node.combine != null && !OPERATIONS.includes(node.combine)) throw new Error(`${glyph.name}: unknown Boolean operation`);
+    if (node.ownStyle != null) {
+      if (typeof node.ownStyle !== 'object' || ['id', 'name', 'node', 'group', 'visible'].some(key => key in node.ownStyle)) throw new Error(`${glyph.name}: invalid shape style`);
+      validateStyle(node.ownStyle); validateSymmetry(node.ownStyle.symmetry);
+    }
+    if (node.ownLayer != null && (typeof node.ownLayer !== 'object' || !['id', 'name'].every(key => node.ownLayer[key] == null || typeof node.ownLayer[key] === 'string' && node.ownLayer[key].length <= 256))) throw new Error(`${glyph.name}: invalid shape layer`);
     if (node.cap != null && !['', 'round', 'butt', 'square'].includes(node.cap)) throw new Error(`${glyph.name}: invalid line cap`);
     if (node.deform != null) {
       if (!Array.isArray(node.deform)) throw new Error(`${glyph.name}: invalid deformers`);
@@ -92,22 +117,15 @@ export function normalizeGlyph(input) {
       if (node.sides != null && (!Number.isInteger(node.sides) || node.sides < 3 || node.sides > 512)) throw new Error(`${glyph.name}: polygon sides must be 3–512`);
     } else {
       if (!OPS.has(node.op || 'union') || !Array.isArray(node.children)) throw new Error(`${glyph.name}: invalid boolean group`);
-      node.children.forEach(child => walk(child, depth + 1, linkedAncestor || !!node.component, fusionAncestor || fusionOn(node),paint,unionAncestors && (node.op||'union')==='union'));
+      node.children.forEach(child => walk(child, depth + 1, linkedAncestor || !!node.component, fusionAncestor || fusionOn(node),paint,unionAncestors && isUnion(node)));
     }
   };
   validateSymmetry(glyph.symmetry);
   for (const [index, layer] of glyph.layers.entries()) {
     if (!layer || typeof layer !== 'object') throw new Error(`${glyph.name}: invalid layer`);
-    if (layer.role != null && !['primary', 'secondary', 'accent'].includes(layer.role)) throw new Error(`${glyph.name}: invalid color role`);
-    if(layer.fillGradient!=null)layer.fillGradient=validateGradient(layer.fillGradient);
-    if (layer.paint != null && !['stroke', 'fill', 'both'].includes(layer.paint)) throw new Error(`${glyph.name}: invalid paint mode`);
-    for(const key of ['color','fillColor','strokeColor'])if(layer[key]!=null && !/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(layer[key]))throw new Error(`${glyph.name}: ${key} must be a hex color`);
-    if(layer.strokeCap!=null&&!['round','butt','square'].includes(layer.strokeCap))throw Error(`${glyph.name}: invalid layer stroke cap`);
-    if(layer.strokeJoin!=null&&!['round','miter','bevel'].includes(layer.strokeJoin))throw Error(`${glyph.name}: invalid layer stroke join`);
-    if(layer.strokeWidth!=null && (!Number.isFinite(layer.strokeWidth)||layer.strokeWidth<.1||layer.strokeWidth>8))throw Error(`${glyph.name}: invalid layer stroke width`);
-    if(layer.endRounding!=null && (!Number.isFinite(layer.endRounding)||layer.endRounding<0))throw Error(`${glyph.name}: invalid layer end rounding`);
-    if(layer.rounding!=null && (!Number.isFinite(layer.rounding)||layer.rounding<0))throw Error(`${glyph.name}: invalid layer rounding`);
-    if (layer.opacity != null && (!Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1)) throw new Error(`${glyph.name}: invalid opacity`);
+    validateStyle(layer);
+    if (layer.group != null && (typeof layer.group !== 'object' || typeof layer.group.id !== 'string' || !layer.group.id || layer.group.id.length > 128 || typeof layer.group.name !== 'string' || layer.group.name.length > 256 || layer.group.hidden != null && typeof layer.group.hidden !== 'boolean')) throw new Error(`${glyph.name}: invalid layer group`);
+    if (layer.combine != null && !OPERATIONS.includes(layer.combine)) throw new Error(`${glyph.name}: unknown Boolean operation`);
     layer.id ||= `layer-${index + 1}`;
     walk(layer.node,0,false,false,layer.paint||'stroke');
   }
@@ -116,6 +134,17 @@ export function normalizeGlyph(input) {
   if (!Number.isFinite(glyph.grid) || glyph.grid < 0 || !Number.isFinite(glyph.weight) || glyph.weight <= 0) throw new Error(`${glyph.name}: invalid grid or weight`);
   glyph.symmetry ??= { mirror: null, rotate: 1 };
   if (!PROVENANCE.has(glyph.provenance)) glyph.provenance = 'hand-built';
+  if (glyph.redrawReference != null) {
+    const reference = glyph.redrawReference;
+    if (!reference || typeof reference !== 'object' || Array.isArray(reference) || !Array.isArray(reference.layers)) throw new Error(`${glyph.name}: invalid redraw reference`);
+    if (reference.hidden != null && typeof reference.hidden !== 'boolean') throw new Error(`${glyph.name}: invalid redraw reference`);
+    try {
+      // Validate reference layers with the same schema without making them artwork or changing their data.
+      normalizeGlyph({ name: glyph.name, layers: reference.layers });
+    } catch (error) {
+      throw new Error(`${glyph.name}: invalid redraw reference${error.message ? ` (${error.message.replace(`${glyph.name}: `, '')})` : ''}`);
+    }
+  }
   return ensureLayerNames(glyph);
 }
 

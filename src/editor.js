@@ -22,6 +22,10 @@ import { suggestedGroup, iconGroup } from './icon-organization.js';
 import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
+import { createTouchRules, pinchView } from './touch-gestures.js';
+import { HOLD, createDrawLayout, snapDots } from './draw-layout.js';
+import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
+import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 
 import paper from 'paper';
 import { downloadBlob, svgToPNG } from './downloads.js';
@@ -37,11 +41,22 @@ import {generateSolid,reviewSolid,solidName,sourceSignature} from './solid-varia
 import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
-import { roundableAnchor } from './anchor-rounding.js';
+import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
+import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
+import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
+import { arrayMatrices, changeArray, newArray, placeArray } from './array.js';
+import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
+import { reshape } from './reshape.js';
+import { createPositioner } from './shape-position.js';
+import { RADIUS as ERASER, createEraser } from './erase.js';
+import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
+import { shapeLayers } from './pasted-picture.js';
+import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
+import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
 const project = new paper.Project();
 const abort = new AbortController();
@@ -140,6 +155,8 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let drawLayout = null; // the iPad draw layout; see draw-layout.js
+let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
 function setSaveState(state, detail) {
   const el = $('saveState'); el.dataset.state = state;
@@ -148,6 +165,7 @@ function setSaveState(state, detail) {
   el.dataset.state=state;
   el.textContent = state === 'draft' ? 'Repair draft · library unchanged' : state === 'saved' ? 'Saved' + edited : state === 'saving' ? 'Saving…' : state === 'unsaved' ? 'Unsaved changes'
     : state === 'nostore' ? 'Not saving: browser storage unavailable — use Export' : 'Save failed — use Export';
+  drawLayout?.save(['draft', 'saved', 'saving', 'unsaved'].includes(state) ? '' : 'Not saved');
   el.title = state === 'saved' ? 'Every edit is kept in this browser (IndexedDB) and survives a reload. Export to move them elsewhere.' : (detail ? String(detail.message || detail) : '');
 }
 function thumbFor(g) {
@@ -244,6 +262,13 @@ function saveHistory() {
   DB.run('readwrite', (store)=>{ store.put({id:'component-definitions',components:[...S.components.values()].map(clone)}); return store.put(snapshot); }, 'snapshots').catch(error=>status(`Undo history could not be saved: ${error.message}`,true));
 }
 function commit(peerHistory = [], libraryBefore) {
+  if (gesture?.deferred && !peerHistory.length && libraryBefore === undefined) { gesture.unpublished = true; return; }
+  publish(peerHistory, libraryBefore);
+  if (gesture) gesture.start = gestureState();
+}
+function publish(peerHistory, libraryBefore) {
+  if (penDraft) penDraft.turned = false;
+  if (S.glyph.symmetry?.oneSided && !core.oneSide(S.glyph.symmetry)) core.stopOneSided(S.glyph); // it became another symmetry
   if(guidedRepair?.active){ensureLayerNames(S.glyph);guidedRepair.recordCommit();updateHistoryBtns();return;}
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
@@ -324,8 +349,13 @@ function restoreHistory(from,to) {
   journalSharedChanges(entry.peers.map(g=>g.name));
   alignIconTimeline();pruneSel();renderAll();markCurrent();saveHistory();updateHistoryBtns();
 }
-function undo() {restoreHistory(S.undo,S.redo);}
-function redo() {restoreHistory(S.redo,S.undo);}
+function undo() {stepHistory(S.undo,S.redo);}
+function redo() {stepHistory(S.redo,S.undo);}
+function stepHistory(from,to) {
+  if (gesture?.deferred) cancelGesture();
+  restoreHistory(from,to);
+  if (gesture) gesture.start = gestureState(); // a mouse drag carries on from the restored icon
+}
 async function restoreLibraryIconHistory(from,to) {
   insetApplyActive=true;
   try {
@@ -511,20 +541,22 @@ function updateHistoryBtns() {
   slider.max = total; slider.value = position; slider.disabled = !total;
   const description = `${position} of ${total} · ${S.glyph?.name || ''}${position === total ? ' · latest' : ''}`;
   slider.setAttribute('aria-valuetext', description); $('historyPosition').textContent = description;
+  drawLayout?.sync();
 }
 function pruneSel() {
   S.sel = S.sel.filter(s => { try { return s.l < S.glyph.layers.length && (s.p === null || getNode(s)); } catch (e) { return false; } });
   if (S.iso && !(S.iso.l < S.glyph.layers.length && (S.iso.p === null || getNode(S.iso)))) S.iso = null;
   S.anchor = null; S.selectedAnchors = [];
 }
-function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (err ? ' err' : ''); }
+function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status'; if (err) { if (drawLayout?.on) void el.offsetWidth; el.className = 'status err'; } } // the read starts the draw layout's timed notice again
 
 // ---------- load ----------
 function loadGlyph(i) {
+  if (gesture?.deferred) cancelGesture(); else gesture = null;
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
-  S.cur = i; S.glyph = clone(S.lib[i] || TEMPLATES.blank()); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  S.cur = i; S.glyph = clone(S.lib[i] || TEMPLATES.blank()); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
   ensureLayerNames(S.glyph); lastSnap = JSON.stringify(S.glyph); alignIconTimeline();
@@ -650,12 +682,20 @@ function snapPt(p) {
   }
   return out;
 }
+/** snapPt for a point of form s: with one-sided mirroring, a point whose stroke would touch its reflection lands on the mirror line */
+function drawPt(p, s) {
+  const out = snapPt(p), sym = S.glyph.symmetry, layer = S.glyph.layers[s ? s.l : S.glyph.layers.length - 1];
+  if (!core.oneSide(sym) || layer?.symmetry === false) return out;
+  const a = core.axisOf(sym), t = a.angle * Math.PI / 180, across = { x: Math.cos(t), y: Math.sin(t) };
+  const d = (out.x - a.x) * across.x + (out.y - a.y) * across.y;
+  return Math.abs(d) < (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2 ? { x: r4(out.x - d * across.x), y: r4(out.y - d * across.y) } : out;
+}
 function translateNode(n, dx, dy) {
   if(n?.component) n.component.origin = [r4(n.component.origin[0]+dx),r4(n.component.origin[1]+dy)];
   if (!n) return;
   if (n.transform && Array.isArray(n.transform.origin)) n.transform.origin = [r4(n.transform.origin[0] + dx), r4(n.transform.origin[1] + dy)];
   if (symOn(n.symmetry)) { const a = core.axisOf(n.symmetry); n.symmetry.axis = { x: r4(a.x + dx), y: r4(a.y + dy), angle: a.angle }; }
-  if (n.children) { n.children.forEach(c => translateNode(c, dx, dy)); return; }
+  if (n.children) { n.children.forEach(c => { placeArray(c, { dx, dy }); translateNode(c, dx, dy); }); return; }
   switch (n.shape) {
     case 'rect': case 'triangle': n.x = r4(n.x + dx); n.y = r4(n.y + dy); break;
     case 'ellipse': case 'circle': case 'polygon': case 'arc': n.cx = r4(n.cx + dx); n.cy = r4(n.cy + dy); break;
@@ -665,8 +705,13 @@ function translateNode(n, dx, dy) {
     case 'path': try { n.d = core.translateD(n.d, dx, dy); } catch (e) {} break;
   }
 }
-/** move a node by a display-space delta, accounting for transformed ancestors */
-function translateSel(s, dx, dy) { const v = apv(inv(parentMatrix(s)), { x: dx, y: dy }); translateNode(getNode(s), r4(v.x), r4(v.y)); }
+/** move a node by a display-space delta, accounting for transformed ancestors; one shape moves toward or away from
+    the middle of its own Around array, several shapes together take that middle along */
+function translateSel(s, dx, dy, together = false) {
+  const v = apv(inv(parentMatrix(s)), { x: dx, y: dy }), node = getNode(s), by = { dx: r4(v.x), dy: r4(v.y) };
+  if (together && node) placeArray(node, by);
+  translateNode(node, by.dx, by.dy);
+}
 const deg = (x, y, cx, cy) => { const a = Math.atan2(y - cy, x - cx) * 180 / Math.PI + 90; return r4(Math.round(a * 10) / 10); };
 const norm = (x, y) => { const l = Math.hypot(x, y); return l > 1e-9 ? { x: x / l, y: y / l, l } : { x: 0, y: 0, l: 0 }; };
 const atDeg = (cx, cy, r, d) => { const a = (d - 90) * Math.PI / 180; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; };
@@ -766,7 +811,7 @@ function handlesFor(n, px) {
         for (const side of ['in', 'out']) {
           if (!Array.isArray(q[side])) continue;
           const other = side === 'in' ? 'out' : 'in';
-          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', anchor: [q.x, q.y], set: (m, s, p, ev) => {
+          H.push({ x: q.x + q[side][0], y: q.y + q[side][1], kind: 'ctrl', of: i, anchor: [q.x, q.y], set: (m, s, p, ev) => {
             const a = m.pts[i]; const v = [r4(p.x - a.x), r4(p.y - a.y)]; a[side] = v;
             // smooth by default: the opposite handle keeps its length and turns to stay collinear (⌥ breaks it)
             const so = s.pts[i][other];
@@ -795,8 +840,9 @@ function handlesFor(n, px) {
 
 // ---------- canvas ----------
 const cv = $('canvas');
+const resolveRedrawReference = createRedrawReferenceResolver((glyph, runtime) => core.resolve(glyph, runtime));
 function pxPerUnit() { const r = cv.getBoundingClientRect(); return (r.width || 600) / S.view.s; }
-function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); }
+function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); drawLayout?.view(); }
 function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function gridPath(step, from = 0, to = 24, skip) {
   let d = '';
@@ -806,7 +852,9 @@ function gridPath(step, from = 0, to = 24, skip) {
 const NS = { 'vector-effect': 'non-scaling-stroke' };
 function renderGrid() {
   const g = $('gGrid'); g.innerHTML = ''; const k = $('gKey'); k.innerHTML = '';
-  if (S.show.grid) {
+  if (drawLayout?.on) { // no lines: only the points that Snap puts anchors on
+    if (S.snap) el('path', { ...snapDots(S.snap), fill: 'none', stroke: 'var(--text-3)', 'stroke-width': Math.min(2.2 / pxPerUnit(), S.snap * .4), 'data-snap-dots': S.snap }, g);
+  } else if (S.show.grid) {
     const ppu = pxPerUnit();
     const mk = (d, c, w) => el('path', Object.assign({ d, fill: 'none', stroke: c, 'stroke-width': w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--grid-line-scale')) || 1), 'shape-rendering': 'crispEdges' }, NS), g);
     if (S.gridStep === null) {
@@ -848,7 +896,8 @@ const symObj = sc => (sc.key === 'glyph' ? S.glyph.symmetry : getNode(sc.s).symm
 /** every symmetry image of leaf (l, p) other than itself, as glyph-space matrices (inner scopes first) */
 function ghostMatrices(scopes, l, p) {
   let imgs = [ID];
-  const mine = scopes.filter(sc => sc.covers(l, p)).sort((a, b) => (b.s ? b.s.p.length : -1) - (a.s ? a.s.p.length : -1));
+  // One-sided mirroring shows both halves in the artwork itself; an outline of the whole form would show parts that are cut.
+  const mine = scopes.filter(sc => sc.covers(l, p) && !(sc.key === 'glyph' && core.oneSide(sc.sym))).sort((a, b) => (b.s ? b.s.p.length : -1) - (a.s ? a.s.p.length : -1));
   for (const sc of mine) {
     const Mi = inv(sc.M);
     const Ts = core.symmetryMatrices(sc.sym).map(T => mul(sc.M, mul(T, Mi)));
@@ -879,6 +928,7 @@ function renderAxes(scopes) {
     const line = dir => { const p0 = P(a.x - dir.x * AXIS_LEN, a.y - dir.y * AXIS_LEN), p1 = P(a.x + dir.x * AXIS_LEN, a.y + dir.y * AXIS_LEN); el('path', Object.assign({ d: `M${p0.x} ${p0.y}L${p1.x} ${p1.y}` }, st), g); };
     if (m === 'x' || m === 'xy') line(dx);
     if (m === 'y' || m === 'xy') line(dy);
+    if (drawLayout?.on) continue; // the axis stays put there
     el('circle', Object.assign({ cx: c.x, cy: c.y, r: sz * .6, fill: 'var(--accent)', 'data-axis-centre': sc.key }, NS), g);
     if (!m) { axisHandles.push({ x: c.x, y: c.y, kind: 'axis-move', sc }); continue; }
     const prim = m === 'y' ? dy : dx;
@@ -929,14 +979,14 @@ function leafList() {
   const out = [];
   S.glyph.layers.forEach((L, l) => {
     // cut = path of the nearest enclosing cutter (a child after the first of a subtract group), if any
-    const walk = (n, p, anc, cut) => { if (!n || n.hidden) return; if (n.shape) out.push({ l, p, n, anc, cut }); else (n.children || []).forEach((c, i) => walk(c, p.concat(i), anc.concat([n]), n.op === 'subtract' && i > 0 ? p.concat(i) : cut)); };
+    const walk = (n, p, anc, cut) => { if (!n || n.hidden) return; if (n.shape) out.push({ l, p, n, anc, cut }); else (n.children || []).forEach((c, i) => walk(c, p.concat(i), anc.concat([n]), isCutter(n, i) ? p.concat(i) : cut)); };
     walk(L.node, [], [], null);
   });
   return out;
 }
 function renderCanvas() {
   applyView();
-  $('gReference').innerHTML=referenceSVG(S.glyph,true);
+  renderRedrawReference();
   guidedRepair?.drawGuide();
   const gL = $('gLayers'); gL.innerHTML = '';
   gL.setAttribute('opacity', S.show.original && ORIG.has(S.glyph.name) ? 0.45 : 1);
@@ -993,6 +1043,30 @@ function renderCanvas() {
   renderGuides();
   renderSelection();
 }
+function renderRedrawReference() {
+  const group = $('gReference');
+  // This group also carries the older bitmap reference, which remains independent of redraw art.
+  group.innerHTML = referenceSVG(S.glyph, true);
+  const reference = S.glyph.redrawReference;
+  if (reference && !reference.hidden) drawRedrawReference(group, reference);
+}
+function drawRedrawReference(group, reference) {
+  const cached = resolveRedrawReference(reference);
+  for (const layer of cached.layers) {
+    if (!layer.visible || !layer.d) continue;
+    const styled = layerStyleGlyph(cached.glyph, layer), weight = layer.strokeWidth ?? REDRAW_REFERENCE_RUNTIME.weight;
+    for (const part of layer.parts) {
+      const stroke = !part.fusion && layer.paint !== 'fill', fill = !!part.fusion || layer.paint !== 'stroke';
+      const attrs = { d: part.d, fill: fill ? 'var(--redraw-reference)' : 'none', opacity: layer.opacity ?? 1, 'pointer-events': 'none' };
+      if (stroke) {
+        const style = core.strokeStyle(styled, REDRAW_REFERENCE_RUNTIME, part.cap);
+        Object.assign(attrs, { stroke: 'var(--redraw-reference)', 'stroke-width': weight, 'stroke-linecap': style.cap, 'stroke-linejoin': style.join });
+      }
+      el('path', attrs, group);
+      if (stroke) group.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight, fixedWidth: true, color: 'var(--redraw-reference)', opacity: layer.opacity }));
+    }
+  }
+}
 // ---------- cutters: the later children of a subtract group, drawn dashed when their group or they are selected ----------
 function cutterActive(l, opPath) {
   return S.sel.some(s => s.l === l && (s.p === null || prefixOf(s.p, opPath) || prefixOf(opPath, s.p)));
@@ -1004,13 +1078,14 @@ function renderCutters() {
     if (L.visible === false) return;
     const walk = (n, p, anc) => {
       if (!n || n.hidden || !n.children) return;
-      if (n.op === 'subtract') {
+      const cuts = n.children.some((c, i) => isCutter(n, i)), shapes = drawLayout?.on && n.op !== 'compound' && (n.boolean || !isUnion(n)); // the draw layout shows every shape of a Boolean group
+      if (cuts || shapes) {
         const active = cutterActive(l, p);
         n.children.forEach((c, i) => {
-          if (i === 0 || c.hidden || !cutterVisible(l, p.concat(i))) return;
+          const cut = isCutter(n, i); if (i === 0 || c.hidden || !cut && !shapes || !cutterVisible(l, p.concat(i))) return;
           let fm = null; try { fm = core.form(c, anc.concat([n])); } catch (e) {}
           if (!fm || !fm.d) return;
-          el('path', Object.assign({ d: fm.d, fill: active && c.edge !== 'open' ? 'var(--cutter-fill)' : 'none', stroke: 'var(--cutter)', 'stroke-width': active ? 1.6 : 1, 'stroke-dasharray': c.edge === 'open' ? '2 3' : '6 3', opacity: active ? 1 : 0.6, 'data-cutter': l + ':' + p.concat(i).join('.'), 'data-edge': c.edge || 'drawn' }, NS), g);
+          el('path', Object.assign({ d: fm.d, fill: active && cut && c.edge !== 'open' ? 'var(--cutter-fill)' : 'none', stroke: cut ? 'var(--cutter)' : 'var(--sel)', 'stroke-width': active ? 1.6 : 1, 'stroke-dasharray': c.edge === 'open' ? '2 3' : '6 3', opacity: active ? 1 : 0.6, [cut ? 'data-cutter' : 'data-shape']: l + ':' + p.concat(i).join('.'), 'data-edge': c.edge || 'drawn' }, NS), g);
         });
       }
       n.children.forEach((c, i) => walk(c, p.concat(i), anc.concat([n])));
@@ -1029,10 +1104,18 @@ function renderGuides() {
 }
 let activeHandles = [];
 let handlePointer = null;
-function handleAt(pos) {
+function handleAt(pos, ev) {
+  if (drawLayout?.on && ev && ev.pointerType !== 'mouse') return nearestTarget(activeHandles, pos, handleReach(ev));
   const tolerance = 8 / pxPerUnit();
   return activeHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance)
     || axisHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance);
+}
+/** as far as an anchor's reach, but never so far that a small shape is all handles */
+function handleReach(ev) {
+  const corners = activeHandles.filter(h => h.kind === 'tscale'), reach = grabReach(ev);
+  if (!corners.length) return reach;
+  const side = axis => Math.max(...corners.map(h => h[axis])) - Math.min(...corners.map(h => h[axis]));
+  return Math.min(reach, Math.max(8 / pxPerUnit(), Math.min(side('x'), side('y')) / 3));
 }
 function renderHandleHover() {
   let overlay = $('gHandleHover');
@@ -1048,12 +1131,53 @@ function renderHandleHover() {
 }
 let penHover = null;
 let penCloseHover = null;
-function penClosingPoint(pos) {
+const grabReach = ev => (GRAB_REACH[ev?.pointerType] || GRAB_REACH.mouse) / pxPerUnit();
+/** the anchor a Pen press takes hold of instead of adding another: {s, i, x, y, action: 'continue' | 'move'} */
+function penGrab(pos, ev) {
+  const draft = penDraft && getNode(penDraft.s);
+  const forms = draft ? [{ s: penDraft.s, n: draft }] : formCache.filter(f => f.n.shape === 'pen' && !f.n.deform?.length && !f.n.hidden && S.glyph.layers[f.l].visible !== false && inIso(f.l, f.p) && (!f.cut || cutterVisible(f.l, f.cut))).map(f => ({ s: { l: f.l, p: f.p }, n: f.n }));
+  const anchors = forms.flatMap(({ s, n }) => {
+    const M = fullMatrix(s), last = n.pts.length - 1;
+    return n.pts.map((q, i) => ({ s, i, ...ap(M, q), action: !n.closed && (i === last || i === 0 && !draft) ? 'continue' : 'move' }));
+  });
+  const best = nearestTarget(anchors, pos, grabReach(ev));
+  if (!best || draft && best.i === 0 && draft.pts.length > 1) return null; // the first anchor of the path in progress closes it
+  // A curve handle of the selection that is nearer than the anchor keeps its own press; a corner's rounding handle does not.
+  const away = q => Math.hypot(q.x - pos.x, q.y - pos.y);
+  return !draft && activeHandles.some(h => h.kind === 'ctrl' && away(h) < away(best)) ? null : best;
+}
+const capture = ev => { try { cv.setPointerCapture(ev.pointerId); } catch {} };
+function startPenGrab(target, pos, ev) {
+  grabHover = insertHover = penHover = null;
+  const { s, i } = target, n = getNode(s);
+  if (target.action === 'move') {
+    if (!penDraft) S.sel = [s];
+    S.anchor = i; drag = { kind: 'anchor', s, i, Mi: inv(fullMatrix(s)), from: pos, moved: false };
+    status(`Anchor ${i + 1}: drag to move it.`);
+  } else {
+    const turned = i === 0 && n.pts.length > 1;
+    if (turned) reversePath(n);
+    S.sel = [s]; S.anchor = null; penDraft = { s, turned }; // finishPen turns it back unless something was drawn
+    drag = { kind: 'continue', from: pos, moved: false };
+    status('Continuing this path. Drag away, or tap where the next anchor goes.');
+  }
+  capture(ev); refresh(true);
+}
+/** drawing away from an end point: the next anchor follows until the lift */
+function continueDrag(pos, ev) {
+  const n = getNode(penDraft?.s); if (!n) return;
+  if (!drag.moved && Math.hypot(pos.x - drag.from.x, pos.y - drag.from.y) <= grabReach(ev)) return;
+  const q = ap(inv(fullMatrix(penDraft.s)), drawPt(pos, penDraft.s)), next = { x: r4(q.x), y: r4(q.y) };
+  if (drag.moved) n.pts[n.pts.length - 1] = next; else n.pts.push(next);
+  drag.moved = true; refresh(false);
+}
+function penClosingPoint(pos, ev) {
   const node=penDraft && getNode(penDraft.s);
   if(!node?.pts || node.pts.length<2)return null;
   const first=ap(fullMatrix(penDraft.s),node.pts[0]);
-  return Math.hypot(first.x-pos.x,first.y-pos.y)<=8/pxPerUnit() ? first : null;
+  return Math.hypot(first.x-pos.x,first.y-pos.y)<=grabReach(ev) ? first : null;
 }
+let grabHover = null; // pen tool near an anchor: what a press would take hold of
 let insertHover = null; // pen tool over an outline: where a click would add an anchor
 /** selection-dependent overlays: forms, symmetry ghosts, axes, isolation bar */
 function renderOverlays() {
@@ -1168,7 +1292,7 @@ function renderGeometryInspection() {
       const active = anchorSelected(point.selection, point.index);
       if (!S.show.points && !active) continue;
       if (active) el('circle', { cx: point.x, cy: point.y, r: 7 * px, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2 * px, 'data-selected-source-point': 'true' }, overlay);
-      pointMarker(point, 2.5*px, anchorMarker(point.node, point.index, layerStyleGlyph(S.glyph,layerOf(point.selection)).setStyle), active, overlay, px);
+      pointMarker(point, 2.5*px, anchorMarker(point.node, point.index, layerStyleGlyph(S.glyph,layerOf(point.selection)).setStyle, S.glyph.corner), active, overlay, px);
       const parts = [];
       if (S.show.anchorNumbers) parts.push(`#${point.index + 1}`);
       if (S.show.anchorValues) parts.push(`${r4(point.x)}, ${r4(point.y)}`);
@@ -1213,12 +1337,12 @@ function measurementObjectBounds() {
       let transform = ancestor.transform;
       // An implicit pivot belongs to the complete ancestor, not just this selected child.
       if (transform && !transform.origin) {
-        const geometry = core.evalNode({ ...ancestor, transform: undefined });
+        const geometry = core.evalNode({ ...ancestor, transform: undefined, array: undefined });
         const items = [...(geometry.closed ? [geometry.closed] : []), ...geometry.open];
         const bounds = items.reduce((bounds, item) => bounds ? bounds.unite(item.bounds) : item.bounds.clone(), null);
         if (bounds) transform = { ...transform, origin: [bounds.center.x, bounds.center.y] };
       }
-      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, deform: ancestor.deform, hidden: ancestor.hidden };
+      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, array: ancestor.array, deform: ancestor.deform, hidden: ancestor.hidden };
     }
     return { ...layer, node };
   });
@@ -1355,6 +1479,7 @@ function renderSelection() {
     let fm = null; try { fm = core.form(n, ancestorsOf(s)); } catch (e) {}
     if (fm && fm.d) el('path', Object.assign({ d: fm.d, fill: 'none', stroke: n.component ? 'var(--component)' : 'var(--sel)', 'stroke-width': 1.5, ...(n.component ? {'stroke-dasharray':'10 4','data-component':n.component.id} : {}) }, NS), gS);
   }
+  renderCopies(gS, px);
   const ps = primarySel(); const n = ps && ps.p !== null && getNode(ps);
   const sz = 4.5 * px;
   const square = h => el('rect', Object.assign({ x: h.x - sz, y: h.y - sz, width: sz * 2, height: sz * 2, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5 }, NS), gS);
@@ -1364,12 +1489,14 @@ function renderSelection() {
     if (selection.p === null) continue;
     const node = getNode(selection); if (!node?.shape || S.tool === 'direct' && node.shape !== 'pen') continue;
     const M = fullMatrix(selection), Mi = inv(M);
-    const raw = handlesFor(node, px / Math.max(1e-3, Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))));
+    let raw = handlesFor(node, px / Math.max(1e-3, Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))));
+    // While drawing, only the anchors and the curve handles of the chosen one: the others would take the next stroke.
+    if (drawLayout?.on && S.tool === 'pen') raw = raw.filter(h => h.kind === 'pt' && h.ai != null || h.kind === 'ctrl' && h.of === S.anchor);
     for (const h of raw) {
       const d = ap(M, h), H = { ...h, x: d.x, y: d.y, M, Mi, s: selection };
       activeHandles.push(H);
       if (h.kind === 'ctrl') { const a = ap(M, { x: h.anchor[0], y: h.anchor[1] }); el('path', Object.assign({ d: `M${a.x} ${a.y}L${d.x} ${d.y}`, stroke: 'var(--sel)', 'stroke-width': 1 }, NS), gS); }
-      if (H.kind === 'pt') pointMarker(H, sz, H.ai != null ? anchorMarker(node, H.ai, layerStyleGlyph(S.glyph,layerOf(selection)).setStyle) : 'square', H.ai != null && (anchorSelected(selection, H.ai) || (!S.selectedAnchors.length && same(selection, ps) && H.ai === S.anchor)), gS, px, { 'data-anchor': H.ai ?? '', 'data-anchor-object': treeKey(selection) });
+      if (H.kind === 'pt') pointMarker(H, sz, H.ai != null ? anchorMarker(node, H.ai, layerStyleGlyph(S.glyph,layerOf(selection)).setStyle, S.glyph.corner) : 'square', H.ai != null && (anchorSelected(selection, H.ai) || (!S.selectedAnchors.length && same(selection, ps) && H.ai === S.anchor)), gS, px, { 'data-anchor': H.ai ?? '', 'data-anchor-object': treeKey(selection) });
       else if (H.kind === 'radius' || H.kind === 'ctrl') el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz*.85, fill: H.kind === 'ctrl' ? 'var(--canvas-bg)' : 'var(--sel)', stroke: 'var(--sel)', 'stroke-width': 1.2, ...(H.cornerIndex!=null ? {'data-radius-anchor':H.cornerIndex} : {}) }, NS), gS);
       else el('path', Object.assign({ d: `M${H.x} ${H.y-sz*1.2}L${H.x+sz*1.2} ${H.y}L${H.x} ${H.y+sz*1.2}L${H.x-sz*1.2} ${H.y}Z`, fill: 'var(--sel)', stroke: 'var(--sel)', 'stroke-width': 1 }, NS), gS);
       if (H.kind === 'radius' && H.rounded && H.corner) {
@@ -1395,7 +1522,7 @@ function renderSelection() {
         activeHandles.push(knob);
         const t = n.transform && Array.isArray(n.transform.origin) ? n.transform.origin : [b[0] + b[2] / 2, b[1] + b[3] / 2];
         const o = ap(Mp, { x: t[0], y: t[1] });
-        activeHandles.push({ x: o.x, y: o.y, kind: 'torigin' });
+        if (!drawLayout?.on) activeHandles.push({ x: o.x, y: o.y, kind: 'torigin' }); // it would take the press that moves the shape
         for (const H of activeHandles) {
           if (H.kind === 'tscale') square(H);
           if (H.kind === 'trotate') el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5 }, NS), gS);
@@ -1405,8 +1532,13 @@ function renderSelection() {
     }
   }
   if (insertHover && S.tool === 'pen' && !penDraft) {
+    if (insertHover.f) el('path', { d: insertHover.f.fm.d, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 4, 'stroke-opacity': .45, 'data-lit': 'true', ...NS }, gS);
     el('circle', Object.assign({ cx: insertHover.x, cy: insertHover.y, r: sz * 1.1, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5, 'data-insert': '1' }, NS), gS);
     el('path', Object.assign({ d: `M${insertHover.x - sz * .6} ${insertHover.y}H${insertHover.x + sz * .6}M${insertHover.x} ${insertHover.y - sz * .6}V${insertHover.y + sz * .6}`, stroke: 'var(--sel)', 'stroke-width': 1.2 }, NS), gS);
+  }
+  if (grabHover && S.tool === 'pen') {
+    el('circle', Object.assign({ cx: grabHover.x, cy: grabHover.y, r: sz * 2.5, fill: 'var(--sel)', 'fill-opacity': 0.2, stroke: 'var(--sel)', 'stroke-width': 2, 'data-grab': grabHover.action }, NS), gS);
+    if (grabHover.action === 'continue') el('circle', Object.assign({ cx: grabHover.x, cy: grabHover.y, r: sz, fill: 'var(--sel)' }, NS), gS);
   }
   // pen draft feedback
   if (penDraft && S.tool === 'pen') {
@@ -1421,8 +1553,7 @@ function renderSelection() {
   renderHandleHover(); renderMergePreview();
 }
 function toUnits(ev) { const pt = cv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(cv.getScreenCTM().inverse()); return { x: q.x, y: q.y }; }
-function hitForm(pos) {
-  const tol = 6 / pxPerUnit();
+function hitForm(pos, tol = 6 / pxPerUnit()) {
   const pt = new paper.Point(pos.x, pos.y);
   let best = null;
   let bestCut = null;
@@ -1430,11 +1561,11 @@ function hitForm(pos) {
     const f = formCache[i]; if (!f.fm || f.n.hidden || S.glyph.layers[f.l].visible === false) continue;
     if (!inIso(f.l, f.p)) continue; // isolation: the rest of the glyph does not take clicks
     // a cutter is only grabbable while it is drawn (show-cutters on, or its group selected)
-    if (f.cut && !cutterVisible(f.l, f.cut)) continue;
+    const edgeOnly = f.cut && !cutterVisible(f.l, f.cut); if (edgeOnly && !(drawLayout?.on && S.tool === 'direct')) continue; // Element takes the edge a cut leaves
     for (const it of [].concat(f.fm.closed ? [f.fm.closed] : [], f.fm.open)) {
       const near = it.getNearestPoint(pt); const dist = near ? near.getDistance(pt) : Infinity;
       if (dist <= tol) return f;
-      if (it.closed !== false && it.contains && it.contains(pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
+      if (!edgeOnly && it.closed !== false && it.contains && it.contains(pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
     }
   }
   if(best || bestCut)return best || bestCut;
@@ -1446,8 +1577,8 @@ function hitForm(pos) {
   return null;
 }
 /** pen tool: the outline under the pointer (selected form first), with the nearest point on it */
-function hitOutline(pos) {
-  const tol = 6 / pxPerUnit(), pt = new paper.Point(pos.x, pos.y);
+function hitOutline(pos, tol = 6 / pxPerUnit()) {
+  const pt = new paper.Point(pos.x, pos.y);
   const ps = primarySel();
   const order = formCache.slice().reverse().sort((a, b) => (ps && same(b, ps) ? 1 : 0) - (ps && same(a, ps) ? 1 : 0));
   for (const f of order) {
@@ -1461,6 +1592,19 @@ function hitOutline(pos) {
   return null;
 }
 /** add an anchor where (pos) meets the form's outline; a primitive first becomes a pen path in place */
+/** turns a shape into Pen paths in its place and gives the one nearest to pos, as { target, node } */
+function penAt(target, pos) {
+  const converted = core.toPen(getNode(target)); if (!converted) return null;
+  if (target.p.length) getParent(target).children[target.p.at(-1)] = converted; else layerOf(target).node = converted;
+  if (!converted.children) return { target, node: converted };
+  let best = null;
+  for (const leaf of leafList()) {
+    if (leaf.l !== target.l || !prefixOf(target.p, leaf.p)) continue;
+    const fm = core.form(leaf.n, leaf.anc), paths = [...(fm.closed ? fm.closed.children || [fm.closed] : []), ...fm.open], distance = Math.min(...paths.map(path => path.getNearestPoint([pos.x, pos.y])?.getDistance([pos.x, pos.y]) ?? Infinity));
+    if (!best || distance < best.distance) best = { leaf, distance };
+  }
+  return best && { target: { l: best.leaf.l, p: best.leaf.p }, node: getNode(best.leaf) };
+}
 function insertAnchor(hit, ev) {
   let s = { l: hit.f.l, p: hit.f.p };
   let n = getNode(s);
@@ -1501,7 +1645,7 @@ function insertAnchor(hit, ev) {
   if (result.node.roundingAnchors) n.roundingAnchors = result.node.roundingAnchors;
   S.sel = [s]; S.anchor = result.index; insertHover = null;
   drag = { kind: 'anchor', s, i: result.index, Mi, from: { x: hit.x, y: hit.y }, moved: false };
-  cv.setPointerCapture(ev.pointerId);
+  capture(ev);
   refresh(true);
   status(`${converted ? 'Converted to editable vectors · ' : ''}Point ${result.index + 1} added. Alt-click a point or press Delete to remove it.`);
   return true;
@@ -1544,6 +1688,38 @@ function deleteAnchor() {
   S.anchor = null; commit(); refresh(true); status('Anchor deleted.');
   return true;
 }
+/** the form under a press in the draw layout: exactly there, or within a finger's or the Pencil's reach */
+const hitNear = (pos, ev) => hitForm(pos) || (drawLayout?.on && ev.pointerType !== 'mouse' ? hitForm(pos, grabReach(ev)) : null);
+/** the point that a left/right or up/down mirror of the whole icon shows at pos */
+function reflected(pos) {
+  const sym = S.glyph.symmetry;
+  if (!sym || !['x', 'y'].includes(sym.mirror) || (sym.rotate || 1) > 1) return null;
+  return ap(core.symmetryMatrices(sym)[1], pos);
+}
+/** where a press or move acts: a gesture that began on the reflected half or on a copy acts on the original */
+const pointAt = ev => { const pos = toUnits(ev); return gesture?.map ? ap(gesture.map, pos) : pos; };
+/** from the original to every place an array shows it, on the canvas; the original comes first */
+function copyMaps(s) {
+  let maps = [ID];
+  for (let k = 0; k <= s.p.length; k++) {
+    const own = { l: s.l, p: s.p.slice(0, k) }, places = arrayMatrices(getNode(own)?.array); if (!places) continue;
+    const from = parentMatrix(own), back = inv(from); maps = maps.flatMap(map => places.map(place => mul(map, mul(mul(from, place), back))));
+  }
+  return maps;
+}
+/** the form whose copy is under a press, and the map from there to the original; also in the reflected half */
+function hitCopy(pos, ev) {
+  const reach = ev.pointerType === 'mouse' ? 6 / pxPerUnit() : grabReach(ev), sym = S.glyph.symmetry, mirror = reflected(pos) && core.symmetryMatrices(sym)[1];
+  for (const f of formCache.slice().reverse()) {
+    if (!f.fm || f.n.hidden || f.cut || S.glyph.layers[f.l].visible === false) continue;
+    const maps = copyMaps(f); if (maps.length < 2) continue;
+    for (const map of mirror && S.glyph.layers[f.l].symmetry !== false ? [...maps, ...maps.map(own => mul(mirror, own))] : maps) {
+      const back = inv(map), at = new paper.Point(ap(back, pos));
+      for (const item of [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]) if (item.bounds.expand(reach * 2).contains(at) && (item.getNearestPoint(at).getDistance(at) <= reach || f.fm.closed === item && item.contains(at))) return { f, map: back };
+    }
+  }
+  return null;
+}
 function hitGuide(pos) {
   if (!S.show.guides) return -1;
   const tol = 5 / pxPerUnit();
@@ -1553,12 +1729,96 @@ function overRuler(ev, axis) { const r = cv.getBoundingClientRect(); return axis
 
 // ---------- pointer interaction ----------
 let drag = null;
+const touchRules = createTouchRules();
+/** what a press can change before it is published */
+function gestureState() {
+  return clone({ glyph: S.glyph, sel: S.sel, anchor: S.anchor, selectedAnchors: S.selectedAnchors, sourceAnchor: S.sourceAnchor, iso: S.iso, hmode: S.hmode,
+    rt: S.rt, guides: S.show.guides, penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown });
+}
+/**
+ * One pointer owns a gesture until it lifts. Finger and Pencil edits show at once, but commit() waits for the lift, so
+ * a cancelled gesture has nothing to unsave. A mouse publishes as it goes and only loses what it had not published.
+ */
+function beginGesture(ev, target) {
+  const deferred = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+  const line = $('status');
+  gesture = { status: [line.textContent, line.classList.contains('err')], id: ev.pointerId, touch: ev.pointerType === 'touch', deferred, unpublished: false, start: gestureState() };
+  if (deferred) target.setPointerCapture(ev.pointerId);
+}
+function finishGesture(ev) {
+  const unpublished = gesture?.unpublished;
+  gesture = null; endDrag(ev);
+  if (unpublished) { commit(); refresh(true); }
+}
+function cancelGesture() {
+  if (!gesture) return;
+  const { start, status: line } = gesture, changed = JSON.stringify(S.glyph) !== JSON.stringify(start.glyph);
+  gesture = null; drag = null; handlePointer = null;
+  S.glyph = start.glyph; S.sel = start.sel; S.anchor = start.anchor; S.selectedAnchors = start.selectedAnchors; S.sourceAnchor = start.sourceAnchor;
+  S.iso = start.iso; S.hmode = start.hmode; S.rt = start.rt; S.show.guides = start.guides;
+  ({ penDraft, penHover, penCloseHover, grabHover, insertHover, areaPolygon, lastDown } = start);
+  cv.classList.remove('panning'); $('anchorMarquee')?.remove(); renderErase(); renderStroke(null);
+  syncToggles(); refresh(true); renderGuides(); renderRulers(); renderMergePreview();
+  if (areaPolygon) renderArea(areaPolygon.points);
+  if (changed) status('Gesture cancelled. Nothing changed.'); else status(...line);
+}
+/** true when this press may edit; otherwise it moves the view or is ignored */
+function claimPress(ev, target) {
+  if (ev.pointerType === 'touch') {
+    if (gesture && !gesture.deferred && drag) return false;
+    const role = touchRules.down(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    target.setPointerCapture(ev.pointerId); // redrawing removes the pressed element, which would lose the finger
+    if (role === 'view') { cancelGesture(); touchView = clone(S.view); }
+    if (role !== 'edit') return false;
+  } else if (ev.pointerType === 'pen') {
+    cancelGesture(); touchRules.pencilDown(ev.pointerId); syncPencilOnly();
+  } else if (gesture?.deferred) return false;
+  beginGesture(ev, target);
+  return true;
+}
+let touchView = null; // the view when the second finger landed
+/** true when the move belongs to a view move or to a pointer that owns nothing */
+function claimMove(ev) {
+  if (ev.pointerType === 'touch') {
+    const fingers = touchRules.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers) {
+      const m = cv.getScreenCTM(), size = m.a * S.view.s;
+      S.view = pinchView(fingers.from, fingers.to, touchView, { left: m.e + m.a * S.view.x, top: m.f + m.d * S.view.y, size });
+      renderGrid(); renderCanvas();
+    }
+    return gesture?.id !== ev.pointerId;
+  }
+  return !!gesture && gesture.id !== ev.pointerId;
+}
+/** true when the pointer that lifted, was cancelled or lost its capture owned the gesture */
+function endPress(ev, cancelled) {
+  if (ev.pointerType === 'touch') touchRules.up(ev.pointerId);
+  else if (ev.pointerType === 'pen') touchRules.pencilUp(ev.pointerId);
+  if (gesture?.id !== ev.pointerId) return false;
+  if (cancelled) cancelGesture(); else finishGesture(ev);
+  return true;
+}
+function syncPencilOnly() {
+  $('pencilOnlyBtn').hidden = !touchRules.pencilSeen;
+  $('pencilOnlyBtn').setAttribute('aria-pressed', String(touchRules.pencilOnly));
+}
+$('pencilOnlyBtn').onclick = () => { touchRules.pencilOnly = !touchRules.pencilOnly; syncPencilOnly(); };
 function restore(n, snap) { Object.keys(n).forEach(k => delete n[k]); Object.assign(n, clone(snap)); }
 listen(cv, 'pointerdown', ev => {
-  if(ev.button === 2)return;
+  if(ev.button === 2 || !claimPress(ev, cv))return;
   handlePointer = null; renderHandleHover();
   if (ev.button === 1 || ev.altKey && S.tool === 'select' && !activeHandles.length) { drag = { pan: true, x: ev.clientX, y: ev.clientY, v: Object.assign({}, S.view) }; cv.classList.add('panning'); cv.setPointerCapture(ev.pointerId); return; }
-  const pos = toUnits(ev); const px = 1 / pxPerUnit();
+  let pos = toUnits(ev); const px = 1 / pxPerUnit();
+  // In the draw layout a finger never draws: with the Draw tool it selects and moves, and leaves a path in progress alone.
+  const tool = drawLayout?.on && ['pen', 'erase'].includes(S.tool) && ev.pointerType === 'touch' ? 'select' : S.tool, reach = drawLayout?.on ? grabReach(ev) : 8 * px;
+  if (tool !== S.tool && penDraft) return;
+  if (tool === 'erase') { S.sel = []; S.anchor = null; S.selectedAnchors = []; drag = { kind: 'erase', eraser: createEraser(S.glyph, core, paper) }; eraseTo(pos, ev); cv.setPointerCapture(ev.pointerId); return; }
+  let copy = null;
+  if (drawLayout?.on && tool !== 'pen' && !handleAt(pos, ev) && !hitNear(pos, ev)) {
+    const other = reflected(pos);
+    if (other && (handleAt(other, ev) || hitNear(other, ev))) { pos = other; gesture.map = core.symmetryMatrices(S.glyph.symmetry)[1]; }
+    else if ((copy = hitCopy(pos, ev))) { pos = ap(copy.map, pos); gesture.map = copy.map; }
+  }
   cv.focus({ preventScroll: true });
   if(S.tool==='area') {
     if(S.areaMode==='polygon') {
@@ -1576,9 +1836,9 @@ listen(cv, 'pointerdown', ev => {
     drag={kind:'area-selection',mode:S.areaMode,...areaBase(ev,S.areaScope),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return;
   }
   const now = performance.now();
-  if (S.tool === 'select' && ev.button === 0 && !ev.altKey && lastDown && now - lastDown.t < 400 && Math.hypot(ev.clientX - lastDown.x, ev.clientY - lastDown.y) < 5) { lastDown = null; drag = null; onDoubleClick(ev); return; }
+  if (!drawLayout?.on && S.tool === 'select' && ev.button === 0 && !ev.altKey && lastDown && now - lastDown.t < 400 && Math.hypot(ev.clientX - lastDown.x, ev.clientY - lastDown.y) < 5) { lastDown = null; drag = null; onDoubleClick(ev); return; }
   lastDown = { t: now, x: ev.clientX, y: ev.clientY };
-  const candidate = handleAt(pos);
+  const candidate = handleAt(pos, ev);
   const hit = candidate && activeHandles.includes(candidate) ? candidate : null;
   const axh = !hit && candidate;
   if (axh) {
@@ -1586,11 +1846,14 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: axh.kind, sc: axh.sc, sym, start: a, Mi: inv(axh.sc.M), from: pos, moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
-  if (S.tool === 'pen' && (penDraft || !hit)) {
+  const freehand = drawLayout?.on && tool === 'pen' && !guidedRepair?.active, grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev);
+  if (freehand && (grab || penDraft || !hit)) { strokeDown(pos, ev); return; }
+  if (grab) { startPenGrab(grab, pos, ev); return; }
+  if (tool === 'pen' && (penDraft || !hit)) {
     if (!penDraft) { const o = hitOutline(pos); if (o) { insertAnchor(o, ev); return; } }
     penDown(pos, ev); return;
   }
-  if (hit && S.tool === 'pen' && ev.altKey && hit.ai != null) { S.anchor = hit.ai; deleteAnchor(); return; }
+  if (hit && tool === 'pen' && ev.altKey && hit.ai != null) { S.anchor = hit.ai; deleteAnchor(); return; }
   if (hit) {
     const s = hit.s || primarySel(); const n = getNode(s);
     if (S.tool === 'direct' && hit.ai != null && hit.kind === 'pt') {
@@ -1606,7 +1869,7 @@ listen(cv, 'pointerdown', ev => {
     cv.setPointerCapture(ev.pointerId); return;
   }
   if (S.tool === 'direct') {
-    const point = sourceAnchorPoints().map(point => ({...point, distance:Math.hypot(point.x-pos.x,point.y-pos.y)})).filter(point => point.distance <= 8*px).sort((a,b)=>a.distance-b.distance)[0];
+    const point = sourceAnchorPoints().map(point => ({...point, distance:Math.hypot(point.x-pos.x,point.y-pos.y)})).filter(point => point.distance <= reach).sort((a,b)=>a.distance-b.distance)[0];
     if (point) {
       materializeAnchorPoints([point],!ev.altKey);
       if (ev.altKey) { selectAnchor(point.selection,point.index);retractSelectedHandles(!!point.converted);return; }
@@ -1618,42 +1881,34 @@ listen(cv, 'pointerdown', ev => {
   }
   const gi = hitGuide(pos);
   if (gi >= 0) { drag = { kind: 'guide', i: gi, moved: false }; cv.setPointerCapture(ev.pointerId); return; }
-  const f = hitForm(pos);
+  const f = copy?.f || hitNear(pos, ev);
   if (!f) {
     if(S.tool==='direct') { drag={kind:'area-selection',mode:'marquee',...areaBase(ev,'anchors'),from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return; }
-    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); } return;
+    if (!ev.shiftKey) { S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderSelection(); renderInspector(); drawLayout?.sync(); }
+    if (drawLayout?.on) { drag = { kind: 'area-selection', mode: 'marquee', touched: true, from: pos, to: pos }; cv.setPointerCapture(ev.pointerId); }
+    return;
   }
   S.anchor = null;
   if (S.tool === 'direct') {
     let target = { l: f.l, p: f.p }, node = getNode(target);
-    if (node.shape !== 'pen') {
-      const converted = core.toPen(node);
-      if (!converted) return;
-      if (target.p.length) getParent(target).children[target.p.at(-1)] = converted; else layerOf(target).node = converted;
-      node = converted; commit(); refresh(true);
-      if (node.children) {
-        const candidates = leafList().filter(leaf => leaf.l === target.l && prefixOf(target.p, leaf.p));
-        let best = null;
-        for (const candidate of candidates) {
-          const fm = core.form(candidate.n, candidate.anc), paths = [...(fm.closed ? fm.closed.children || [fm.closed] : []), ...fm.open];
-          const distance = Math.min(...paths.map(path => path.getNearestPoint([pos.x, pos.y])?.getDistance([pos.x, pos.y]) ?? Infinity));
-          if (!best || distance < best.distance) best = { candidate, distance };
-        }
-        if (!best) return; target = { l: best.candidate.l, p: best.candidate.p }; node = getNode(target);
-      }
-    }
+    if (node.shape !== 'pen') { const pen = penAt(target, pos); commit(); refresh(true); if (!pen) return; ({ target, node } = pen); }
     if (!ev.shiftKey && !ev.altKey) S.selectedAnchors = [];
     S.sel = [target]; S.hmode = 'shape';
-    const index = node.pts.findIndex(q => { const world = ap(fullMatrix(target), q); return Math.hypot(world.x - pos.x, world.y - pos.y) <= 8 * px; });
+    const index = node.pts.findIndex(q => { const world = ap(fullMatrix(target), q); return Math.hypot(world.x - pos.x, world.y - pos.y) <= reach; });
     if (index >= 0) { if(ev.altKey)S.selectedAnchors=S.selectedAnchors.filter(a=>!same(a.selection,target)||a.index!==index);else selectAnchor(target, index, ev.shiftKey); } else S.anchor = null;
     renderTree(); renderInspector(); renderSelection();
     if (index >= 0) {
       const handle = activeHandles.find(handle => handle.ai === index && handle.kind === 'pt');
       if (handle && anchorSelected(target, index)) startAnchorDrag(pos, ev.pointerId);
-    }
+    } else if (drawLayout?.on) startMove(pos, ev);
     return;
   }
   S.selectedAnchors = [];
+  if (drawLayout?.on) {
+    const picked = { l: f.l, p: S.tool !== 'direct' ? objectPath(S.glyph.layers[f.l], f.p) : f.p };
+    if (!isSel(picked)) S.sel = S.tool === 'direct' ? [picked] : withGroups([picked]);
+    renderTree(); renderInspector(); renderSelection(); syncToggles(); startMove(pos, ev); return;
+  }
   let target = isoTargetFor(f) || { l: f.l, p: f.p };
   const grp = S.sel.find(s => s.p !== null && s.l === f.l && f.p.length > s.p.length && JSON.stringify(f.p.slice(0, s.p.length)) === JSON.stringify(s.p));
   if (grp && !ev.shiftKey && !ev.metaKey) target = grp;
@@ -1662,16 +1917,29 @@ listen(cv, 'pointerdown', ev => {
   if (ev.shiftKey || ev.metaKey) { if (isSel(target)) S.sel = S.sel.filter(s => !same(s, target)); else S.sel.push(target); }
   else if (!isSel(target)) S.sel = [target];
   renderTree(); renderInspector(); renderSelection();
+  startMove(pos, ev);
+});
+function startMove(pos, ev) {
   drag = { kind: 'move', from: pos, starts: S.sel.filter(s => s.p !== null).map(s => ({ s, n: clone(getNode(s)) })), moved: false };
   cv.setPointerCapture(ev.pointerId);
-});
+}
 listen(cv, 'pointermove', ev => {
-  const pos = toUnits(ev);
+  if (claimMove(ev)) return;
+  const pos = pointAt(ev);
   handlePointer = pos; renderHandleHover();
+  if (S.tool === 'erase' && !drag && ev.pointerType !== 'touch') { renderErase(null, pos); return; }
+  if (drag?.kind === 'stroke') { strokeMove(ev); return; }
+  if (drag?.kind === 'erase') { for (const each of ev.getCoalescedEvents?.() || []) drag.eraser.add(toUnits(each)); eraseTo(pos, ev); return; }
   if (!drag) {
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
-    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || snapPt(pos);renderSelection(); }
-    else if (S.tool === 'pen') { const o = hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
+    if (S.tool === 'pen') {
+      const lit = penGrab(pos, ev), changed = lit?.x !== grabHover?.x || lit?.y !== grabHover?.y;
+      grabHover = lit; if (changed && lit) status(lit.action === 'continue' ? 'End point: press to continue this path.' : `Anchor ${lit.i + 1}: press and drag to move it.`);
+      if (lit) { penHover = penCloseHover = insertHover = null; cv.classList.remove('insert'); if (changed) renderSelection(); return; }
+      if (changed) renderSelection();
+    }
+    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || drawPt(pos, penDraft.s);renderSelection(); }
+    else if (S.tool === 'pen') { const o = drawLayout?.on ? hitOutline(pos, grabReach(ev)) : hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y, ...(drawLayout?.on ? { f: o.f } : {}) } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
     return;
   }
   if(drag.kind==='area-selection') {
@@ -1694,19 +1962,20 @@ listen(cv, 'pointermove', ev => {
     drag.moved = true; refresh(false); renderInspectorAxisOnly(); return;
   }
   if (drag.kind === 'anchor') {
-    const n = getNode(drag.s); const q = ap(drag.Mi, snapPt(pos));
+    const n = getNode(drag.s); const q = ap(drag.Mi, drawPt(pos, drag.s));
     n.pts[drag.i].x = r4(q.x); n.pts[drag.i].y = r4(q.y);
     drag.moved = true; refresh(false); return;
   }
   if (drag.pan) { const k = S.view.s / cv.getBoundingClientRect().width; S.view.x = drag.v.x - (ev.clientX - drag.x) * k; S.view.y = drag.v.y - (ev.clientY - drag.y) * k; applyView(); renderGuides(); return; }
   if (drag.kind === 'pen') { penDrag(pos, ev); return; }
+  if (drag.kind === 'continue') { continueDrag(pos, ev); return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; g.pos = snapV(g.axis === 'x' ? pos.x : pos.y); drag.moved = true; drag.ev = ev; renderGuides(); renderRulers(); return; }
   const n = drag.s ? getNode(drag.s) : null;
   if (drag.kind === 'handle') {
     restore(n, drag.start);
-    const sp = snapPt(pos); const raw = ap(drag.h.Mi, sp);
+    const sp = drag.h.kind === 'pt' ? drawPt(pos, drag.s) : snapPt(pos); const raw = ap(drag.h.Mi, sp);
     drag.h.set(n, drag.start, { x: r4(raw.x), y: r4(raw.y) }, ev);
-    drag.moved = true; refresh(false);
+    drag.moved = true; refresh(false); if (drag.h.kind === 'array') drawLayout.array();
   } else if (drag.kind === 'tscale' || drag.kind === 'trotate' || drag.kind === 'torigin') {
     restore(n, drag.start);
     const t = n.transform; const Mpi = inv(drag.Mp);
@@ -1729,10 +1998,28 @@ listen(cv, 'pointermove', ev => {
   } else if (drag.kind === 'move') {
     const dx = snapV(pos.x - drag.from.x), dy = snapV(pos.y - drag.from.y);
     if (!dx && !dy && !drag.moved) return;
-    for (const st of drag.starts) { const m = getNode(st.s); restore(m, st.n); translateSel(st.s, dx, dy); }
+    for (const st of drag.starts) { const m = getNode(st.s); restore(m, st.n); translateSel(st.s, dx, dy, drag.starts.length > 1); }
     drag.moved = true; refresh(false);
   }
 });
+/** what the eraser is about to take, in red, and how wide it is */
+function renderErase(eraser, at) {
+  const layer = $('gErase'); layer.replaceChildren(); if (!at) return;
+  for (const { width, points } of eraser?.marks() || []) el('path', { d: 'M' + points.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L'), fill: 'none', stroke: 'var(--danger)', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'data-erase': 'line' }, layer);
+  const areas = eraser?.areas() || [];
+  if (areas.length) {
+    el('path', { d: areas.join('') }, el('clipPath', { id: 'eraseClip' }, layer)); const trail = eraser.stroke;
+    el('path', { d: `M${trail.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L')}${trail.length < 2 ? 'h.001' : ''}`, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 2 * ERASER, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'clip-path': 'url(#eraseClip)', 'data-erase': 'area' }, layer);
+  }
+  el('circle', { cx: at.x, cy: at.y, r: ERASER, fill: 'none', stroke: 'var(--danger)', 'stroke-width': 1.5, 'data-erase': 'size', ...NS }, layer);
+}
+function eraseTo(pos) { drag.eraser.add(pos); renderErase(drag.eraser, pos); }
+function finishErase(ev) {
+  const { eraser } = drag; drag = null; renderErase();
+  if (ev?.type === 'pointercancel') return;
+  if (eraser.apply()) { S.sel = []; S.iso = null; commit(); refresh(true); }
+  else { refresh(true); if (eraser.fused) status('Shapes that are fused cannot be erased. Turn fusion off in All tools first.', true); }
+}
 function draggedAnchors() {
   if (!drag) return [];
   return drag.kind === 'anchors' ? drag.starts.map(a => ({ selection: a.selection, index: a.index }))
@@ -1784,15 +2071,19 @@ function mergeDraggedAnchors() {
 }
 function endDrag(ev) {
   if (!drag) return; cv.classList.remove('panning');
+  if (drag.kind === 'erase') { finishErase(ev); return; }
+  if (drag.kind === 'stroke') { strokeUp(ev); return; }
   if(drag.kind==='area-selection') {
     $('anchorMarquee')?.remove();
     if(ev?.type!=='pointercancel') {
       const {from,to}=drag;
+      if(drag.touched){selectTouched(from,to);drag=null;return;}
       applyAreaSelection(drag.mode==='lasso'?drag.points:[from,{x:to.x,y:from.y},to,{x:from.x,y:to.y}],drag);
     }
     drag=null;refresh(true);return;
   }
   if (drag.kind === 'pen') { penUp(); drag = null; renderMergePreview(); return; }
+  if (drag.kind === 'continue') { if (drag.moved) commit(); drag = null; refresh(true); return; }
   if (drag.kind === 'axis-move' || drag.kind === 'axis-rot') { commit(); refresh(true); drag = null; return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') {
     const g = S.glyph.guides[drag.i];
@@ -1803,9 +2094,10 @@ function endDrag(ev) {
   if (drag.moved || drag.kind === 'anchor') { const merged = mergeDraggedAnchors(); commit(); refresh(true); if (merged) status(`Merged ${merged} neighboring anchor pair${merged === 1 ? '' : 's'} at their average position.`); }
   drag = null; renderMergePreview();
 }
-listen(cv, 'pointerup', ev => { endDrag(ev); handlePointer = toUnits(ev); renderHandleHover(); });
-listen(cv, 'pointercancel', ev => { endDrag(ev); handlePointer = null; renderHandleHover(); });
-listen(cv, 'pointerleave', () => { handlePointer = null; renderHandleHover(); if (penHover || insertHover) { penHover = null;penCloseHover=null; insertHover = null; renderSelection(); } });
+listen(cv, 'pointerup', ev => { if (!endPress(ev)) return; handlePointer = ev.pointerType === 'touch' ? null : toUnits(ev); renderHandleHover(); });
+listen(cv, 'pointercancel', ev => { if (endPress(ev, true)) renderHandleHover(); });
+listen(cv, 'lostpointercapture', ev => { if (ev.target === cv) endPress(ev, true); });
+listen(cv, 'pointerleave', () => { handlePointer = null; renderHandleHover(); if (penHover || insertHover || grabHover) { penHover = null;penCloseHover=null; grabHover = insertHover = null; renderSelection(); } });
 listen(cv,'dblclick',()=>{if(S.tool==='area' && S.areaMode==='polygon')finishAreaPolygon();});
 // double-click is detected from pointerdowns: the canvas re-renders between the two clicks, so the native
 // dblclick (which needs both clicks on the same element) is unreliable here
@@ -1837,13 +2129,14 @@ $('zoomFit').onclick = () => { S.view = { x: -1, y: -1, s: 26 }; renderGrid(); r
 
 // ---------- pen tool ----------
 function penDown(pos, ev) {
-  const p = snapPt(pos);
+  const added = drawLayout?.on && !penDraft && !guidedRepair?.active ? drawInOutline() : null;
+  const p = drawPt(pos, penDraft?.s || primarySel()); // the form a new path is inserted beside
   if (penDraft) {
     const n = getNode(penDraft.s);
     if (!n) { penDraft = null; return penDown(pos, ev); }
     const M = fullMatrix(penDraft.s);
-    if (penClosingPoint(pos)) {
-      n.closed = true; commit(); finishPen('Path closed.'); return;
+    if (penClosingPoint(pos, ev)) {
+      n.closed = true; if (drawLayout?.on) positionShape(n); commit(); finishPen('Path closed.'); return;
     }
     const raw = ap(inv(M), p); n.pts.push({ x: r4(raw.x), y: r4(raw.y) });
   } else {
@@ -1852,12 +2145,12 @@ function penDown(pos, ev) {
     // Compound fill groups close open children; redraw strokes need an independent layer.
     if(guidedRepair?.active)addLayer(false);
     insertNode(n);
-    penDraft = { s: primarySel() };
+    penDraft = { s: primarySel(), layer: added };
     const raw = ap(inv(fullMatrix(penDraft.s)), p); n.pts.push({ x: r4(raw.x), y: r4(raw.y) });
     status('Pen: click to add anchors, drag to pull curve handles, click the first anchor to close, Enter or Esc to finish.');
   }
   drag = { kind: 'pen', from: p, moved: false };
-  cv.setPointerCapture(ev.pointerId);
+  capture(ev);
   refresh(true);
 }
 function penDrag(pos) {
@@ -1877,9 +2170,132 @@ function penUp() {
 function finishPen(msg) {
   if (!penDraft) return;
   const n = getNode(penDraft.s);
-  if (n && n.pts.length < 2) { del(); status('Pen path needs two anchors — removed.'); }
+  if (n && penDraft.turned) reversePath(n);
+  if (n && n.pts.length < 2) { if (penDraft.layer && layerOf(penDraft.s)?.id === penDraft.layer && S.glyph.layers.length > 1) S.sel = [{ l: penDraft.s.l, p: null }]; del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
-  penDraft = null; penHover = null;penCloseHover=null; refresh(true);
+  penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
+}
+
+// ---------- drawing by hand (draw layout) ----------
+const SLOP = 5, STILL = 4; // screen pixels: a press that moves less is a tap; a Pencil that moves less is held still
+const positioner = createPositioner(core, paper);
+let chip = null; // { node, item }: a shape just drawn on a solid, and that solid
+/** what a stroke that starts here would take hold of: an anchor, the first point of the path in progress, or a line */
+function litAt(pos, ev) {
+  const grab = penGrab(pos, ev); if (grab) return grab;
+  if (penDraft) return penClosingPoint(pos, ev) ? { action: 'close' } : null;
+  const line = hitOutline(pos, grabReach(ev)); return line && { action: 'reshape', ...line };
+}
+/** nothing changes until the Pencil lifts, except that a grabbed anchor follows it */
+function strokeDown(pos, ev) {
+  let lit = litAt(pos, ev), at = pos;
+  if (!lit && !penDraft) {
+    const other = reflected(pos), copy = hitCopy(pos, ev), maps = [...(other ? [core.symmetryMatrices(S.glyph.symmetry)[1]] : []), ...(copy ? [copy.map] : [])];
+    for (const map of maps) { const there = ap(map, pos), found = litAt(there, ev); if (found) { lit = found; at = there; gesture.map = map; break; } }
+  }
+  drag = { kind: 'stroke', lit, from: at, points: [at], begun: false, mode: 'new', press: { x: ev.clientX, y: ev.clientY }, still: { x: ev.clientX, y: ev.clientY }, reach: grabReach(ev), held: null };
+  insertHover = lit?.action === 'reshape' ? { x: lit.x, y: lit.y, f: lit.f } : null; grabHover = lit && ['move', 'continue'].includes(lit.action) ? lit : null; penHover = null;
+  capture(ev); renderSelection();
+}
+const strokePoint = ev => { const pos = toUnits(ev); return gesture?.map ? ap(gesture.map, pos) : pos; };
+function strokeMove(ev) {
+  const d = drag, pos = strokePoint(ev);
+  if (!d.begun) {
+    if (Math.hypot(ev.clientX - d.press.x, ev.clientY - d.press.y) <= SLOP) return;
+    if (d.lit?.action === 'move') { startPenGrab(d.lit, d.from, ev); const { s, i, Mi } = drag, q = ap(Mi, drawPt(pos, s)), point = getNode(s).pts[i]; point.x = r4(q.x); point.y = r4(q.y); drag.moved = true; refresh(false); return; }
+    d.begun = true;
+    if (d.lit?.action === 'close') d.lit = { s: penDraft.s, i: 0, action: 'continue' };
+    if (penDraft) { const drawn = getNode(penDraft.s)?.pts.length > 1, own = drag; if (d.lit?.i && penDraft.turned) d.lit.i = 0; finishPen(); drag = own; if (!drawn) d.lit = null; }
+    if (d.lit) d.mode = d.lit.action;
+    S.anchor = null; S.selectedAnchors = []; if (d.mode === 'new') S.sel = []; grabHover = null; renderSelection();
+  }
+  if (d.held) { d.node = d.held.shape.node(d.held.from, pos) || d.node; renderStroke(d); return; }
+  for (const each of ev.getCoalescedEvents?.() || []) d.points.push(strokePoint(each));
+  d.points.push(pos);
+  if (!d.timer || Math.hypot(ev.clientX - d.still.x, ev.clientY - d.still.y) > STILL) { d.still = { x: ev.clientX, y: ev.clientY }; clearTimeout(d.timer); d.timer = setTimeout(() => holdStroke(d), HOLD); }
+  renderStroke(d);
+}
+/** the Pencil rests at the end of a stroke: it becomes the clean shape it is closest to, and can be dragged to size */
+function holdStroke(d) {
+  if (drag !== d || d.held) return;
+  const shape = recognize(paper, d.points, { snap: p => drawPt(p, d.lit?.s || (d.lit?.f && { l: d.lit.f.l })), step: S.snap, open: d.mode !== 'new' }); if (!shape) return;
+  const from = d.points.at(-1), node = shape.node(from, from); if (!node) return;
+  d.held = { shape, from }; d.node = node; renderStroke(d);
+}
+function renderStroke(d) {
+  const layer = $('gStroke'); layer.replaceChildren(); if (!d) return;
+  const d0 = d.node ? core.form(d.node, []).d : 'M' + d.points.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L'), width = strokeWeight(S.glyph), style = { d: d0, fill: 'none', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  const sym = S.glyph.symmetry; if (sym?.mirror) for (const m of core.symmetryMatrices(sym).slice(1)) el('path', { ...style, transform: `matrix(${m.join(' ')})`, stroke: 'currentColor', 'stroke-opacity': .3 }, layer);
+  el('path', { ...style, stroke: d.node ? 'var(--sel)' : 'currentColor', 'stroke-opacity': .8, 'data-stroke': d.held?.shape.kind || 'hand' }, layer);
+  if (d.mode === 'new' && !d.node && closesAt(d.points, Math.max(.8, d.reach)) > 0) el('circle', { cx: d.from.x, cy: d.from.y, r: 10 / pxPerUnit(), fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2, 'data-close-preview': 'true', ...NS }, layer);
+}
+const mapPts = (pts, M) => pts.map(p => { const q = ap(M, p), next = { ...p, x: r4(q.x), y: r4(q.y) }; for (const key of ['in', 'out']) if (p[key]) { const h = apv(M, { x: p[key][0], y: p[key][1] }); next[key] = [r4(h.x), r4(h.y)]; } return next; });
+function strokeUp(ev) {
+  const d = drag; clearTimeout(d.timer); renderStroke(null); insertHover = grabHover = null; drag = null;
+  if (ev?.type === 'pointercancel') { renderSelection(); return; }
+  if (!d.begun) { strokeTap(d, ev); return; }
+  const before = clone(S.glyph), done = { new: newStroke, continue: continueStroke, reshape: reshapeStroke }[d.mode](d);
+  if (done) { commit(); refresh(true); } else { S.glyph = before; S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
+}
+const getNodeOrNull = s => { try { return getNode(s); } catch { return null; } };
+/** a tap takes hold of an anchor, places the next point, or selects the line under it; on a line that is selected it adds an anchor */
+function strokeTap(d, ev) {
+  if (d.lit?.action === 'reshape') { const s = { l: d.lit.f.l, p: d.lit.f.p }; if (isSel(s)) { insertAnchor(d.lit, ev); endDrag(ev); } else { S.sel = [s]; S.anchor = null; S.selectedAnchors = []; renderTree(); renderInspector(); renderSelection(); } return; }
+  if (d.lit && d.lit.action !== 'close') startPenGrab(d.lit, d.from, ev); else penDown(d.from, ev);
+  endDrag(ev);
+}
+function newStroke(d) {
+  let node = d.node;
+  if (!node) {
+    const end = closesAt(d.points, Math.max(.8, d.reach)), closed = end > 0, last = d.points.at(-1), meet = closed ? null : nearestTarget(formCache.filter(f => f.n.shape === 'pen' && !f.n.closed && !f.n.hidden && S.glyph.layers[f.l].visible !== false).flatMap(f => [f.n.pts[0], f.n.pts.at(-1)].map(q => ap(fullMatrix(f), q))), last, d.reach);
+    const pts = fitStroke([...(closed ? d.points.slice(0, end + 1) : d.points.slice(0, -1)), ...(closed ? [] : [meet || last])], { closed, snap: p => meet && Math.hypot(p.x - meet.x, p.y - meet.y) < 1e-3 ? meet : drawPt(p, null) }); if (!pts) return false;
+    node = { shape: 'pen', closed, pts };
+  }
+  drawInOutline(); insertNode(node); const s = primarySel(), M = parentMatrix(s);
+  if (M.some((v, i) => Math.abs(v - ID[i]) > 1e-9)) { const pen = core.toPen(node); pen.pts = mapPts(pen.pts, inv(M)); if (s.p.length) getParent(s).children[s.p.at(-1)] = pen; else layerOf(s).node = pen; node = pen; }
+  if (node.shape !== 'pen' || node.closed) positionShape(node);
+  return true;
+}
+/** a closed shape on a solid cuts it or joins it, by where it was drawn */
+function positionShape(node) {
+  chip = null; const found = positioner.under(S.glyph, node); if (!found) return;
+  const own = positioner.attach(S.glyph, node, found.item, found.does); if (!own) return;
+  chip = { node: own, item: found.item }; S.sel = [locate(S.glyph, own)]; S.anchor = null; S.selectedAnchors = [];
+}
+function continueStroke(d) {
+  const { s, i } = d.lit, node = getNode(s); if (!node) return false;
+  if (i === 0 && node.pts.length > 1) reversePath(node);
+  const M = fullMatrix(s), back = inv(M), first = ap(M, node.pts[0]), end = ap(M, node.pts.at(-1)), last = d.points.at(-1), closes = node.pts.length > 1 && !d.node && Math.hypot(last.x - first.x, last.y - first.y) <= Math.max(.8, d.reach);
+  const exact = p => [end, ...(closes ? [first] : [])].find(q => Math.hypot(p.x - q.x, p.y - q.y) < 1e-3) || drawPt(p, s);
+  const drawn = d.node ? [{ ...d.node.pts[0], ...end }, ...d.node.pts.slice(1)] : fitStroke([end, ...d.points.slice(1, closes ? -1 : undefined), ...(closes ? [first] : [])], { snap: exact }); if (!drawn) return false;
+  const fresh = mapPts(drawn, back), joint = node.pts.at(-1); if (fresh[0].out) joint.out = fresh[0].out; Object.assign(joint, smoothJoin(joint.in, joint.out) || {});
+  node.pts.push(...fresh.slice(1));
+  if (closes) { const over = node.pts.pop(); if (over.in) node.pts[0].in = over.in; Object.assign(node.pts[0], smoothJoin(node.pts[0].in, node.pts[0].out) || {}); node.closed = true; }
+  S.sel = [s]; if (closes) positionShape(node); return true;
+}
+function reshapeStroke(d) {
+  let target = { l: d.lit.f.l, p: d.lit.f.p }, node = getNode(target);
+  if (node.shape !== 'pen' || node.deform?.length || node.pts.some(p => p.r > 0)) { const pen = penAt(target, d.from); if (!pen) return false; ({ target, node } = pen); }
+  const M = fullMatrix(target), back = inv(M), local = p => ap(back, p), scale = Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2])) || 1;
+  const done = reshape(paper, node, d.points.map(local), { reach: d.reach / scale, snap: p => local(drawPt(ap(M, p), target)), pts: d.node ? mapPts(d.node.pts, back) : null });
+  if (!done) { if (node.closed) status('End the stroke on the line to reshape a closed shape.', true); return false; }
+  S.sel = [target]; return true;
+}
+/** the chip beside a shape that was just drawn on a solid: what it does there, and where the chip goes */
+function chipState() {
+  const at = chip && locate(S.glyph, chip.node); if (!at || S.sel.length !== 1 || !same(S.sel[0], at) || !locate(S.glyph, chip.item)) { return null; }
+  const parent = at.p.length ? getParent(at) : null, form = core.form(chip.node, ancestorsOf(at)), item = form.closed || form.open[0]; if (!item) return null;
+  const m = cv.getScreenCTM(), stage = $('drawChip').offsetParent?.getBoundingClientRect() || { left: 0, top: 0 }, { bounds } = item, corner = new DOMPoint(bounds.right, bounds.bottom).matrixTransform(m);
+  return { operation: parent?.boolean ? operationOf(parent, at.p.at(-1)) : 'apart', x: corner.x - stage.left, y: corner.y - stage.top };
+}
+function changeChip(operation) {
+  const { item } = chip; changeLayers(glyph => {
+    const at = locate(glyph, chip.node), parent = at.p.length ? getParent(at) : null, within = !!parent?.boolean && at.p.at(-1) > 0; let node = chip.node;
+    if (operation === 'apart') { if (!within) return null; node = positioner.detach(glyph, node, own => { if (own) { addLayer(false); return S.glyph.layers.length - 1; } drawInOutline(); return S.sel[0].l; }); }
+    else if (within) { if (operationOf(parent, at.p.at(-1)) === operation) return null; setOperation(parent, at.p.at(-1), operation); }
+    else node = positioner.attach(glyph, node, item, operation);
+    if (!node) return null; chip = { node, item }; return [node];
+  });
 }
 
 // ---------- rulers & guides ----------
@@ -1906,6 +2322,7 @@ function renderRulers() {
 function rulerDown(axis) {
   return ev => {
     ev.preventDefault();
+    if (!claimPress(ev, ev.currentTarget)) return;
     S.glyph.guides = S.glyph.guides || [];
     const pos = toUnits(ev);
     S.glyph.guides.push({ axis, pos: snapV(axis === 'x' ? pos.x : pos.y) });
@@ -1918,9 +2335,27 @@ function rulerDown(axis) {
 for (const [id, axis] of [['rulerTop', 'y'], ['rulerLeft', 'x']]) {
   const r = $(id);
   listen(r, 'pointerdown', rulerDown(axis));
-  listen(r, 'pointermove', ev => { if (drag && drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; const pos = toUnits(ev); g.pos = snapV(axis === 'x' ? pos.x : pos.y); drag.moved = true; renderGuides(); renderRulers(); } });
-  listen(r, 'pointerup', endDrag);
+  listen(r, 'pointermove', ev => { if (claimMove(ev)) return; if (drag && drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; const pos = toUnits(ev); g.pos = snapV(axis === 'x' ? pos.x : pos.y); drag.moved = true; renderGuides(); renderRulers(); } });
+  listen(r, 'pointerup', ev => endPress(ev));
+  for (const type of ['pointercancel', 'lostpointercapture']) listen(r, type, ev => endPress(ev, true));
 }
+
+// Input elsewhere must not leave a gesture open or be swallowed by it.
+listen(window, 'pointerup', ev => endPress(ev));
+listen(window, 'pointercancel', ev => endPress(ev, true));
+const palmOnPanel = target => !!gesture?.deferred && !gesture.touch && !target.closest?.('#canvas, .ruler');
+listen(document, 'pointerdown', ev => {
+  if (!gesture?.deferred || ev.target.closest?.('#canvas, .ruler')) return;
+  if (ev.pointerType === 'touch' && palmOnPanel(ev.target)) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+  else cancelGesture();
+}, { capture: true });
+// Preventing the touch is what stops a resting palm from becoming a click on the panel under it.
+listen(document, 'touchstart', ev => { if (ev.cancelable && palmOnPanel(ev.target)) ev.preventDefault(); }, { capture: true, passive: false });
+listen(document, 'keydown', ev => {
+  if (!gesture?.deferred || ['Shift', 'Alt', 'Meta', 'Control'].includes(ev.key)) return;
+  cancelGesture();
+  if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+}, { capture: true });
 
 // ---------- floating view palette and item menus ----------
 let popup = null;
@@ -2031,7 +2466,7 @@ const treeKey = selection => `${selection.l}:${selection.p === null ? 'layer' : 
 const treeRow = selection => root.querySelector(`[data-tree-key="${treeKey(selection)}"]`);
 function cutterAction() {
   const current = primarySel();
-  const wasCutter = current?.p?.length && getParent(current)?.op === 'subtract' && current.p.at(-1) > 0;
+  const wasCutter = current?.p?.length && isCutter(getParent(current), current.p.at(-1));
   const selection = useAsCutter(S.glyph, current);
   if (!selection) { status('A cutter needs another object in the same group to cut.', true); return; }
   S.sel = [selection]; S.iso = null; S.anchor = null; commit(); refresh(true);
@@ -2041,8 +2476,8 @@ function groupMenu(selection, node) {
   menuHeading('Group type');
   for (const type of ['union', 'subtract', 'intersect', 'exclude', 'compound']) {
     menuAction(type.charAt(0).toUpperCase() + type.slice(1), type === 'compound' ? 'path' : type, () => {
-      node.op = type; commit(); refresh(true);
-    }, (node.op || 'union') === type);
+      setGroupOperation(node, type); commit(); refresh(true);
+    }, !node.boolean && (node.op || 'union') === type);
   }
   menuHeading('Group symmetry');
   menuAction(symOn(node.symmetry) ? 'Turn symmetry off' : 'Turn symmetry on', 'flip-h', () => {
@@ -2194,6 +2629,7 @@ function convertAnchorToRounded(selection,index) {
   status('Corner rounded. Drag the arc-marked radius handle to adjust; Undo restores the corner.');
 }
 function openCanvasMenu(event) {
+  if(gesture?.deferred)cancelGesture();
   event.preventDefault();drag=null;lastDown=null;areaPolygon=null;$('anchorMarquee')?.remove();
   const keyboard=event.type==='keydown';
   if(!keyboard) {
@@ -2239,7 +2675,7 @@ function openCanvasMenu(event) {
     menuAction('Duplicate','duplicate',duplicate);menuAction('Delete selected objects','delete',del);
     if(node?.children)groupMenu(selection,node);
     else if(node && node.shape!=='pen')menuAction('Convert to editable path','pen',()=>{const converted=core.toPen(node);if(!converted)return;if(selection.p.length)getParent(selection).children[selection.p.at(-1)]=converted;else layerOf(selection).node=converted;commit();refresh(true);});
-    if(node)menuAction('Use as cutter','cutter',cutterAction,!!selection.p.length && getParent(selection)?.op==='subtract' && selection.p.at(-1)>0,!selection.p.length || getParent(selection)?.children.length<2);
+    if(node)menuAction('Use as cutter','cutter',cutterAction,!!selection.p.length && isCutter(getParent(selection), selection.p.at(-1)),!selection.p.length || getParent(selection)?.children.length<2);
     if(S.sel.length>1)for(const op of ['union','subtract','intersect','exclude'])menuAction(op[0].toUpperCase()+op.slice(1),op,()=>group(op));
     if(node?.component)menuAction('Detach shared instance','ungroup',()=>{delete node.component;commit();refresh(true);});
   } else menuAction('Select all objects','select',()=>{S.sel=S.glyph.layers.map((_,l)=>({l,p:[]}));refresh(true);});
@@ -2271,7 +2707,7 @@ function openTreeMenu(selection, event) {
     }, (layer.paint || 'stroke') === paint);
   }
   if (node && regularEllipse(node,core)) menuAction('Convert to circle/ellipse (4 anchors)','circle',()=>regularizeSelections([selection]));
-  if (node) menuAction('Use as cutter', 'cutter', cutterAction, !!selection.p.length && getParent(selection).op === 'subtract' && selection.p.at(-1) > 0, !selection.p.length || getParent(selection).children.length < 2);
+  if (node) menuAction('Use as cutter', 'cutter', cutterAction, !!selection.p.length && isCutter(getParent(selection), selection.p.at(-1)), !selection.p.length || getParent(selection).children.length < 2);
   componentMenuAction(selection);centerlineMenuAction(selection);fusionMenuAction(selection);libraryLayerMenu(selection);organizeActionsMenu();
   const row = treeRow(selection), bounds = row.getBoundingClientRect();
   openPopup(itemMenu, row, event.type === 'contextmenu' ? event.clientX : bounds.left, event.type === 'contextmenu' ? event.clientY : bounds.bottom, () => treeRow(selection));
@@ -2356,6 +2792,7 @@ function nodeMeta(n) {
   return m;
 }
 function renderTree() {
+  drawLayout?.layers();
   const t = $('tree'); t.innerHTML = '';
   S.glyph.layers.forEach((L, l) => {
     const sL = { l, p: null };
@@ -2372,13 +2809,13 @@ function renderTree() {
     row.ondblclick = () => renameInline(row.querySelector('.name'), L.name || L.id, v => { L.name = v; commit(); refresh(true); });
     wireTreeMenu(row, sL); wireTreeDrag(row, sL);
     t.appendChild(row);
-    const walk = (n, p, depth, isCutter) => {
+    const walk = (n, p, depth, asCutter) => {
       if (!n) return;
       const s = { l, p };
-      const r = document.createElement('div'); r.className = 'tree-row' + (isCutter ? ' cutter' : ''); r.setAttribute('role', 'treeitem'); r.tabIndex = 0;
+      const r = document.createElement('div'); r.className = 'tree-row' + (asCutter ? ' cutter' : ''); r.setAttribute('role', 'treeitem'); r.tabIndex = 0;
       r.setAttribute('aria-selected', isSel(s)); r.style.paddingLeft = (6 + depth * 14) + 'px';
-      const cutTag = isCutter && n.edge === 'open' ? 'clear · ' : '';
-      r.innerHTML = `<button class="eye" aria-pressed="${!n.hidden}" aria-label="Toggle node visibility" title="Visibility">${uiIcon(n.hidden ? 'eye-off' : 'eye')}</button><span class="kind" title="${isCutter ? 'cutter' : n.shape || n.op || 'union'}">${isCutter ? uiIcon('cutter') : kindIcon(n)}</span><span class="name"></span><span class="meta mono">${cutTag + (symOn(n.symmetry) ? 'mirror · ' : '') + (n.from ? 'converted · ' : '') + (n.deform && n.deform.length ? '~' + n.deform.length + ' ' : '') + nodeMeta(n)}</span>${n.children ? isoBtnHTML(s) : ''}`;
+      const cutTag = asCutter && n.edge === 'open' ? 'clear · ' : '';
+      r.innerHTML = `<button class="eye" aria-pressed="${!n.hidden}" aria-label="Toggle node visibility" title="Visibility">${uiIcon(n.hidden ? 'eye-off' : 'eye')}</button><span class="kind" title="${asCutter ? 'cutter' : n.shape || n.op || 'union'}">${asCutter ? uiIcon('cutter') : kindIcon(n)}</span><span class="name"></span><span class="meta mono">${cutTag + (symOn(n.symmetry) ? 'mirror · ' : '') + (n.from ? 'converted · ' : '') + (n.deform && n.deform.length ? '~' + n.deform.length + ' ' : '') + nodeMeta(n)}</span>${n.children ? isoBtnHTML(s) : ''}`;
       if (!inIso(l, p)) r.classList.add('dim');
       if (n.children) wireIso(r, s);
       r.querySelector('.name').textContent = nodeLabel(n);
@@ -2387,7 +2824,7 @@ function renderTree() {
       r.ondblclick = () => renameInline(r.querySelector('.name'), nodeLabel(n), v => { n.name = v; commit(); refresh(true); });
       wireTreeMenu(r, s); wireTreeDrag(r, s);
       t.appendChild(r);
-      if (n.children) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, n.op === 'subtract' && i > 0));
+      if (n.children) n.children.forEach((c, i) => walk(c, p.concat(i), depth + 1, isCutter(n, i)));
     };
     walk(L.node, [], 1, false);
   });
@@ -2445,7 +2882,7 @@ function combineBlocker(nodes) {
 function group(op) {
   const nodes = S.sel.filter(s => s.p !== null);
   if (!nodes.length) { status('Select one or more forms first (⇧-click to add to the selection).', true); return; }
-  if (nodes.length === 1 && getNode(nodes[0]).children) { getNode(nodes[0]).op = op; commit(); refresh(true); status(`Group set to ${op}.`); return; }
+  if (nodes.length === 1 && getNode(nodes[0]).children) { setGroupOperation(getNode(nodes[0]), op); commit(); refresh(true); status(`Group set to ${op}.`); return; }
   const l = nodes[0].l, blocked = combineBlocker(nodes);
   if (blocked) { status(blocked, true); return; }
   if (nodes.length === 1 && nodes[0].p.length === 0) {
@@ -2464,8 +2901,8 @@ function ungroup() {
   if (!n || !n.children) { status('Select a boolean group to ungroup.', true); return; }
   if (!s.p.length) {
     if (n.children.length === 1) { layerOf(s).node = n.children[0]; commit(); refresh(true); return; }
-    if ((n.op || 'union') === 'union') { status('This is already the layer root union.', true); return; }
-    n.op = 'union'; commit(); refresh(true); status('Root changed to union (a layer keeps one root).'); return;
+    if (isUnion(n)) { status('This is already the layer root union.', true); return; }
+    setGroupOperation(n, 'union'); commit(); refresh(true); status('Root changed to union (a layer keeps one root).'); return;
   }
   const par = getParent(s); const i = s.p[s.p.length - 1];
   par.children.splice(i, 1, ...n.children);
@@ -2522,11 +2959,12 @@ function duplicate() {
 }
 function del() {
   if (!S.sel.length) return;
-  const list = S.sel.slice().sort((a, b) => (b.l - a.l) || ((b.p || []).length - (a.p || []).length) || (JSON.stringify(b.p) > JSON.stringify(a.p) ? 1 : -1));
+  const list = S.sel.slice().sort((a, b) => (b.l - a.l) || ((b.p || []).length - (a.p || []).length) || ((b.p?.at(-1) ?? 0) - (a.p?.at(-1) ?? 0)));
   for (const s of list) {
     if (s.p === null || s.p.length === 0) S.glyph.layers.splice(s.l, 1);
     else { const par = getParent(s); if (par) par.children.splice(s.p[s.p.length - 1], 1); }
   }
+  S.glyph.layers = S.glyph.layers.filter(layer => !layer.node?.boolean || layer.node.children.length); // a Boolean group without shapes is gone
   S.sel = []; commit(); refresh(true);
 }
 function nudge(dx, dy) {
@@ -2536,7 +2974,7 @@ function nudge(dx, dy) {
     commit(); refresh(true); return true;
   }
   const nodes = S.sel.filter(s => s.p !== null); if (!nodes.length) return false;
-  nodes.forEach(s => translateSel(s, dx, dy)); commit(); refresh(true); return true;
+  nodes.forEach(s => translateSel(s, dx, dy, nodes.length > 1)); commit(); refresh(true); return true;
 }
 const TOOL_HINTS = {
   select: 'Drag to move · double-click isolates · arrows nudge',
@@ -2548,9 +2986,10 @@ function renderToolHint() {
   $('toolHint').textContent = TOOL_HINTS[S.tool] || TOOL_HINTS.select;
 }
 function setTool(t) {
-  areaPolygon=null;$('anchorMarquee')?.remove();
+  if (gesture?.deferred) cancelGesture();
+  areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
-  S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; }
+  S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; } else if (drawLayout?.on) S.hmode = 'shape';
   cv.classList.toggle('direct', t === 'direct'); cv.classList.toggle('pen', t === 'pen');cv.classList.toggle('area',t==='area'); syncToggles(); renderSelection();
   if (t === 'pen') status('Pen: click to place anchors, drag for curves, click the first anchor to close, Enter or Esc to finish.');
   if (t === 'direct') status('Direct Select: click anchors or drag empty space to select anchors. Shift adds; Option-click retracts handles; Option-drag subtracts.');
@@ -2764,9 +3203,10 @@ function cutterSection(g, s, n) {
   const par = getParent(s);
   if (par && par.children.length > 1) {
     const toggle = smallBtn('Use as cutter', cutterAction, 'Toggle cutter or normal geometry', 'cutter');
-    toggle.setAttribute('aria-pressed', String(par.op === 'subtract' && s.p.at(-1) > 0)); g.appendChild(toggle);
+    toggle.setAttribute('aria-pressed', String(isCutter(par, s.p.at(-1)))); g.appendChild(toggle);
   }
-  if (!par || par.op !== 'subtract' || s.p[s.p.length - 1] === 0) return;
+  if (par?.boolean && operationOf(par, s.p.at(-1))) field(g, 'operation', operationOf(par, s.p.at(-1)), v => { setOperation(par, s.p.at(-1), v); }, { options: OPERATIONS });
+  if (!par || !isCutter(par, s.p.at(-1))) return;
   sub(g, 'Cutter');
   field(g, 'edge', n.edge === 'open' ? 'open (clearance)' : 'drawn', v => { if (v.startsWith('open')) n.edge = 'open'; else delete n.edge; }, { options: ['drawn', 'open (clearance)'] });
   const fi = field(g, 'group fillet r', par.fillet || 0, v => { if (v > 0) par.fillet = r4(v); else delete par.fillet; }, { step: 0.05, key: 'fillet' });
@@ -2775,7 +3215,7 @@ function cutterSection(g, s, n) {
 function symSection(g, obj, set) {
   const sym = obj.symmetry && obj.symmetry !== false ? obj.symmetry : {};
   const ensure = () => { if (!obj.symmetry || obj.symmetry === false) obj.symmetry = { mirror: null, rotate: 1 }; return obj.symmetry; };
-  field(g, 'mirror', sym.mirror || 'none', v => { ensure().mirror = v === 'none' ? null : v; }, { options: ['none', 'x', 'y', 'xy'] });
+  field(g, 'mirror', sym.mirror || 'none', v => { ensure(); setMirror(obj, v === 'none' ? null : v); }, { options: ['none', 'x', 'y', 'xy'] });
   field(g, 'radial copies', sym.rotate || 1, v => { ensure().rotate = Math.max(1, Math.min(32, Math.round(+v || 1))); }, { step: 1, min: 1, max: 32 });
   if (!symOn(sym)) return;
   const a = core.axisOf(sym);
@@ -2947,11 +3387,11 @@ function renderInspector() {
   field(g, 'name', n.name || '', v => { if (v) n.name = v; else delete n.name; }, { text: true });
   if(L.paint!=='fill'&&(L.strokeWidth!=null||L.endRounding!=null)){sub(g,'Stroke end rounding (layer)');endRoundingFields(g,L);}
   if (n.children) {
-    field(g, 'boolean', n.op || 'union', v => { n.op = v; }, { options: ['union', 'subtract', 'intersect', 'exclude', 'compound'] });
+    field(g, 'boolean', n.op || 'union', v => { setGroupOperation(n, v); }, { options: ['union', 'subtract', 'intersect', 'exclude', 'compound'] });
     if (n.op === 'compound') field(g, 'fill rule', n.fillRule || 'nonzero', v => { if (v === 'evenodd') n.fillRule = v; else delete n.fillRule; }, { options: ['nonzero', 'evenodd'] });
     const p = document.createElement('div'); p.className = 'wide lbl';
     p.textContent = n.op === 'compound' ? 'One filled outline made of every child path, like an SVG path with several subpaths: counters come from each path\'s drawn direction (nonzero) or from nesting (evenodd). Imported fill glyphs use this, one pen per subpath.'
-      : (n.op === 'subtract' ? 'First child minus every later child. ' : n.op === 'intersect' ? 'Overlap of all children. ' : n.op === 'exclude' ? 'Even-odd of all children. ' : 'All children merged. ') + 'Open forms (lines, arcs, open pen paths) pass through unions and are clipped by subtract / intersect.';
+      : (n.boolean ? 'Each child has its own operation on the ones before it; choosing one here gives it to all. ' : n.op === 'subtract' ? 'First child minus every later child. ' : n.op === 'intersect' ? 'Overlap of all children. ' : n.op === 'exclude' ? 'Even-odd of all children. ' : 'All children merged. ') + 'Open forms (lines, arcs, open pen paths) pass through unions and are clipped by subtract / intersect.';
     g.appendChild(p);
     if (n.op === 'subtract') {
       sub(g, 'Clean-up (on the result)');
@@ -3099,6 +3539,7 @@ function renderPreviews() {
   root.setProperty('--icon-stroke-width', S.rt.weight);
   root.setProperty('--icon-stroke-linecap', S.rt.cap);
   root.setProperty('--icon-stroke-linejoin', S.rt.join);
+  if (drawLayout?.on) { drawLayout.previews(); return; } // the panels below are closed; leaving the layout draws them
   renderVariantPreviews();
   const output=S.libraryProperties?.output;let previews=[{glyph:S.glyph,resolved:S.resolved}];
 
@@ -3324,7 +3765,20 @@ async function attachReconstructionReport(report) {
   await flushSaves();renderLibrary();loadGlyph(Math.max(0,idx(current)));status(`Attached ${attached} reconstruction results${changed?`; ${changed} changed drawings flagged`:''}. Original drawings retained; review a group to compare candidates.`);
 }
 function tileTitle(g) {
-  return [g.name, PROV_LABEL[g.provenance] || 'new', isEdited(g) ? 'edited (saved in this browser)' : '', customizedIcon(g)?'customized library settings':'', ...libraryProblems(g)].filter(Boolean).join(' · ');
+  return [g.name, redrawStateLabel(redrawState(g)), PROV_LABEL[g.provenance] || 'new', isEdited(g) ? 'edited (saved in this browser)' : '', customizedIcon(g)?'customized library settings':'', ...libraryProblems(g)].filter(Boolean).join(' · ');
+}
+function redrawTileState(tile, glyph) {
+  const state = redrawState(glyph), marks = { 'needs-drawing': '○', 'in-progress': '◐', published: '✓' };
+  if (state) tile.dataset.redrawState = state; else delete tile.dataset.redrawState;
+  const marker = tile.querySelector('.redraw-state-mark');
+  marker.hidden = !state; marker.textContent = state ? marks[state] : '';
+  marker.setAttribute('aria-label', redrawStateLabel(state));
+}
+function renderRedrawStateCounts() {
+  const counts = { 'needs-drawing': 0, 'in-progress': 0, published: 0 };
+  for (const glyph of S.lib) { const state = redrawState(glyph); if (state) counts[state]++; }
+  const labels = Object.entries(counts).filter(([, count]) => count).map(([state, count]) => `${redrawStateLabel(state)}: ${count}`);
+  const target = $('libRedrawStates'); target.hidden = !labels.length; target.textContent = labels.join(' · ');
 }
 function renderLibrary() {
   const box = $('lib'); box.innerHTML = ''; LIBEL.clear();
@@ -3343,10 +3797,11 @@ function renderLibrary() {
     if (LIBEL.has(g.name)) continue;
     const b = document.createElement('button'); b.className = 'lib-item'; b.type = 'button'; b.dataset.name = g.name;
     b.setAttribute('aria-current', String(S.glyph ? g.name === S.glyph.name : false));
-    b.innerHTML = `<i class="prov-dot" data-p="${g.provenance || ''}"></i><span class="edited" hidden>●</span><span class="customized-mark library-customized" hidden title="Customized library settings" aria-label="Customized library settings">◇</span><span class="thumb"></span><span class="lbl-name"></span><span class="library-pick" role="checkbox" aria-checked="false" tabindex="-1"></span>`;
+    b.innerHTML = `<i class="prov-dot" data-p="${g.provenance || ''}"></i><span class="edited" hidden>●</span><span class="customized-mark library-customized" hidden title="Customized library settings" aria-label="Customized library settings">◇</span><span class="redraw-state-mark"></span><span class="thumb"></span><span class="lbl-name"></span><span class="library-pick" role="checkbox" aria-checked="false" tabindex="-1"></span>`;
     b.querySelector('.lbl-name').textContent = g.name.replace(/^ui-/, '');
     if(iconProblems(g).length)b.classList.add('needs-reconstruction-review');
     b.querySelector('.library-customized').hidden=!customizedIcon(g);
+    redrawTileState(b, g);
     b.title = tileTitle(g); b.querySelector('.edited').hidden = !isEdited(g);
     b.onclick = event => selectLibraryIcon(g.name,event,event.target.closest('.library-pick') != null);
     wireLibraryMenu(b, g.name);
@@ -3354,13 +3809,15 @@ function renderLibrary() {
     if (thumbObserver) thumbObserver.observe(b); else paintThumb(b);
   }
   box.appendChild(frag);
-  applyLibFilter();syncLibrarySelection();
+  renderRedrawStateCounts();
+  applyLibFilter();syncLibrarySelection();drawLayout?.sync();
 }
 function updateLibItem(name) {
   const b = LIBEL.get(name); if (!b) return;
   const g = S.lib[idx(name)]; if (!g) return;
   thumbCache.delete(g); // Shared forms publish into existing peer objects; cached thumbnails must follow.
   b.querySelector('.library-customized').hidden=!customizedIcon(g);
+  redrawTileState(b, g); renderRedrawStateCounts();
   b.querySelector('.edited').hidden = !isEdited(g); b.title = tileTitle(g);b.classList.toggle('needs-reconstruction-review',iconProblems(g).length>0);
   if (b.dataset.painted) paintThumb(b);
 }
@@ -3432,6 +3889,9 @@ function refresh(full) {
   $('exportSize').value=output ? (output.profile==='custom'?output.sizes.at(-1):OUTPUT_PROFILES[output.profile].size) : S.glyph.exportSize || (S.glyph.kind==='app-icon'?1024:24);
   $('exportSize').disabled=!!output;$('exportSize').title=output?'Managed by Library properties → Output target':'';
   renderIconSection(output);
+  const redrawControls = $('redrawReferenceControls'), redrawReference = S.glyph.redrawReference;
+  redrawControls.hidden = !redrawReference;
+  if (redrawReference) $('toggleRedrawReferenceBtn').textContent = redrawReference.hidden ? 'Show redraw reference' : 'Hide redraw reference';
   $('modeHint').textContent = S.glyph.kind === 'app-icon' ? 'App icon · 24-unit canvas · scalable export' : 'Interface icon · 24-unit canvas';
   if (document.activeElement !== $('iconDescription')) $('iconDescription').value = S.glyph.description || '';
   if (document.activeElement !== $('iconGroup')) $('iconGroup').value = S.glyph.group || '';
@@ -3444,6 +3904,12 @@ function refresh(full) {
 }
 function renderLibraryThumb() { if(guidedRepair?.active){$('hdrEdited').hidden=true;$('revertBtn').disabled=true;return;} const b = LIBEL.get(S.glyph.name); if (b) { b.querySelector('.thumb').innerHTML = thumbFor(S.glyph); b.dataset.painted = '1'; } updateGlyphTags(); }
 function renderAll() { renderGrid(); refresh(true); }
+/** a left/right mirror of the whole icon draws one side; every other symmetry shows all of the drawing in each copy */
+function setMirror(target, mirror) {
+  if (target === S.glyph) core.stopOneSided(S.glyph);
+  const sym = target.symmetry; sym.mirror = mirror;
+  if (target === S.glyph && mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half) core.startOneSided(S.glyph);
+}
 function symmetryTarget() {
   if ($('symScope').value === 'glyph') return S.glyph;
   const selected = primarySel();
@@ -3453,7 +3919,7 @@ function symmetryTarget() {
 function syncToggles() {
   $('proximityMergeBtn').setAttribute('aria-pressed', String(!!S.proximityMerge));
   const selection = primarySel();
-  const cutter = !!selection?.p?.length && getParent(selection)?.op === 'subtract' && selection.p.at(-1) > 0;
+  const cutter = !!selection?.p?.length && isCutter(getParent(selection), selection.p.at(-1));
   $('makeCutterBtn').setAttribute('aria-pressed', String(cutter));
   root.querySelectorAll('[data-snap]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.snap === S.snap)));
   const target = symmetryTarget();
@@ -3468,6 +3934,7 @@ function syncToggles() {
   root.querySelectorAll('[data-hmode]').forEach(b => b.setAttribute('aria-pressed', String(S.hmode === b.dataset.hmode)));
   root.querySelectorAll('[data-palette="pen"]').forEach(b => b.setAttribute('aria-pressed', String(S.tool === 'pen')));
   $('hintBtn').setAttribute('aria-pressed', String(S.rt.hint)); $('rtlBtn').setAttribute('aria-pressed', String(S.rt.rtl));
+  drawLayout?.sync();
 }
 
 // ---------- wiring ----------
@@ -3528,11 +3995,14 @@ snapButtons.forEach(button => button.onclick = event => {
 });
 root.querySelectorAll('[data-mirror]').forEach(b => b.onclick = () => {
   const target = symmetryTarget(); if (!target) { status('Select a group in the Layers tree first.', true); return; }
-  const sym = target.symmetry = target.symmetry || { mirror: null, rotate: 1 };
-  const set = new Set((sym.mirror || '').split('').filter(Boolean)); const k = b.dataset.mirror;
-  if (set.has(k)) set.delete(k); else set.add(k);
-  sym.mirror = set.size === 2 ? 'xy' : set.size ? [...set][0] : null; commit(); refresh(true);
+  toggleMirror(target, b.dataset.mirror);
 });
+function toggleMirror(target, k) {
+  const sym = target.symmetry = target.symmetry || { mirror: null, rotate: 1 };
+  const set = new Set((sym.mirror || '').split('').filter(Boolean));
+  if (set.has(k)) set.delete(k); else set.add(k);
+  setMirror(target, set.size === 2 ? 'xy' : set.size ? [...set][0] : null); commit(); refresh(true);
+}
 root.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => { const target = symmetryTarget(); if (!target) { status('Select a group in the Layers tree first.', true); return; } target.symmetry ||= { mirror: null }; target.symmetry.rotate = +b.dataset.rot; commit(); refresh(true); });
 $('symScope').onchange = syncToggles;
 root.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { S.show[b.dataset.show] = !S.show[b.dataset.show];
@@ -3562,7 +4032,7 @@ const sw = () => { const st = $('pvGrid').style; st.setProperty('--sw-secondary-
 ['swSecL', 'swSecD', 'swAccL', 'swAccD'].forEach(id => $(id).oninput = sw);
 mountAppearance({ root, listen, openPopup, closePopup, getPopup: () => popup, renderGrid, renderRulers });
 $('drawingMode').onchange = () => { S.glyph.kind = $('drawingMode').value === 'app-icon' ? 'app-icon' : 'interface'; S.glyph.exportSize = S.glyph.kind === 'app-icon' ? 1024 : 24; commit(); refresh(true);
-  if(S.glyph.kind==='app-icon'){const button=root.querySelector('.responsive-pane-controls [aria-controls="pane-left"]');if(matchMedia('(max-width:1180px)').matches && button?.getAttribute('aria-expanded')!=='true')button?.click();requestAnimationFrame(()=>appStudio?.revealFill());}
+  if(S.glyph.kind==='app-icon'){const button=root.querySelector('.responsive-pane-controls [aria-controls="pane-left"]');if(button?.getAttribute('aria-expanded')!=='true')button?.click();requestAnimationFrame(()=>appStudio?.revealFill());}
 };
 $('exportSize').onchange = () => { S.glyph.exportSize = Math.max(16, Math.min(4096, Math.round(+$('exportSize').value || 24))); commit(); refresh(true); };
 $('newBtn').onclick = () => {
@@ -3835,6 +4305,15 @@ $('expAll').onclick = () => exportLibrary('all');
 $('impFileBtn').onclick = () => $('impFile').click();
 $('impFile').onchange = async () => { const f = $('impFile').files[0]; if (!f) return; try { const bytes = new Uint8Array(await f.arrayBuffer()); const text = /\.zip$/i.test(f.name) || (bytes[0] === 80 && bytes[1] === 75) ? readLibraryZIP(bytes) : new TextDecoder().decode(bytes); requestLibraryImport(text, f.name); } catch (error) { status(`Import: ${error.message}`, true); } finally { $('impFile').value = ''; } };
 $('revertBtn').onclick = revert;
+$('toggleRedrawReferenceBtn').onclick = () => {
+  const reference = S.glyph.redrawReference; if (!reference) return;
+  if (reference.hidden) delete reference.hidden; else reference.hidden = true;
+  commit(); refresh(true);
+};
+$('deleteRedrawReferenceBtn').onclick = () => {
+  if (!S.glyph.redrawReference) return;
+  delete S.glyph.redrawReference; commit(); refresh(true);
+};
 $('makeCutterBtn').onclick = cutterAction;
 $('libSearch').oninput = applyLibFilter;
 $('libFilter').onchange = () => { applyLibFilter(); try { localStorage.setItem('gw-lib-filter', $('libFilter').value); } catch (e) {} };
@@ -3860,6 +4339,7 @@ listen(document, 'keydown', e => {
     if((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='a'){e.preventDefault();selectAllDeleted();return;}
     return;
   }
+  if (drawLayout?.pasting) { drawLayout.key(e); return; }
   if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
   if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openGestureSheet(); return; }
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
@@ -3906,6 +4386,279 @@ listen(document, 'keydown', e => {
   if (dirs[e.key] && t && t.getAttribute && t.getAttribute('role') === 'treeitem' && !S.sel.some(s => s.p !== null)) return;
   if (dirs[e.key] && nudge(...dirs[e.key])) e.preventDefault();
 });
+// ---------- iPad draw layout: the actions behind its controls ----------
+const layerWeight = layer => layer.paint === 'fill' ? null : layer.strokeWidth ?? strokeWeight(S.glyph);
+const pickedLayer = () => { const s = primarySel(), layer = s && S.glyph.layers[s.l]; return layer && (s.p === null || getNode(s)) ? layer : null; };
+/** the objects an action is for, by layer: the selected ones, or every visible one when nothing is selected */
+function targetObjects() {
+  const out = new Map();
+  if (!pickedLayer()) { for (const layer of S.glyph.layers) if (layer.visible !== false) out.set(layer, itemsOf(layer)); return out; }
+  for (const s of S.sel) {
+    const layer = S.glyph.layers[s.l]; if (!layer?.node) continue;
+    const items = s.p?.length ? [getNode({ l: s.l, p: objectPath(layer, s.p) })] : itemsOf(layer);
+    out.set(layer, [...new Set([...(out.get(layer) || []), ...items])]);
+  }
+  return out;
+}
+/** changes layers through change(layer, items) => true, giving objects their own layer where needed; the selection follows them */
+function changeObjects(change) {
+  const targets = targetObjects(), before = clone(S.glyph);
+  const picked = S.sel.map(s => ({ s, layer: S.glyph.layers[s.l], node: getNode(s), items: s.p?.length ? null : itemsOf(S.glyph.layers[s.l]) })), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
+  let changed = false;
+  for (const [layer, items] of targets) if (items.length && change(layer, items)) changed = true;
+  if (!changed) return false;
+  if (S.glyph.layers.length > 128) { S.glyph = before; refresh(true); status('This icon has too many layers to give a shape its own.', true); return true; }
+  // A whole layer that was divided stays selected as the items it had.
+  S.sel = picked.flatMap(({ s, layer, node, items }) => !items ? locate(S.glyph, node) : items.every(item => itemsOf(layer).includes(item)) ? { ...s, l: S.glyph.layers.indexOf(layer) } : items.map(item => locate(S.glyph, item))).filter(Boolean);
+  S.selectedAnchors = anchors.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection);
+  commit(); refresh(true); return true;
+}
+/** true when an object encloses an area, on its own or together with its mirrored half */
+const encloses = (layer, item) => core.resolve({ ...S.glyph, layers: [{ ...layer, node: listsItems(layer) ? { ...layer.node, children: [item] } : item }] }, S.rt)[0].d.includes('Z');
+const isSolid = () => { const layer = pickedLayer(); return (layer ? [layer] : S.glyph.layers.filter(l => l.visible !== false)).some(l => l.node && (l.paint || 'stroke') !== 'stroke'); };
+function toggleSolid() {
+  const solid = isSolid(), scoped = !!pickedLayer();
+  const changed = changeObjects((layer, items) => {
+    const paint = layer.paint || 'stroke';
+    if (solid === (paint === 'stroke')) return false;
+    const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
+    // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
+    for (const own of ownLayers(S.glyph, layer, chosen, core.rawBounds)) {
+      if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
+    }
+    return true;
+  });
+  if (!changed) status(scoped ? 'Only a closed shape can be solid.' : 'There is no closed shape to fill yet.', true);
+}
+/** the nodes an array is on: the selected shapes, or the group around one that has an array already */
+function arrayTargets() {
+  const out = [];
+  for (const s of S.sel.flatMap(s => s.p !== null ? [s] : itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })))) {
+    let own = s; for (let k = s.p.length; k >= 0; k--) { const at = { l: s.l, p: s.p.slice(0, k) }; if (getNode(at)?.array) { own = at; break; } }
+    if (getNode(own) && !out.some(other => same(other, own))) out.push(own);
+  }
+  return out;
+}
+/** null takes the array off; otherwise values, or a function from the array to values. A new array starts as a row */
+function setArray(change) {
+  const targets = arrayTargets(); if (!targets.length) return;
+  const bounds = targets.map(s => core.rawBounds(getNode(s))).filter(Boolean).map(b => new paper.Rectangle(...b)).reduce((all, b) => all ? all.unite(b) : b, null), had = getNode(targets[0]).array;
+  for (const s of targets) {
+    const node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds); // the copies must not move the middle it turns around
+    if (!change) { delete node.array; continue; }
+    const center = ap(inv(parentMatrix(s)), { x: 12, y: 12 }), array = { ...newArray(bounds && [bounds.x, bounds.y, bounds.width, bounds.height], center), ...had, x: r4(center.x), y: r4(center.y) };
+    node.array = changeArray(array, typeof change === 'function' ? change(array) : change);
+  }
+  commit(); refresh(true);
+}
+/** the copies of what is selected, dashed; with the Array strip open, a row also has a handle for its spacing and direction */
+function renderCopies(parent, px) {
+  for (const s of S.sel) {
+    if (s.p === null) continue;
+    const maps = copyMaps(s).slice(1); if (!maps.length) continue;
+    const { d } = core.form(getNode(s), ancestorsOf(s)); for (const map of maps) el('path', { d, transform: `matrix(${map.join(' ')})`, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-copy': 'true', ...NS }, parent);
+  }
+  if (!drawLayout?.arrayOpen) return;
+  const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array; if (array?.kind !== 'row') return;
+  const b = core.rawBounds(getNode(s)); if (!b) return;
+  const M = parentMatrix(s), from = ap(core.nodeMatrix(getNode(s)), { x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 }), place = arrayMatrices(array)[1], a = ap(M, from), z = ap(M, { x: from.x + place[4], y: from.y + place[5] });
+  el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, ...NS }, parent);
+  el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
+  activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) {
+    const x = p.x - from.x, y = p.y - from.y, next = changeArray(start.array, { spacing: Math.round(Math.hypot(x, y) * 2) / 2, angle: Math.round(Math.atan2(y, x) * 180 / Math.PI / 15) * 15 });
+    for (const target of targets) getNode(target).array = { ...getNode(target).array, spacing: next.spacing, angle: next.angle };
+  } });
+}
+function changeThickness(by) {
+  changeObjects((layer, items) => {
+    const weight = layerWeight(layer); if (weight == null) return false;
+    const next = r4(Math.max(.2, Math.min(8, weight + by))); if (next === weight) return false;
+    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) own.strokeWidth = next;
+    return true;
+  });
+}
+/** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
+function drawInOutline() {
+  const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
+  addLayer(false); return S.glyph.layers.at(-1).id;
+}
+/** objects as selections; an object of a plain group brings the whole group */
+function withGroups(objects) {
+  const ids = new Set(objects.map(s => S.glyph.layers[s.l].group?.id).filter(Boolean)), out = [];
+  S.glyph.layers.forEach((layer, l) => {
+    const paths = listsItems(layer) ? itemsOf(layer).map((_, i) => [i]) : [[]];
+    for (const p of paths) { const s = { l, p }; if (ids.has(layer.group?.id) || objects.some(other => same(other, s))) out.push(s); }
+  });
+  return out;
+}
+/** the Object tool's box: every visible object it touches */
+function selectTouched(from, to) {
+  $('anchorMarquee')?.remove();
+  const box = new paper.Path.Rectangle({ from: [from.x, from.y], to: [to.x, to.y], insert: false }), touched = [];
+  if (Math.hypot(to.x - from.x, to.y - from.y) * pxPerUnit() > 6) for (const form of formCache) {
+    if (!form.fm || form.n.hidden || S.glyph.layers[form.l].visible === false) continue;
+    const paths = [...(form.fm.closed ? form.fm.closed.children || [form.fm.closed] : []), ...form.fm.open];
+    if (paths.some(path => box.bounds.contains(path.bounds) || path.intersects(box))) touched.push({ l: form.l, p: objectPath(S.glyph.layers[form.l], form.p) });
+  }
+  box.remove(); S.sel = withGroups(touched); S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform';
+  renderTree(); renderInspector(); renderSelection(); syncToggles();
+}
+/** the selected whole objects, or null when a part of one is selected */
+function pickedObjects() {
+  const nodes = new Set();
+  for (const s of S.sel) {
+    const layer = S.glyph.layers[s.l]; if (!layer?.node) return null;
+    if (s.p === null) { for (const item of itemsOf(layer)) nodes.add(item); continue; }
+    if (s.p.length !== objectPath(layer, s.p).length) return null;
+    nodes.add(getNode(s));
+  }
+  return [...nodes];
+}
+function canGroup() {
+  const nodes = pickedObjects(); if (!nodes || nodes.length < 2) return false;
+  const layers = S.glyph.layers.filter(layer => itemsOf(layer).some(item => nodes.includes(item))), id = layers[0].group?.id; // one whole group is grouped already
+  return !(id && layers.every(layer => layer.group?.id === id) && S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf).length === nodes.length);
+}
+/** changes layers or groups through change(glyph); what it returns, or the same nodes as before, stays selected */
+function changeLayers(change) {
+  if (S.tool === 'pen') finishPen();
+  const before = clone(S.glyph), picked = S.sel.map(s => s.p === null ? itemsOf(S.glyph.layers[s.l]) : [getNode(s)]).flat(), result = change(S.glyph);
+  if (!result) return null;
+  if (S.glyph.layers.length > 128) { S.glyph = before; refresh(true); status('This icon has too many layers for that.', true); return null; }
+  S.sel = (Array.isArray(result) ? result : picked).map(node => locate(S.glyph, node)).filter(Boolean); S.anchor = null; S.selectedAnchors = [];
+  commit(); refresh(true); return result;
+}
+const groupNodes = id => S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf);
+/** true when a shape lies fully inside the closed shapes below it */
+function insideOthers(node, below) {
+  const shape = core.evalNode(node), others = below.map(other => core.evalNode(other).closed).filter(Boolean);
+  if (!shape.closed || !others.length) return false;
+  const area = item => (item.children || [item]).reduce((sum, path) => sum + Math.abs(path.area), 0);
+  return others.some(other => { const rest = shape.closed.subtract(other); return area(rest) < 1e-3 && area(shape.closed) < area(other) - 1e-3; });
+}
+const pictures = new Map();
+/** a small picture of one row of the Layers panel */
+function rowPicture(row) {
+  const layers = leafRows(row).map(({ l, node }) => ({ ...S.glyph.layers[l], visible: true, node: { op: 'union', children: [{ ...node, hidden: false }] } }));
+  const key = JSON.stringify([layers, S.glyph.symmetry, S.glyph.weight, S.glyph.setStyle, S.rt.weight]);
+  if (!pictures.has(key)) { if (pictures.size > 300) pictures.clear(); let picture = ''; try { picture = core.toSVG({ ...S.glyph, layers }, { size: 28 }); } catch {} pictures.set(key, picture); }
+  return pictures.get(key);
+}
+/** the corners the selection is about, by layer: its selected anchors, or every sharp anchor of the selected shapes. A shape that is not a path yet comes as the path it would become */
+function cornerTargets() {
+  const out = new Map(), add = (s, picked) => {
+    const node = getNode(s), pen = node?.shape === 'pen' && !node.deform?.length ? node : node?.shape ? core.toPen(node) : null; if (pen?.shape !== 'pen') return;
+    const all = sharpAnchors(pen, core), indices = picked ? all.filter(index => picked.includes(index)) : all; if (!indices.length) return;
+    const layer = S.glyph.layers[s.l]; if (!out.has(layer)) out.set(layer, []);
+    out.get(layer).push({ s, node: pen, indices, all, converted: pen !== node });
+  };
+  if (S.selectedAnchors.length) for (const key of new Set(S.selectedAnchors.map(a => treeKey(a.selection)))) { const own = S.selectedAnchors.filter(a => treeKey(a.selection) === key); add(own[0].selection, own.map(a => a.index)); }
+  else for (const leaf of leafList()) if (S.sel.some(s => s.l === leaf.l && (s.p === null || prefixOf(s.p, leaf.p)))) add({ l: leaf.l, p: leaf.p });
+  return out;
+}
+function corners() {
+  const states = [...cornerTargets()].map(([layer, targets]) => cornerState(S.glyph, layer, targets)); if (!states.length) return null;
+  return { ...(states.find(state => state.some) || states[0]), on: states.every(state => state.on), some: states.some(state => state.some) };
+}
+function toggleCorner() {
+  const targets = cornerTargets(), tag = !corners()?.on; if (!targets.size) return;
+  for (const [layer, own] of targets) {
+    for (const { s, node, converted } of own) if (converted) { if (s.p.length) getParent(s).children[s.p.at(-1)] = node; else layer.node = node; }
+    toggleCorners(S.glyph, layer, own, tag);
+  }
+  commit(); refresh(true);
+}
+/** the style and size belong to the icon: all its tagged corners look alike */
+function changeCorner(change) {
+  const layer = pickedLayer(); if (!layer) return;
+  S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
+}
+// ---------- what lies behind the drawing (draw layout) ----------
+/** a pasted picture and the original share the space behind the drawing, so one shows at a time */
+function shownBehind() {
+  const picture = S.glyph.referenceImage, original = S.glyph.redrawReference; if (!picture && !original) return null;
+  const shown = picture?.visible ? 'Picture' : original && !original.hidden ? 'Original' : null; return { name: shown || (picture ? 'Picture' : 'Original'), shown: !!shown };
+}
+function showBehind(name) {
+  const { referenceImage: picture, redrawReference: original } = S.glyph; if (picture) picture.visible = name === 'Picture';
+  if (original) { if (name === 'Original') delete original.hidden; else original.hidden = true; }
+}
+/** picture, original, nothing, and round again */
+function nextBehind() {
+  const behind = shownBehind(); if (!behind) return;
+  const order = [S.glyph.referenceImage && 'Picture', S.glyph.redrawReference && 'Original', null].filter(name => name !== undefined);
+  showBehind(order[(order.indexOf(behind.shown ? behind.name : null) + 1) % order.length]); commit(); refresh(true);
+}
+function placePicture(reference) { S.glyph.referenceImage = reference; showBehind('Picture'); commit(); refresh(true); }
+/** the shapes of a pasted SVG become layers of the icon; the picture stays, hidden */
+function editPicture(reference) {
+  const made = shapeLayers(paper, core, reference, S.glyph.layers.map(layer => layer.id)), kept = S.glyph.layers.some(layer => itemsOf(layer).length) ? S.glyph.layers : [];
+  if (!made.length) { placePicture(reference); status('There are no shapes inside the crop to edit.', true); return; }
+  if (kept.length + made.length > 128) { placePicture(reference); status('That SVG has too many shapes to edit. It was placed as a picture.', true); return; }
+  S.glyph.layers = [...kept, ...made]; S.glyph.referenceImage = reference; showBehind(null); S.iso = null; S.anchor = null; S.selectedAnchors = [];
+  S.sel = made.map((_, i) => ({ l: kept.length + i, p: [0] })); setTool('select'); commit(); refresh(true);
+}
+const layerActions = {
+  chip: chipState, setChip: changeChip,
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(),
+  corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
+  rows: () => layerRows(S.glyph), rowPicture, canGroup,
+  isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
+  select(row, several) {
+    const own = leafRows(row).map(({ l, p }) => ({ l, p })), on = layerActions.isSelected(row), all = S.sel.flatMap(s => s.p === null ? itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })) : [s]);
+    S.sel = !several ? own : on ? all.filter(s => !own.some(other => same(other, s))) : [...all, ...own.filter(s => !all.some(other => same(other, s)))];
+    S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
+  },
+  toggle: row => changeLayers(glyph => { toggleRow(glyph, row); return true; }),
+  move: (siblings, from, to) => changeLayers(glyph => moveRow(glyph, siblings, from, to, core.rawBounds)),
+  group: () => changeLayers(glyph => { const nodes = pickedObjects(), id = nodes && groupObjects(glyph, nodes, core.rawBounds); return id && groupNodes(id); }),
+  canChange: row => !!row.id || canSeparate(S.glyph, row.node),
+  ungroup: row => changeLayers(glyph => { const id = row.id || booleanOff(glyph, row.node, core.rawBounds); if (!id) return null; const nodes = groupNodes(id); ungroupLayers(glyph, id); return nodes; }),
+  /** returns what the group is now: a node when Boolean is on, an id when it is off */
+  boolean(row, on) {
+    let now = null;
+    changeLayers(glyph => { now = on ? booleanOn(glyph, row.id, insideOthers) : booleanOff(glyph, row.node, core.rawBounds); return now && (on ? [now] : groupNodes(now)); });
+    if (!now) status(on ? 'These shapes mirror differently, so they cannot work on each other.' : 'This group cannot be taken apart here.', true);
+    return now;
+  },
+  operation: (row, operation) => changeLayers(() => setOperation(row.list, row.p.at(-1), operation)),
+};
+drawLayout = createDrawLayout({ root, S, listen, api: {
+  ...layerActions,
+  busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
+  changed(on) {
+    if (gesture) cancelGesture();
+    touchRules.fingersSelect = on;
+    if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
+    if (!S.glyph) return;
+    finishPen(); if (on) S.iso = null;
+    setTool(on && S.tool === 'area' ? 'select' : S.tool); renderGrid(); refresh(true);
+  },
+  icons() {
+    const icons = new Map(S.lib.map(glyph => [glyph.name, glyph])); icons.set(S.glyph.name, S.glyph);
+    return [...$('lib').querySelectorAll('.lib-item')].map(button => icons.get(button.dataset.name)).filter(Boolean).map(glyph => ({ name: glyph.name, drawn: isDrawn(glyph), original: !!glyph.redrawReference }));
+  },
+  matches: (name, query) => libMatches(S.lib[idx(name)], query, 'all'),
+  picture(name) {
+    const glyph = S.lib[idx(name)]; if (isDrawn(glyph) || !glyph.redrawReference) return thumbOf(glyph);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24');
+    drawRedrawReference(svg, glyph.redrawReference); return svg.outerHTML;
+  },
+  open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
+  undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
+  tool: setTool, drafting: () => !!penDraft, finish: finishPen,
+  mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
+    paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); }, notice: message => status(message, true),
+    place: placePicture, editable: editPicture,
+    remove() { delete S.glyph.referenceImage; delete S.glyph.redrawReference?.hidden; commit(); refresh(true); },
+  },
+  guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
+  fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
+  remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: changeThickness,
+  selection: () => { const layer = pickedLayer(); return layer ? { weight: layerWeight(layer) } : null; },
+  preview: size => previewSVG(size, 'draw'),
+} });
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });
 resizeObserver.observe(cv);
 
@@ -3942,7 +4695,9 @@ const ready = (async () => {
   renderLibrary();
   let last = null; try { last = localStorage.getItem('gw-current'); } catch (e) {}
   const at = last ? idx(last) : -1;
+  drawLayout.update();
   loadGlyph(at >= 0 ? at : 0);
+  if (drawLayout.on) setTool('pen');
   renderToolHint();
   if (DB.db) {
     try { const keys=await DB.run('readonly',store=>store.getAllKeys(),'snapshots'); if(!keys.some(id=>id.startsWith('version-')))await saveLibraryVersion('Initial library checkpoint'); }catch(error){status(error.message,true);}

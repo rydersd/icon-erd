@@ -1,0 +1,132 @@
+/** The Layers panel of the draw layout. It lists what layerRows() finds, topmost first; the editor supplies the actions, see `api` in editor.js. */
+import { OPERATIONS } from './boolean-ops.js';
+
+const LABEL = { base: 'Base', join: 'Join', cut: 'Cut', intersect: 'Intersect', exclude: 'Exclude' };
+const ICON = {
+  base: '<rect x="4" y="4" width="12" height="12" rx="2"/>',
+  join: '<path d="M4 4h11v5h5v11H9v-5H4z"/>',
+  cut: '<path d="M15 9V4H4v11h5"/><path d="M9 9h11v11H9z" stroke-dasharray="2 3"/>',
+  intersect: '<path d="M4 4h11v11H4zM9 9h11v11H9z" stroke-dasharray="2 3"/><path d="M9 9h6v6H9z" fill="currentColor"/>',
+  exclude: '<path d="M4 4h11v5h-6v6H4z" fill="currentColor"/><path d="M15 9h5v11H9v-5h6z" fill="currentColor"/>',
+  open: '<path d="M9 6l6 6-6 6"/>',
+  shown: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  hidden: '<path d="M3 13c2.500 2.700 5.500 4 9 4s6.500-1.300 9-4M12 17v3M6 15.500l-2 2.500M18 15.500l2 2.500"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  grip: '<path d="M7 8h10M7 12h10M7 16h10"/>',
+};
+const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+
+export function createDrawLayers({ root, listen, api }) {
+  const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set();
+  let several = false, more = null, shown = new Map(), dragging = null, focus = null;
+  const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
+
+  function make(name, label, content, attributes = {}) {
+    const button = document.createElement('button'); button.type = 'button'; button.dataset.layer = name; button.setAttribute('aria-label', label); button.innerHTML = content;
+    for (const [key, value] of Object.entries(attributes)) button.setAttribute(key, value);
+    return button;
+  }
+  function element(row, depth, siblings) {
+    const el = document.createElement('div'); el.className = 'draw-row'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', row.name); el.style.setProperty('--depth', depth);
+    el.toggleAttribute('data-hidden', row.hidden); el.toggleAttribute('data-selected', api.isSelected(row));
+    if (row.rows) el.append(make('open', `${isOpen(row) ? 'Close' : 'Open'} ${row.name}`, svg('open'), { 'aria-expanded': isOpen(row) }));
+    const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i><span></span>`, { 'aria-pressed': api.isSelected(row) });
+    main.lastElementChild.textContent = row.name;
+    if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : `${row.rows.length} shapes`; main.lastElementChild.append(note); }
+    el.append(main);
+    if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
+    el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));
+    if (row.rows && api.canChange(row)) el.append(make('more', `More for ${row.name}`, svg('more'), { 'aria-expanded': more === identity(row) }));
+    if (siblings.length > 1) el.append(make('grip', `Move ${row.name}`, svg('grip')));
+    return el;
+  }
+  function options(row, depth) {
+    const el = document.createElement('div'); el.className = 'draw-more'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Options for ${row.name}`); el.style.setProperty('--depth', depth);
+    const boolean = make('boolean', 'Boolean', '<span>Boolean</span><i></i>', { role: 'switch', 'aria-checked': row.boolean }), ungroup = make('ungroup', 'Ungroup', '<span>Ungroup</span>');
+    el.append(boolean, ungroup); return el;
+  }
+  function render() {
+    if (panel.hidden || dragging) return;
+    const active = document.activeElement?.closest?.('.draw-row, .draw-more'), kept = focus || (active && list.contains(active) ? { key: identity(shown.get(active).row), action: document.activeElement.dataset.layer } : null);
+    focus = null; shown = new Map(); const out = [];
+    const walk = (rows, depth) => {
+      for (const row of rows.toReversed()) {
+        const el = element(row, depth, rows); shown.set(el, { row, siblings: rows, depth }); out.push(el);
+        if (row.rows && more === identity(row) && api.canChange(row)) { const menu = options(row, depth); shown.set(menu, { row, siblings: rows, depth, menu: true }); out.push(menu); }
+        if (row.rows && isOpen(row)) walk(row.rows, depth + 1);
+      }
+    };
+    walk(api.rows(), 0);
+    if (!out.length) { const empty = document.createElement('p'); empty.textContent = 'Nothing drawn yet.'; out.push(empty); }
+    list.replaceChildren(...out);
+    $('drawSeveral').setAttribute('aria-pressed', String(several));
+    if (kept) for (const [el, { row }] of shown) { const target = identity(row) === kept.key && el.querySelector(`[data-layer="${kept.action}"]:not(:disabled)`); if (target) { target.focus({ preventScroll: true }); break; } }
+  }
+  const step = operation => OPERATIONS[(OPERATIONS.indexOf(operation) + 1) % OPERATIONS.length];
+  const act = {
+    select: ({ row }) => api.select(row, several),
+    open: ({ row }) => { const set = row.id ? closedGroups : closed, key = identity(row); if (set.has(key)) set.delete(key); else set.add(key); render(); },
+    operation: ({ row }) => api.operation(row, step(row.operation)),
+    visible: ({ row }) => api.toggle(row),
+    more: ({ row }) => { more = more === identity(row) ? null : identity(row); render(); },
+    boolean: ({ row }) => { const now = api.boolean(row, !row.boolean); if (now) { more = now; focus = { key: now, action: 'boolean' }; } render(); },
+    ungroup: ({ row }) => { more = null; api.ungroup(row); render(); },
+  };
+  listen(list, 'click', event => {
+    const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more'));
+    if (entry) act[button.dataset.layer]?.(entry);
+  });
+
+  // Reorder by the grip: the row follows, a line shows where it lands.
+  const spans = siblings => siblings.map(row => { const own = [...shown].filter(([, entry]) => entry.row === row || contains(row, entry.row)).map(([el]) => el.getBoundingClientRect()); return { row, top: Math.min(...own.map(r => r.top)), bottom: Math.max(...own.map(r => r.bottom)) }; });
+  const contains = (row, other) => (row.rows || []).some(child => child === other || contains(child, other));
+  function follow() {
+    const { entry, el, y } = dragging, all = spans(entry.siblings), from = entry.siblings.indexOf(entry.row);
+    // Rows are listed from the top, places are counted from the bottom.
+    let to = all.filter((span, i) => i !== from && y < (span.top + span.bottom) / 2).length;
+    dragging.to = to;
+    for (const row of list.children) row.removeAttribute('data-drop');
+    el.style.translate = `0 ${y - dragging.from + list.scrollTop - dragging.scroll}px`;
+    if (to === from) return;
+    const others = all.filter((span, i) => i !== from), above = others[to], target = above || others.at(-1);
+    const rowOf = span => [...shown].filter(([, entry]) => entry.row === span.row || contains(span.row, entry.row)).map(([node]) => node);
+    if (above) rowOf(above).at(-1).dataset.drop = 'after'; else rowOf(target)[0].dataset.drop = 'before';
+  }
+  function scroll() {
+    if (!dragging) return;
+    const box = list.getBoundingClientRect(), by = dragging.y < box.top + 28 ? -6 : dragging.y > box.bottom - 28 ? 6 : 0, before = list.scrollTop;
+    if (by && dragging.moved) { list.scrollTop += by; if (list.scrollTop !== before) follow(); }
+    dragging.frame = requestAnimationFrame(scroll);
+  }
+  function drop(commit) {
+    if (!dragging) return;
+    const { entry, to, moved, frame } = dragging; cancelAnimationFrame(frame); dragging = null;
+    const from = entry.siblings.indexOf(entry.row);
+    if (commit && moved && to !== from) { focus = { key: identity(entry.row), action: 'grip' }; api.move(entry.siblings, from, to); }
+    render();
+  }
+  listen(list, 'pointerdown', event => {
+    const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button) return;
+    event.preventDefault(); const el = grip.closest('.draw-row'), entry = shown.get(el);
+    dragging = { id: event.pointerId, el, entry, from: event.clientY, y: event.clientY, scroll: list.scrollTop, to: entry.siblings.indexOf(entry.row), moved: false };
+    list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); scroll();
+  });
+  listen(list, 'pointermove', event => { if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4) follow(); });
+  listen(list, 'pointerup', event => { if (dragging?.id === event.pointerId) drop(true); });
+  listen(list, 'pointercancel', event => { if (dragging?.id === event.pointerId) drop(false); });
+  listen(list, 'keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
+    const grip = event.target.closest('[data-layer="grip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (!grip || !by || dragging) return;
+    event.preventDefault(); event.stopPropagation(); const { row, siblings } = shown.get(grip.closest('.draw-row')), from = siblings.indexOf(row), to = from + by;
+    if (siblings[to]) { focus = { key: identity(row), action: 'grip' }; api.move(siblings, from, to); render(); }
+  });
+  listen($('drawSeveral'), 'click', () => { several = !several; render(); });
+
+  return {
+    render,
+    get open() { return !panel.hidden; },
+    toggle(open = panel.hidden) { drop(false); panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
+    /** another icon: nothing of the old one stays open or marked */
+    reset() { drop(false); several = false; more = null; list.scrollTop = 0; },
+  };
+}

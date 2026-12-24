@@ -28,3 +28,9 @@ test('sanitized icon names cannot alias distinct gradient definitions',()=>{
  const a=icon(),b=icon();a.name='a/b';b.name='a-b';b.layers[0].fillGradient.stops[1].color='#ff0000';
  const id=g=>core.toSVG(g).match(/linearGradient id="([^"]+)"/)[1];assert.notEqual(id(a),id(b));
 });
+
+test('a pasted picture keeps its crop, shapes and credit, and only its cropped part is drawn',()=>{
+ const g=icon(),crop={l:.25,t:0,r:.25,b:.5};g.referenceImage={name:'a.svg',src:'data:image/png;base64,AA==',x:2,y:4,width:20,height:10,opacity:1,visible:true,locked:true,includeInExport:true,crop,credit:'Created by Somebody',shapes:{width:100,height:50,paths:[{d:'M0,0h9v9z',paint:'fill',rule:'evenodd'},{d:'M0,0h9',paint:'stroke',strokeWidth:2}]}};
+ assert.deepEqual(normalizeGlyph(g).referenceImage,g.referenceImage);assert.match(core.toSVG(g),/<svg x="7" y="4" width="10" height="5" viewBox="7 4 10 5"[^>]*><image/);
+ for(const change of [{crop:{l:.5,t:0,r:.5,b:0}},{crop:{l:-1,t:0,r:0,b:0}},{credit:5},{shapes:{width:1,height:1,paths:[]}},{shapes:{width:1,height:1,paths:[{d:'"/><script>',paint:'fill'}]}},{shapes:{width:1,height:1,paths:[{d:'M0 0',paint:'stroke'}]}},{shapes:{width:5e-324,height:1,paths:[{d:'M0 0h1',paint:'fill'}]}},{shapes:{width:1,height:1,paths:[{d:'M0 0h1',paint:'stroke',strokeWidth:1e308}]}},{shapes:{width:1,height:1,paths:[{d:'M0 0h1e300',paint:'fill'}]}}])assert.throws(()=>normalizeGlyph({...g,referenceImage:{...g.referenceImage,...change}}));
+});
