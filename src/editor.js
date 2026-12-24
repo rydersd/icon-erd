@@ -345,7 +345,7 @@ function restoreHistory(from,to) {
   if (S.cur !== target) loadGlyph(target);
   to.push({name:JSON.parse(entry.glyph).name,glyph:lastSnap,peers:entry.peers.map(g=>S.lib[idx(g.name)]).filter(Boolean).map(clone),...(Object.hasOwn(entry,'libraryProperties')?{libraryProperties:clone(S.libraryProperties)}:{})});
   if(Object.hasOwn(entry,'libraryProperties')){S.libraryProperties=clone(entry.libraryProperties);saveLibraryProperties();}
-  for(const peer of entry.peers){const at=idx(peer.name);if(at>=0){S.lib[at]=clone(peer);queueSave(peer.name);updateLibItem(peer.name);}}
+  for(const peer of entry.peers){const at=idx(peer.name);if(at>=0){S.lib[at]=tokenColored(clone(peer));queueSave(peer.name);updateLibItem(peer.name);}}
   const oldWeight=strokeWeight(S.glyph);
   S.glyph=tokenColored(JSON.parse(entry.glyph));if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);lastSnap=JSON.stringify(S.glyph);storeCurrent();
   if(S.glyph.strokeCap)S.rt.cap=S.glyph.strokeCap;if(S.glyph.strokeJoin)S.rt.join=S.glyph.strokeJoin;
@@ -417,7 +417,7 @@ async function applyInsetCandidate(candidate,source,correction=null,intent='unsp
 function revert() {
   const o = ORIG.get(S.glyph.name);
   if (!o || !isEdited(S.glyph)) return;
-  penDraft = null; S.glyph = clone(o); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  penDraft = null; S.glyph = tokenColored(clone(o)); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   commit(); renderAll(); status('Reverted to the imported original. Undo brings your edit back.');
 }
 function currentLibraryVersion(name) {
@@ -3674,7 +3674,7 @@ async function restoreDeletedIcons() {
   try {
     await flushSaves();if(pendingSave.size)throw new Error('Save your current edits before restoring icons.');
     if(libraryTrash!==trash || S.lib!==library)throw new Error('The library changed while restoring. Choose deleted icons again.');
-    const result=mergeLibrary(S.lib,selected.map(entry=>entry.glyph),'add');
+    const result=mergeLibrary(S.lib,selected.map(entry=>tokenColored(entry.glyph)),'add');
     const remaining=trash.filter(entry=>!selected.includes(entry));
     const records=result.names.map((name,index)=>({name,glyph:result.library.find(glyph=>glyph.name===name),original:selected[index].original?{...clone(selected[index].original),name}:null,savedAt:Date.now()}));
     await DB.run('readwrite',(store,tx)=>{tx.objectStore('snapshots').put({id:'library-trash',entries:remaining});for(const record of records)store.put(record);},'edits',['snapshots']);

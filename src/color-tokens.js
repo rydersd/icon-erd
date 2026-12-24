@@ -19,6 +19,7 @@ function opaqueHex(value) {
   return typeof value.hex === 'string' ? opaqueHex(value.hex) : null;
 }
 
+const MOST_STEPS = 64; // references followed from one token to the next; a longer chain is treated as broken
 const read = new WeakMap();
 /**
  * The colors in a DTCG tokens document, by token name, and how many could not be used: transparent, outside sRGB, or a
@@ -37,7 +38,7 @@ export function colorTokens(document) {
   for (const [name, { type }] of entries) {
     let entry = entries.get(name), color = type === 'color';
     const seen = new Set([name]);
-    for (let to; entry && typeof entry.value === 'string' && (to = entry.value.match(REFERENCE)?.[1]);) { entry = seen.has(to) ? null : entries.get(to); seen.add(to); color ||= !type && entry?.type === 'color'; }
+    for (let to; entry && typeof entry.value === 'string' && (to = entry.value.match(REFERENCE)?.[1]);) { entry = seen.has(to) || seen.size > MOST_STEPS ? null : entries.get(to); seen.add(to); color ||= !type && entry?.type === 'color'; }
     if (type && !color) continue;
     const hex = entry && (!entry.type || entry.type === 'color') ? opaqueHex(entry.value) : null;
     if (hex) colors[name] = hex; else if (color) skipped++;

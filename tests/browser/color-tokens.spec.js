@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { closeExport, openExport, showPlace } from './helpers.js';
+import { closeExport, openDisclosures, openExport, showPlace } from './helpers.js';
 
 const tokens = (blue = '#0055ff', extra = {}) => ({ color: { $type: 'color', brand: { $value: blue }, icon: { active: { $value: '{color.brand}' } }, sun: { $value: '#ff8800' }, ...extra } });
 const icon = (name, layers) => ({ name, layers: layers.map((layer, i) => ({ id: `l${i}`, name: `Layer ${i}`, node: { shape: 'rect', x: 4 + i, y: 4, w: 10, h: 10 }, ...layer })) });
@@ -104,4 +104,21 @@ test('SVG export names the token with its color as a fallback', async ({ page })
   await openExport(page, 'icon', 'svg-fixed');
   const download = page.waitForEvent('download'); await page.locator('#downloadSvg').click();
   const { readFile } = await import('node:fs/promises'); expect(await readFile(await (await download).path(), 'utf8')).toContain('fill="var(--color-icon-active, #0055ff)"');
+});
+
+test('icons that come back after the tokens changed take the new colors', async ({ page }) => {
+  await boot(page); await openDisclosures(page, '[data-collapse="libraryActions"]'); await link(page, tokens()); await expect(page.locator('#tokenNotice')).toBeHidden();
+  const names = await page.evaluate(() => { // two icons that were imported with a token color
+    const { S, ORIG, loadGlyph } = window.__gw, names = S.lib.slice(0, 2).map(glyph => glyph.name);
+    for (const name of names) { const at = S.lib.findIndex(glyph => glyph.name === name); Object.assign(S.lib[at].layers[0], { color: '#0055ff', colorToken: 'color.brand' }); ORIG.set(name, structuredClone(S.lib[at])); }
+    loadGlyph(S.lib.findIndex(glyph => glyph.name === names[0])); return names;
+  });
+  const stored = name => page.evaluate(name => window.__gw.S.lib.find(glyph => glyph.name === name)?.layers[0].color, name);
+  await page.locator(`.lib-item[data-name="${names[1]}"]`).click({ modifiers: ['ControlOrMeta'] }); await page.locator('#deleteIconsBtn').click();
+  await expect(page.locator('#restoreIconsBtn')).toHaveText('Restore deleted (1)');
+  await link(page, tokens('#cc0000')); await expect.poll(() => stored(names[0])).toBe('#cc0000');
+  await page.locator('#revertBtn').click(); expect(await stored(names[0])).toBe('#cc0000');
+  await page.locator('#restoreIconsBtn').click(); await page.locator('.deleted-icon-card input').first().check(); await page.locator('#restoreSelectedIconsBtn').click();
+  await expect.poll(() => stored(names[1])).toBe('#cc0000');
+  await page.evaluate(() => window.__gw.loadGlyph(2)); expect(await stored(names[1])).toBe('#cc0000');
 });

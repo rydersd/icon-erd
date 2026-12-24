@@ -99,3 +99,11 @@ test('token names travel in the library file and bad ones are refused', () => {
   assert.deepEqual(archive.libraryProperties, properties);
   for (const bad of [{ colorToken: 5 }, { fillToken: 'x'.repeat(300) }]) assert.throws(() => parseLibraryArchive(JSON.stringify(glyph(bad))), /color token/);
 });
+
+test('a very long chain of references is given up on quickly', () => {
+  const document = { $type: 'color' }; const count = 6000;
+  for (let i = 0; i < count; i++) document[`c${i}`] = { $value: i ? `{c${i - 1}}` : '#0055ff' };
+  const start = performance.now(), { colors, skipped } = colorTokens(document);
+  assert.ok(performance.now() - start < 500);
+  assert.equal(colors.c20, '#0055ff'); assert.equal(Object.keys(colors).length + skipped, count); assert.ok(skipped > 0);
+});
