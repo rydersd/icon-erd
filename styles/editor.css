@@ -102,6 +102,12 @@ header.bar .spacer { flex: 1; }
 .icon-field input, .icon-field select { width: 100%; }
 .icon-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .icon-fields .size-source, .icon-fields .stroke-source { grid-column: 1 / -1; margin: -4px 0 0; color: var(--text-2); }
+.token-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px; font-size: 12px; }
+.token-notice[hidden] { display: none; }
+.token-notice p { margin: 0; }
+.insp .f.has-chip { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; align-items: center; }
+.insp .f.has-chip > span { grid-column: 1 / -1; }
+.color-chip { width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: 4px; }
 .redraw-reference-controls { grid-column: 1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding-top:2px; }
 .redraw-reference-controls[hidden] { display:none; }
 .redraw-reference-controls .lbl { flex-basis:100%; margin:0; }

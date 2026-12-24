@@ -1,3 +1,4 @@
+import {tokenPaint} from './color-tokens.js';
 export const OUTPUT_PROFILES={
   interface:{label:'Interface icons',size:24,sizes:[24],template:false},
   'menu-bar':{label:'macOS menu bar',size:18,sizes:[18,36],template:true},
@@ -24,5 +25,10 @@ export function paintColors(layer,glyph,{mode='baked',mono=false,colors={},fallb
   if(output?.colorMode==='multicolor' && layer.role==='accent')paint={fill:output.accentColor||DEFAULT_OUTPUT.accentColor,stroke:output.accentColor||DEFAULT_OUTPUT.accentColor};
   if(useColorTokens && output?.useColorTokens)paint={fill:`var(${output.colorTokens.fill}, ${paint.fill})`,stroke:`var(${output.colorMode==='single'?output.colorTokens.fill:output.colorTokens.stroke}, ${paint.stroke})`};
   if(useColorTokens && output?.useColorTokens && output.colorMode==='multicolor' && layer.role==='accent')paint={fill:`var(${output.colorTokens.accent||DEFAULT_OUTPUT.colorTokens.accent}, ${output.accentColor||DEFAULT_OUTPUT.accentColor})`,stroke:`var(${output.colorTokens.accent||DEFAULT_OUTPUT.colorTokens.accent}, ${output.accentColor||DEFAULT_OUTPUT.accentColor})`};
+  if(useColorTokens && output?.useColorTokens && output.colorMode==='original') {
+    const fill=layer.fillColor?layer.fillToken:layer.colorToken,stroke=layer.strokeColor?null:layer.colorToken;
+    if(fill)paint.fill=tokenPaint(fill,layer.fillColor || original);
+    if(stroke)paint.stroke=tokenPaint(stroke,original);
+  }
   return paint;
 }

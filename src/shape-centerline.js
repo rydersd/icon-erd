@@ -91,7 +91,7 @@ export function createShapeCenterline({root,core,getGlyph,apply,status}) {
   function update(){layer=null;accept.disabled=true;try{
     if(!bar)throw Error('This shape cannot yet be recovered as an open stroke. Its source is preserved; a boundary inset would not be a centerline.');
     if(!inputs.stroke.checkValidity()||!Number.isFinite(inputs.stroke.valueAsNumber))throw Error('Enter a stroke width from 0.1 to 8.');
-    layer={id:crypto.randomUUID(),name:`${source.name} centerline`,role:source.layers[0].role,color:source.layers[0].color,paint:'stroke',symmetry:false,rounding:0,endRounding:bar.endRounding,strokeWidth:settings().stroke,node:structuredClone(bar.node)};
+    layer={id:crypto.randomUUID(),name:`${source.name} centerline`,role:source.layers[0].role,color:source.layers[0].color,...(source.layers[0].colorToken?{colorToken:source.layers[0].colorToken}:{}),paint:'stroke',symmetry:false,rounding:0,endRounding:bar.endRounding,strokeWidth:settings().stroke,node:structuredClone(bar.node)};
     preview.innerHTML=core.toSVG({...source,setStyle:{rounding:0,endRounding:0},symmetry:{rotate:1},layers:[layer]},{mode:'baked',size:192});
     note.textContent=`Detected source width ${bar.stroke}. Recovered open bar axis and source tip radius ${bar.endRounding}. New layer is excluded from library line width.`;accept.disabled=false;
   }catch(error){preview.replaceChildren();note.textContent=error.message;}}

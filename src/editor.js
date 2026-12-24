@@ -41,6 +41,7 @@ import {generateSolid,reviewSolid,solidName,sourceSignature} from './solid-varia
 import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
+import { applyTokenColors, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
 import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
@@ -266,6 +267,9 @@ function commit(peerHistory = [], libraryBefore) {
   publish(peerHistory, libraryBefore);
   if (gesture) gesture.start = gestureState();
 }
+/** the colors of the linked tokens file */
+const libraryColors = () => colorTokens(S.libraryProperties?.source?.document);
+const tokenColored = glyph => applyTokenColors(glyph, libraryColors().colors);
 function publish(peerHistory, libraryBefore) {
   if (penDraft) penDraft.turned = false;
   if (S.glyph.symmetry?.oneSided && !core.oneSide(S.glyph.symmetry)) core.stopOneSided(S.glyph); // it became another symmetry
@@ -331,6 +335,7 @@ function restoreHistory(from,to) {
     S.libraryProperties=clone(entry.libraryProperties);saveLibraryProperties();
     const style=S.libraryProperties ? tokenStyle(S.libraryProperties) : {thickness:null,rounding:0,endRounding:0};
     for(const glyph of S.lib){glyph.setStyle=libraryStyle(glyph,style);if(S.libraryProperties?.output)glyph.output=clone(S.libraryProperties.output);else delete glyph.output;queueSave(glyph.name);}
+    S.lib=S.lib.map(tokenColored);S.glyph=tokenColored(S.glyph);
     S.glyph.setStyle=libraryStyle(S.glyph,style);if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);else delete S.glyph.output;lastSnap=JSON.stringify(S.glyph);S.rt.weight=strokeWeight(S.glyph);
     renderAll();renderLibrary();saveHistory();updateHistoryBtns();return;
   }
@@ -342,7 +347,7 @@ function restoreHistory(from,to) {
   if(Object.hasOwn(entry,'libraryProperties')){S.libraryProperties=clone(entry.libraryProperties);saveLibraryProperties();}
   for(const peer of entry.peers){const at=idx(peer.name);if(at>=0){S.lib[at]=clone(peer);queueSave(peer.name);updateLibItem(peer.name);}}
   const oldWeight=strokeWeight(S.glyph);
-  S.glyph=JSON.parse(entry.glyph);if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);lastSnap=JSON.stringify(S.glyph);storeCurrent();
+  S.glyph=tokenColored(JSON.parse(entry.glyph));if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);lastSnap=JSON.stringify(S.glyph);storeCurrent();
   if(S.glyph.strokeCap)S.rt.cap=S.glyph.strokeCap;if(S.glyph.strokeJoin)S.rt.join=S.glyph.strokeJoin;
   const restoredWeight=strokeWeight(S.glyph);
   if(oldWeight!==restoredWeight)S.rt.weight=restoredWeight;
@@ -494,7 +499,7 @@ async function resetLibrary() {
   catch (error) { status(`Could not save reset backup: ${error.message}`, true); return; }
   libraryResetBackup = snapshot;
   S.lib = S.lib.map(glyph => clone(ORIG.get(glyph.name) || glyph));
-  if(S.libraryProperties)S.lib=S.lib.map(glyph=>({...glyph,setStyle:libraryStyle(glyph,tokenStyle(S.libraryProperties))}));
+  if(S.libraryProperties)S.lib=S.lib.map(glyph=>tokenColored({...glyph,setStyle:libraryStyle(glyph,tokenStyle(S.libraryProperties))}));
   for (const glyph of S.lib) queueSave(glyph.name);
   await flushSaves(); renderLibrary(); loadGlyph(Math.max(0, idx(current))); $('undoLibraryResetBtn').disabled = false;
   status('Library reverted to imported originals. Undo library revert restores your edits.');
@@ -503,7 +508,7 @@ async function undoLibraryReset() {
   if (!libraryResetBackup) return;
   const snapshot = libraryResetBackup;
   S.lib = mergeLibrary(S.lib, snapshot.glyphs, 'overwrite').library;
-  if(S.libraryProperties)S.lib=S.lib.map(glyph=>({...glyph,setStyle:libraryStyle(glyph,tokenStyle(S.libraryProperties))}));
+  if(S.libraryProperties)S.lib=S.lib.map(glyph=>tokenColored({...glyph,setStyle:libraryStyle(glyph,tokenStyle(S.libraryProperties))}));
   for (const original of snapshot.originals) ORIG.set(original.name, clone(original));
   for (const glyph of S.lib) queueSave(glyph.name);
   await flushSaves(); renderLibrary(); loadGlyph(Math.max(0, idx(snapshot.current))); status('Edits restored from the library reset backup.');
@@ -556,7 +561,7 @@ function loadGlyph(i) {
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
-  S.cur = i; S.glyph = clone(S.lib[i] || TEMPLATES.blank()); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  S.cur = i; S.glyph = tokenColored(clone(S.lib[i] || TEMPLATES.blank())); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
   ensureLayerNames(S.glyph); lastSnap = JSON.stringify(S.glyph); alignIconTimeline();
@@ -3363,7 +3368,7 @@ function renderInspector() {
     field(g, 'layer name', L.name, v => { L.name = v; }, { text: true });
     field(g, 'id', L.id, v => { L.id = v; }, { text: true, mono: true });
     field(g, 'role', L.role || 'primary', v => { L.role = v; }, { options: ['primary', 'secondary', 'accent'] });
-    field(g, 'custom color (#hex)', L.color || '', value => { if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)) L.color = value; else if (!value.trim()) delete L.color; }, { text: true });
+    if (layerColorChoice(g, L)) field(g, 'custom color (#hex)', L.color || '', value => { if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)) L.color = value; else if (!value.trim()) delete L.color; }, { text: true });
     field(g, 'paint', L.paint || 'stroke', v => { L.paint = v; }, { options: ['stroke', 'fill', 'both'] });
     if(L.paint!=='fill'){
       const cell=document.createElement('div');cell.className='stroke-inherit';g.appendChild(cell);
@@ -4068,12 +4073,46 @@ function renderLibraryTokens() {
     }
     select.value=binding || '';
   }
+  const colored=!!Object.keys(libraryColors().colors).length;
+  for(const key of Object.keys(COLOR_FIELDS)) {
+    const id=`library${key[0].toUpperCase()}${key.slice(1)}`,select=$(`${id}Token`),binding=properties?.bindings?.[key];
+    $(`${id}TokenRow`).hidden=!colored;$(id).disabled=!!binding;
+    listColorTokens(select,[['','Custom color']],binding);select.value=binding ? `token:${binding}` : '';
+  }
+  renderTokenNotice();
+}
+/** the warning that this library's colors come from no design system */
+function renderTokenNotice() {
+  const source=S.libraryProperties?.source,none=!Object.keys(libraryColors().colors).length;
+  $('tokenNotice').hidden=!none;
+  if(none)$('tokenNoticeText').textContent=source ? `No color tokens in ${source.name}. Colors here are not tied to a design system.` : 'No design tokens. This library is not linked to an app’s tokens file, so its colors are not tied to a design system.';
+}
+/** fill a list with `first` ([value, text] pairs), then the color tokens; a name the file does not have stays listed */
+function listColorTokens(select,first,token) {
+  const names=Object.keys(libraryColors().colors),gone=token && !names.includes(token);
+  const options=[...first,...(gone?[[`token:${token}`,`${token} (not in the tokens file)`]]:[]),...names.map(name=>[`token:${name}`,name])];
+  if(JSON.stringify([...select.options].map(option=>[option.value,option.textContent]))!==JSON.stringify(options))select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
+}
+/** a layer's color: its role, a token or a custom value. False when the custom field has nothing to do. */
+function layerColorChoice(parent,layer) {
+  const {colors}=libraryColors();
+  if(!Object.keys(colors).length && !layer.colorToken)return true;
+  const select=field(parent,'color','',value=>{
+    if(value==='role'){delete layer.color;delete layer.colorToken;}
+    else if(value==='custom'){delete layer.colorToken;layer.color ||= '#000000';}
+    else {const name=value.slice(6);layer.colorToken=name;if(Object.hasOwn(colors,name))layer.color=colors[name];}
+  },{options:[],wide:true});
+  select.setAttribute('aria-label','Layer color');
+  listColorTokens(select,[['role','Color role'],['custom','Custom color']],layer.colorToken);
+  select.value=layer.colorToken ? `token:${layer.colorToken}` : layer.color ? 'custom' : 'role';
+  if(layer.color){const swatch=document.createElement('i');swatch.className='color-chip';swatch.style.background=layer.color;swatch.setAttribute('aria-hidden','true');select.before(swatch);select.parentElement.classList.add('has-chip');}
+  return !!layer.color && !layer.colorToken;
 }
 function applyLibraryProperties(input) {
   const properties=validateLibraryProperties(input), style=tokenStyle(properties),before=clone(S.libraryProperties);
   S.libraryProperties=properties;saveLibraryProperties();
   const peers=S.lib.filter((glyph,i)=>i!==S.cur).map(clone);
-  const apply=glyph=>{const copy={...glyph,setStyle:libraryStyle(glyph,style)};if(properties.output)copy.output=clone(properties.output);else delete copy.output;if(copy.solidReview)copy.solidReview={...copy.solidReview,stale:copy.solidReview.sourceSignature!==sourceSignature(copy,core)};return copy;};
+  const apply=glyph=>{const copy=tokenColored({...glyph,setStyle:libraryStyle(glyph,style)});if(properties.output)copy.output=clone(properties.output);else delete copy.output;if(copy.solidReview)copy.solidReview={...copy.solidReview,stale:copy.solidReview.sourceSignature!==sourceSignature(copy,core)};return copy;};
   S.glyph=apply(S.glyph);S.lib=S.lib.map((glyph,i)=>i===S.cur?S.glyph:apply(glyph));
   if(S.lib.length)commit(peers,before);
   else {
@@ -4135,10 +4174,21 @@ for(const key of Object.keys(TOKEN_FIELDS))$(`${key}Token`).onchange=()=>{
   try {const properties=clone(S.libraryProperties);properties.bindings[key]=$(`${key}Token`).value;applyLibraryProperties(properties);}catch(error){refresh(true);status(error.message,true);}
 };
 $('libraryPropertiesMenuBtn').onclick=()=>{const button=$('libraryPropertiesMenuBtn'),bounds=button.getBoundingClientRect();if(popup?.panel===$('libraryPropertiesMenu'))closePopup(true);else openPopup($('libraryPropertiesMenu'),button,bounds.left,bounds.bottom+6,()=>button);};
+for(const [key,name] of [['fillColor','fill'],['strokeColor','stroke'],['accentColor','accent']])$(`library${key[0].toUpperCase()}${key.slice(1)}Token`).onchange=event=>{
+  try {
+    const token=event.target.value.slice(6),properties=clone(S.libraryProperties),output=properties.output || clone(DEFAULT_OUTPUT);
+    properties.bindings={...properties.bindings,[key]:token};
+    if(token)output.colorTokens={...output.colorTokens,[name]:cssTokenName(token)};
+    properties.output=output;applyLibraryProperties(properties);
+  }catch(error){renderLibraryTokens();status(error.message,true);}
+};
+$('tokenNoticeBtn').onclick=()=>$('tokensFile').click();
 $('linkTokensBtn').onclick=()=>{closePopup(true);$('tokensFile').click();};
 $('tokensFile').onchange=async()=>{
   const file=$('tokensFile').files[0];if(!file)return;
-  try {if(file.size>2*1024*1024)throw new Error('Tokens file exceeds 2 MB');const document=JSON.parse(await file.text());applyLibraryProperties(linkedLibraryProperties(document,file.name,S.libraryProperties || {values:S.glyph.setStyle || {}}));}
+  try {if(file.size>2*1024*1024)throw new Error('Tokens file exceeds 2 MB');const document=JSON.parse(await file.text());applyLibraryProperties(linkedLibraryProperties(document,file.name,S.libraryProperties || {values:S.glyph.setStyle || {}}));
+    const {colors,skipped}=libraryColors(),count=Object.keys(colors).length,missing=missingColorTokens(S.lib,colors);
+    if(count || skipped || missing.length)status([`Linked ${file.name}: ${count} color ${count===1?'token':'tokens'}`,skipped && `${skipped} skipped (transparent, not sRGB, or a broken reference)`,missing.length && `icons keep their last color for ${missing.slice(0,3).join(', ')}${missing.length>3?` and ${missing.length-3} more`:''}, not in this file`].filter(Boolean).join(' · '));}
   catch(error){status(`Tokens: ${error.message}`,true);}finally{$('tokensFile').value='';}
 };
 $('unlinkTokensBtn').onclick=()=>{closePopup(true);applyLibraryProperties({...S.libraryProperties,source:null,values:tokenStyle(S.libraryProperties),bindings:{}});};
@@ -4260,8 +4310,8 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
       const originals=mode==='add'?new Map(ORIG):new Map();
       result.names.forEach((name,i)=>{const source=archive.glyphs[i];originals.set(name,{...clone(archive.originals.get(source.name)||source),name});});
       const style=tokenStyle(archive.libraryProperties);
-      const imported=new Set(result.names);
-      let library=result.library.map(g=>{if(!imported.has(g.name)||g.kind==='app-icon')return g;const copy={...g};if(useTokens||(mode==='add'&&S.libraryProperties))copy.setStyle=libraryStyle(g,style);if(archive.libraryProperties.output)copy.output=clone(archive.libraryProperties.output);else delete copy.output;return copy;});
+      const imported=new Set(result.names),{colors}=colorTokens(archive.libraryProperties.source?.document);
+      let library=result.library.map(g=>{if(!imported.has(g.name))return g;const copy={...applyTokenColors(g,colors)};if(g.kind==='app-icon')return copy;if(useTokens||(mode==='add'&&S.libraryProperties))copy.setStyle=libraryStyle(g,style);if(archive.libraryProperties.output)copy.output=clone(archive.libraryProperties.output);else delete copy.output;return copy;});
       library=library.map(g=>imported.has(g.name)?auditDerivedFills([g],core)[0]:g);
       const fillProblems=library.filter(g=>imported.has(g.name)&&g.variantFamily?.status==='ready'&&g.solidReview?.status==='needs-review').length;
       const document=libraryDocument(library,'all',originals,collectComponents(library,core),archive.libraryProperties);
@@ -4286,7 +4336,7 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
   if(useTokens && archive.libraryProperties){S.libraryProperties=archive.libraryProperties;saveLibraryProperties();}
   if(S.libraryProperties) {
     const style=tokenStyle(S.libraryProperties);
-    S.lib=S.lib.map(glyph=>{if(!useTokens && !result.names.includes(glyph.name))return glyph;const copy={...glyph,setStyle:libraryStyle(glyph,style)};if(S.libraryProperties.output)copy.output=clone(S.libraryProperties.output);else delete copy.output;return copy;});
+    S.lib=S.lib.map(glyph=>{if(!useTokens && !result.names.includes(glyph.name))return glyph;const copy=tokenColored({...glyph,setStyle:libraryStyle(glyph,style)});if(S.libraryProperties.output)copy.output=clone(S.libraryProperties.output);else delete copy.output;return copy;});
     if(useTokens)for(const glyph of S.lib)queueSave(glyph.name);
   }
   if(!S.libraryProperties)for(const glyph of S.lib)if(result.names.includes(glyph.name))delete glyph.output;
@@ -4662,8 +4712,8 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });
 resizeObserver.observe(cv);
 
-appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),status});
-const repairLocked=[...root.querySelectorAll('#componentsPanel,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
+appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),getColors:()=>libraryColors().colors,listColorTokens,status});
+const repairLocked=[...root.querySelectorAll('#componentsPanel,#tokenNotice,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
 function repairWorking(glyph){S.glyph=clone(glyph);S.sel=[];S.selectedAnchors=[];S.anchor=null;S.sourceAnchor=null;S.iso=null;penDraft=null;penHover=null;penCloseHover=null;S.rt.weight=strokeWeight(S.glyph);S.rt.cap=S.glyph.strokeCap||'round';S.rt.join=S.glyph.strokeJoin||'round';}
 const fusionDialog=createFusionDialog({root,core,getGlyph:()=>S.glyph,apply:(selection,recipe)=>{getNode({...selection,p:selection.p||[]}).fusion=recipe;commit();refresh(true);renderLibrary();},status});
 const shapeCenterline=createShapeCenterline({root,core,getGlyph:()=>S.glyph,apply:layer=>{S.glyph.layers.push(layer);S.iso=null;S.sel=[{l:S.glyph.layers.length-1,p:null}];S.anchor=null;S.selectedAnchors=[];commit();refresh(true);},status});
