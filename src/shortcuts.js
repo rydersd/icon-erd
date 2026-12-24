@@ -8,6 +8,20 @@ export const SHORTCUT_ACTIONS = {
   delete: { label: 'Delete', key: 'Delete' },
 };
 export const DEFAULT_SHORTCUTS = Object.fromEntries(Object.entries(SHORTCUT_ACTIONS).map(([action, value]) => [action, value.key]));
+export function formatShortcut(binding, platform) {
+  const parts = String(binding).split('+').map(part => part.trim()).filter(Boolean);
+  const key = parts.pop();
+  if (platform !== 'mac') return [...parts.map(part => part === 'Mod' ? 'Ctrl' : part), key].join('+');
+  const modifiers = new Set(parts);
+  const prefix = [
+    ['Ctrl', '⌃'],
+    ['Control', '⌃'],
+    ['Alt', '⌥'],
+    ['Shift', '⇧'],
+    ['Mod', '⌘'],
+  ].filter(([name]) => modifiers.has(name)).map(([, glyph]) => glyph).join('');
+  return prefix + (key === 'Delete' || key === 'Backspace' ? '⌫' : key);
+}
 export function normalizeShortcut(value) {
   const parts = String(value).trim().split('+').map(part => part.trim());
   const key = parts.pop(), modifiers = new Set(parts.map(part => /^(cmd|ctrl|control|meta|mod)$/i.test(part) ? 'Mod' : /^shift$/i.test(part) ? 'Shift' : /^alt$/i.test(part) ? 'Alt' : part));

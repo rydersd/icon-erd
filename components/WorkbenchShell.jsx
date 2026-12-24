@@ -141,6 +141,7 @@ export function WorkbenchShell() {
         <div className="row primary-tool-row"><span className="lbl">Tool</span>
           <div className="seg" role="group" aria-label="Tool"><Button className="btn sm icon" data-tool="select" data-control-tooltip="Select (V)" aria-label="Select" title="Select (V)" data-icon-ui="select"></Button><Button className="btn sm icon" data-tool="direct" data-control-tooltip="Direct selection (A)" aria-label="Direct selection" title="Direct selection (A)" data-icon-ui="direct"></Button><Button className="btn sm icon" data-tool="pen" data-control-tooltip="Pen (P)" aria-label="Pen" title="Pen (P): click an outline to add a point; Alt-click an anchor to remove it; click empty space to draw" data-icon-ui="pen"></Button></div>
           <div className="seg" role="group" aria-label="Area selection"><Button className="btn sm icon" id="areaSelectBtn" aria-label="Marquee selection" aria-pressed="false" data-control-tooltip="Marquee selection" data-icon-ui="marquee"></Button><Button className="btn sm icon" id="areaSelectToggle" aria-label="Choose area selection tool" aria-haspopup="menu" aria-expanded="false" data-control-tooltip="Choose marquee, lasso or polygon lasso" data-icon-ui="chevron"></Button></div>
+          <Button className="btn sm icon" id="gestureSheetBtn" aria-label="All gestures and shortcuts" data-control-tooltip="Gestures and shortcuts (?)">?</Button>
           <div id="areaSelectionMenu" className="floating-panel item-menu" role="menu" aria-label="Area selection tools" hidden><div role="group" aria-label="Selection shape"><Button className="menu-item" role="menuitemradio" data-area-choice="marquee" aria-checked="true" data-icon-ui="marquee">Marquee</Button><Button className="menu-item" role="menuitemradio" data-area-choice="lasso" aria-checked="false" data-icon-ui="lasso">Lasso</Button><Button className="menu-item" role="menuitemradio" data-area-choice="polygon" aria-checked="false" data-icon-ui="polygon-lasso">Polygon lasso</Button></div><div role="separator" /><div role="group" aria-label="Selection target"><Button className="menu-item" role="menuitemradio" data-area-scope="anchors" aria-checked="true">Select anchors</Button><Button className="menu-item" role="menuitemradio" data-area-scope="objects" aria-checked="false">Select objects</Button></div></div>
         <div className="palette shape-toolbar" id="palette" role="group" aria-label="Shapes"></div>
           <div className="handle-tools"><span className="lbl">Handles</span>
@@ -198,7 +199,7 @@ export function WorkbenchShell() {
         </div><Button className="btn pencil-only" id="pencilOnlyBtn" aria-pressed="false" hidden>Pencil only</Button><span className="lbl mono" id="zoomLbl"></span></div>
       </div>
       <div className="status" id="status" role="status" aria-live="polite"></div>
-      <div className="hint-line">Double-click an object to isolate it (Esc exits) · Pen on an outline adds an anchor (primitives convert to vectors); Alt-click an anchor removes it; double-click an anchor for corner / smooth, ⌫ deletes it · drag the mirror axis by its square, turn it by its circle (snaps 0 / 45 / 90°) · Drag a form to move · Select a subtract group to see its cutters (dashed orange); click a cutter to drag it or pull its radius handle · Shape handles resize, round corners (inner dot), taper (◆) · Transform handles: corners scale, ○ rotates, ⊕ is the anchor point · Pen: click / drag anchors, click the first to close, Enter ends · drag from a ruler for a guide, back onto it to delete · arrows nudge (⇧ ×10) · ⌘Z ⇧⌘Z ⌘D ⌫ · ⌘-scroll zooms</div>
+      <div className="hint-line"><span id="toolHint"></span></div>
     </section>
   </div>
 
@@ -348,6 +349,18 @@ export function WorkbenchShell() {
           </section>
           <section className="export-sheet-content" data-export-formats="tokens"><Button className="btn" id="exportTokensFromSheet" data-icon-ui="export">Export tokens JSON</Button></section>
           <div className="row export-sheet-footer"><Button className="btn" id="cancelExportSheetBtn">Cancel</Button></div>
+        </dialog>
+        <dialog id="gestureSheet" className="import-dialog" aria-labelledby="gestureSheetTitle">
+          <h2 id="gestureSheetTitle">Gestures and shortcuts</h2>
+          <section className="gesture-sheet-section"><h3>Canvas</h3><p>Double-click an object to isolate it (Esc exits). Drag a form to move.</p></section>
+          <section className="gesture-sheet-section"><h3>Selection and anchors</h3><p>double-click an anchor for corner / smooth, ⌫ deletes it. arrows nudge (⇧ ×10).</p></section>
+          <section className="gesture-sheet-section"><h3>Pen</h3><p>Pen on an outline adds an anchor (primitives convert to vectors). Alt-click an anchor removes it. Pen: click / drag anchors, click the first to close, Enter ends.</p></section>
+          <section className="gesture-sheet-section"><h3>Area selection</h3><p>Marquee, lasso and polygon selection. ⇧ adds, ⌥ subtracts. Polygon: click vertices; Return, double-click or click first vertex to finish; Esc cancels.</p></section>
+          <section className="gesture-sheet-section"><h3>Shapes and transforms</h3><p>Shape handles resize, round corners (inner dot), taper (◆). Transform handles: corners scale, ○ rotates, ⊕ is the anchor point.</p></section>
+          <section className="gesture-sheet-section"><h3>Cutters and symmetry</h3><p>drag the mirror axis by its square, turn it by its circle (snaps 0 / 45 / 90°). Select a subtract group to see its cutters (dashed orange). click a cutter to drag it or pull its radius handle.</p></section>
+          <section className="gesture-sheet-section"><h3>Guides and view</h3><p>drag from a ruler for a guide, back onto it to delete. ⌘-scroll zooms.</p></section>
+          <section className="gesture-sheet-section"><h3>Keyboard shortcuts</h3><p>Fixed keys: ? opens this sheet; Esc closes or cancels; Enter ends paths or finishes a polygon; arrows (⇧ ×10) nudge; ⌘-scroll zooms.</p><div id="gestureShortcuts"></div><Button className="btn sm" id="gestureShortcutsLink">Change in Library › Shortcuts</Button></section>
+          <div className="row"><Button className="btn" id="closeGestureSheetBtn">Close</Button></div>
         </dialog>
         <dialog id="importDialog" className="import-dialog" aria-labelledby="importHeading" aria-describedby="importSummary">
           <h2 id="importHeading">Import icons</h2>

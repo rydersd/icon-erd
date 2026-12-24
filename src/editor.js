@@ -44,7 +44,7 @@ import { anchorMarker } from './anchor-marker.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
 import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
-import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
+import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
 import { arrayMatrices, changeArray, newArray, placeArray } from './array.js';
@@ -2976,6 +2976,15 @@ function nudge(dx, dy) {
   const nodes = S.sel.filter(s => s.p !== null); if (!nodes.length) return false;
   nodes.forEach(s => translateSel(s, dx, dy, nodes.length > 1)); commit(); refresh(true); return true;
 }
+const TOOL_HINTS = {
+  select: 'Drag to move · double-click isolates · arrows nudge',
+  direct: 'Click an anchor · double-click: corner/smooth · ⌫ deletes',
+  pen: 'Click or drag anchors · click first to close · Enter ends',
+  area: 'Drag or click vertices to select · ⇧ adds · ⌥ subtracts',
+};
+function renderToolHint() {
+  $('toolHint').textContent = TOOL_HINTS[S.tool] || TOOL_HINTS.select;
+}
 function setTool(t) {
   if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
@@ -2986,6 +2995,7 @@ function setTool(t) {
   if (t === 'direct') status('Direct Select: click anchors or drag empty space to select anchors. Shift adds; Option-click retracts handles; Option-drag subtracts.');
   if(t==='area')status(`${areaLabels[S.areaMode]} selection: ${S.areaScope}. Shift adds; Option/Alt subtracts. ${S.areaMode==='polygon'?'Click vertices; Return, double-click or click first vertex to finish; Escape cancels. Objects must be fully enclosed.':'Drag to select. Objects must be fully enclosed.'}`);
   const area=$('areaSelectBtn');area.classList.toggle('active',t==='area');area.setAttribute('aria-pressed',String(t==='area'));
+  renderToolHint();
 }
 
 // Keyboard preferences are editor chrome, kept outside exported artwork.
@@ -3016,6 +3026,39 @@ function renderShortcuts() {
     button.setAttribute('aria-keyshortcuts',shortcuts[action].includes('Mod') ? `${shortcuts[action].replace('Mod','Meta')} ${shortcuts[action].replace('Mod','Control')}` : shortcuts[action]);
   });
 }
+const gestureSheet = $('gestureSheet');
+let gestureSheetOpener = null;
+function renderGestureShortcuts() {
+  const list = $('gestureShortcuts');
+  const platform = /Mac|iPhone|iPad/.test(navigator.platform) ? 'mac' : 'other';
+  list.replaceChildren();
+  for (const [action, item] of Object.entries(SHORTCUT_ACTIONS)) {
+    const row = document.createElement('div'); row.className = 'gesture-shortcut-row';
+    const label = document.createElement('span'); label.textContent = item.label;
+    const binding = document.createElement('kbd'); binding.textContent = formatShortcut(shortcuts[action], platform);
+    row.append(label, binding); list.appendChild(row);
+  }
+}
+function closeGestureSheet() {
+  if (gestureSheet.open) gestureSheet.close();
+}
+function openGestureSheet() {
+  if (document.querySelector('dialog[open], .floating-panel:not([hidden])')) return;
+  gestureSheetOpener = document.activeElement;
+  renderGestureShortcuts();
+  gestureSheet.showModal();
+}
+listen(gestureSheet, 'close', () => {
+  if (gestureSheetOpener?.isConnected) gestureSheetOpener.focus({ preventScroll: true });
+  gestureSheetOpener = null;
+});
+listen($('gestureSheetBtn'), 'click', openGestureSheet);
+listen($('closeGestureSheetBtn'), 'click', closeGestureSheet);
+listen($('gestureShortcutsLink'), 'click', () => {
+  closeGestureSheet();
+  setPlace('library');
+  showLibrarySection('shortcuts');
+});
 $('resetShortcuts').onclick = () => { shortcuts = { ...DEFAULT_SHORTCUTS }; try { localStorage.removeItem('gw-shortcuts'); } catch {} renderShortcuts(); status('Default shortcuts restored.'); };
 renderShortcuts();
 
@@ -4298,6 +4341,7 @@ listen(document, 'keydown', e => {
   }
   if (drawLayout?.pasting) { drawLayout.key(e); return; }
   if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+  if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openGestureSheet(); return; }
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
   if (action === 'libraryPlace') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) setPlace(inLibraryPlace ? 'icon' : 'library'); return; }
   if (action === 'exportSheet') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) openExportSheet(); return; }
@@ -4654,6 +4698,7 @@ const ready = (async () => {
   drawLayout.update();
   loadGlyph(at >= 0 ? at : 0);
   if (drawLayout.on) setTool('pen');
+  renderToolHint();
   if (DB.db) {
     try { const keys=await DB.run('readonly',store=>store.getAllKeys(),'snapshots'); if(!keys.some(id=>id.startsWith('version-')))await saveLibraryVersion('Initial library checkpoint'); }catch(error){status(error.message,true);}
   }

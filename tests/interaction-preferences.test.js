@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { anchorMarker } from '../src/anchor-marker.js';
-import { DEFAULT_SHORTCUTS, restoreShortcuts, setShortcut, shortcutFromEvent } from '../src/shortcuts.js';
+import { DEFAULT_SHORTCUTS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from '../src/shortcuts.js';
 import { parseLibraryArchive, libraryDocument } from '../src/library-io.js';
 import { LIBRARY } from '../src/starter-library.js';
 test('marker shape distinguishes rounded, sharp and disconnected points independently of selection', () => {
@@ -19,6 +19,17 @@ test('shortcut remapping rejects conflicts and matches platform modifiers', () =
   assert.equal(shortcutFromEvent({key:'z',metaKey:true,shiftKey:true}),'Mod+Shift+Z');
   assert.equal(shortcutFromEvent({key:'z',ctrlKey:true,shiftKey:true}),'Mod+Shift+Z');
   assert.equal(shortcutFromEvent({key:'Backspace'}),'Delete');
+});
+test('shortcut display formatting uses platform conventions', () => {
+  assert.equal(formatShortcut('Mod+Shift+Z', 'mac'), '⇧⌘Z');
+  assert.equal(formatShortcut('Mod+Shift+Z', 'other'), 'Ctrl+Shift+Z');
+  assert.equal(formatShortcut('Mod+D', 'mac'), '⌘D');
+  assert.equal(formatShortcut('Mod+D', 'other'), 'Ctrl+D');
+  assert.equal(formatShortcut('Delete', 'mac'), '⌫');
+  assert.equal(formatShortcut('Delete', 'other'), 'Delete');
+  assert.equal(formatShortcut('Alt+E', 'mac'), '⌥E');
+  assert.equal(formatShortcut('Alt+E', 'other'), 'Alt+E');
+  assert.equal(formatShortcut('V', 'mac'), 'V');
 });
 test('shortcut migration preserves a legacy Mod+L assignment', () => {
   const restored=restoreShortcuts({duplicate:'Mod+L'});
