@@ -4,7 +4,7 @@ test('startup checks checkpoint IDs without loading checkpoint documents or dupl
   await page.addInitScript(()=>{
     window.snapshotScans=0;
     const getAll=IDBObjectStore.prototype.getAll;
-    IDBObjectStore.prototype.getAll=function(...args){if(this.name==='snapshots')window.snapshotScans++;return getAll.apply(this,args);};
+    IDBObjectStore.prototype.getAll=function(...args){if(this.name==='snapshots'&&!args[0])window.snapshotScans++;return getAll.apply(this,args);};
   });
   await page.goto('/');await page.waitForFunction(()=>window.__gw?.ready);await showPlace(page,'library','versions');
   expect(await page.evaluate(()=>window.snapshotScans)).toBe(0);

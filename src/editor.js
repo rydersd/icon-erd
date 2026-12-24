@@ -57,6 +57,8 @@ import { booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, 
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
+import { carryVariants, keepWork, knowDrawings, onNewDrawing, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
+import { createVariantStrip } from './variant-strip.js';
 import { isDrawn, redrawState, redrawStateLabel } from './redraw-status.js';
 export function mountEditor(root) {
 const project = new paper.Project();
@@ -156,6 +158,7 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let variantStrip = null; // the variants under the drawing; see variant-strip.js
 let drawLayout = null; // the iPad draw layout; see draw-layout.js
 let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
@@ -200,6 +203,8 @@ async function loadSaved() {
   if (disposed) { DB.db?.close(); return; }
   let recs = [];
   try { recs = await DB.run('readonly', st => st.getAll()) || []; } catch (e) { setSaveState('error', e); return; }
+  if (disposed) { DB.db?.close(); return; }
+  try { knowDrawings(await DB.run('readonly', st => st.getAll(IDBKeyRange.bound('variant-', 'variant-\uffff')), 'snapshots') || []); } catch (e) { setSaveState('error', e); }
   if (disposed) { DB.db?.close(); return; }
   for (const r of recs) {
     if (r?.deleted) { deletedIcons.add(r.name); const at = idx(r.name); if(at >= 0)S.lib.splice(at,1); EDITS.set(r.name,r); continue; }
@@ -248,10 +253,11 @@ function scrubIconHistory(position) {
   if (!snapshot || position === timeline.position) return;
   scrubbingIcon = true;
   try {
-    S.glyph = JSON.parse(snapshot);
+    S.glyph = carryVariants(JSON.parse(snapshot), S.glyph);
     timeline.position = position;
     // A restore is a normal publication: shared geometry propagates, unrelated icons do not revert.
-    commit(); pruneSel(); S.rt.weight = strokeWeight(S.glyph);
+    commit(); if (S.glyph.variants) timeline.states[position] = lastSnap;
+    pruneSel(); S.rt.weight = strokeWeight(S.glyph);
     renderAll(); saveHistory(); updateHistoryBtns();
   } finally { scrubbingIcon = false; }
 }
@@ -280,6 +286,7 @@ function publish(peerHistory, libraryBefore) {
   ensureLayerNames(S.glyph);
   if (JSON.stringify(S.glyph) === lastSnap && !peerHistory.length && libraryBefore===undefined) return;
   const before = lastSnap ? JSON.parse(lastSnap) : clone(S.glyph);
+  keepWork(before, S.glyph);
   const timeline = iconTimeline(before.name, lastSnap || JSON.stringify(before));
   if (before.name !== S.glyph.name) {
     Object.defineProperty(S.iconHistories,S.glyph.name,{value:timeline,writable:true,enumerable:true,configurable:true});
@@ -417,7 +424,7 @@ async function applyInsetCandidate(candidate,source,correction=null,intent='unsp
 function revert() {
   const o = ORIG.get(S.glyph.name);
   if (!o || !isEdited(S.glyph)) return;
-  penDraft = null; S.glyph = tokenColored(clone(o)); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  penDraft = null; S.glyph = tokenColored(carryVariants(clone(o), S.glyph)); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   commit(); renderAll(); status('Reverted to the imported original. Undo brings your edit back.');
 }
 function currentLibraryVersion(name) {
@@ -498,7 +505,7 @@ async function resetLibrary() {
   try { await DB.run('readwrite', store => store.put(snapshot), 'snapshots'); }
   catch (error) { status(`Could not save reset backup: ${error.message}`, true); return; }
   libraryResetBackup = snapshot;
-  S.lib = S.lib.map(glyph => clone(ORIG.get(glyph.name) || glyph));
+  S.lib = S.lib.map(glyph => ORIG.has(glyph.name) ? carryVariants(clone(ORIG.get(glyph.name)), glyph) : clone(glyph));
   if(S.libraryProperties)S.lib=S.lib.map(glyph=>tokenColored({...glyph,setStyle:libraryStyle(glyph,tokenStyle(S.libraryProperties))}));
   for (const glyph of S.lib) queueSave(glyph.name);
   await flushSaves(); renderLibrary(); loadGlyph(Math.max(0, idx(current))); $('undoLibraryResetBtn').disabled = false;
@@ -3875,7 +3882,7 @@ function refresh(full) {
   S.resolved = core.resolve(S.glyph,S.rt);
   const errs = S.resolved.filter(r => r.error);
   if (errs.length) status('Geometry error in ' + errs.map(e => e.id).join(', ') + ': ' + errs[0].error, true);
-  renderCanvas(); renderPreviews();renderEndRoundingScope();
+  renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();
   if (full) { renderTree(); renderInspector(); }
   $('hdrName').textContent = S.glyph.name;
   const style = S.libraryProperties ? tokenStyle(S.libraryProperties) : S.glyph.setStyle || {};
@@ -4674,6 +4681,35 @@ const layerActions = {
   },
   operation: (row, operation) => changeLayers(() => setOperation(row.list, row.p.at(-1), operation)),
 };
+// ---------- variants: other drawings kept under the icon ----------
+onNewDrawing(entry => { if (DB.db) DB.run('readwrite', store => store.put(entry), 'snapshots').catch(error => setSaveState('error', error)); });
+/** pictures of saved drawings, kept while the library's tokens and the components they use stay the same */
+const variantPictures = new Map(); let picturesFor;
+function variantPicture({ id, drawing }) {
+  if (picturesFor !== S.libraryProperties) { picturesFor = S.libraryProperties; variantPictures.clear(); }
+  const used = formsIn(drawing).map(({ node }) => node.component?.id).filter(Boolean), key = used.length ? id + JSON.stringify(used.map(part => S.components.get(part)?.node)) : id;
+  if (!variantPictures.has(key)) variantPictures.set(key, thumbFor(todaysDrawing({ name: S.glyph.name, kind: S.glyph.kind, setStyle: S.glyph.setStyle, output: S.glyph.output, ...clone(drawing) })));
+  return { key, svg: variantPictures.get(key) };
+}
+/** a saved drawing with the token colors and components the library has now */
+function todaysDrawing(glyph) { const next = tokenColored(glyph); projectComponents([next], S.components, core); return next; }
+const variantsReady = () => { if (guidedRepair?.active) return false; if (gesture) cancelGesture(); finishPen(); return true; };
+variantStrip = createVariantStrip({ root, listen, api: {
+  state: () => ({ ...shownVariants(S.glyph), count: slotCount(S.glyph), drawn: isDrawn(S.glyph) }),
+  picture: variantPicture, current: () => { const svg = isDrawn(S.glyph) ? thumbFor(S.glyph) : ''; return { key: svg, svg }; },
+  save(slot) {
+    if (!variantsReady() || !isDrawn(S.glyph)) return;
+    const over = shownVariants(S.glyph).saved.some(entry => entry.slot === slot), next = saveVariant(S.glyph, slot); if (next === S.glyph) return;
+    S.glyph = next; commit(); refresh(true); status(over ? `Saved over variant ${slot + 1}. Undo brings the old one back.` : `Saved as variant ${slot + 1}.`);
+  },
+  show(id) {
+    if (!variantsReady()) return;
+    const next = showVariant(S.glyph, id); if (next === S.glyph) return;
+    S.glyph = todaysDrawing(next); S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; penHover = null; penCloseHover = null; grabHover = null;
+    S.rt.weight = strokeWeight(S.glyph); if (S.glyph.strokeCap) S.rt.cap = S.glyph.strokeCap; if (S.glyph.strokeJoin) S.rt.join = S.glyph.strokeJoin;
+    commit(); renderAll(); status('');
+  },
+} });
 drawLayout = createDrawLayout({ root, S, listen, api: {
   ...layerActions,
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
@@ -4713,7 +4749,7 @@ const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) retu
 resizeObserver.observe(cv);
 
 appStudio=createAppIconStudio({root:$('appIconStudio'),getGlyph:()=>S.glyph,getLayer:()=>primarySel()?.l ?? 0,setLayer:l=>{S.sel=[{l,p:null}];S.selectedAnchors=[];S.anchor=null;refresh(true);},commit:()=>commit(),refresh:()=>refresh(true),getColors:()=>libraryColors().colors,listColorTokens,status});
-const repairLocked=[...root.querySelectorAll('#componentsPanel,#tokenNotice,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
+const repairLocked=[...root.querySelectorAll('#componentsPanel,#tokenNotice,#variants,.library-panel,.set-settings,.shortcut-settings,#exportSheetBtn,#exportSheet,#appIconStudio,#drawingMode,#exportSize,#hdrEdited,#revertBtn,#placeIcon,#placeLibrary,#libraryPlace')];
 function repairWorking(glyph){S.glyph=clone(glyph);S.sel=[];S.selectedAnchors=[];S.anchor=null;S.sourceAnchor=null;S.iso=null;penDraft=null;penHover=null;penCloseHover=null;S.rt.weight=strokeWeight(S.glyph);S.rt.cap=S.glyph.strokeCap||'round';S.rt.join=S.glyph.strokeJoin||'round';}
 const fusionDialog=createFusionDialog({root,core,getGlyph:()=>S.glyph,apply:(selection,recipe)=>{getNode({...selection,p:selection.p||[]}).fusion=recipe;commit();refresh(true);renderLibrary();},status});
 const shapeCenterline=createShapeCenterline({root,core,getGlyph:()=>S.glyph,apply:layer=>{S.glyph.layers.push(layer);S.iso=null;S.sel=[{l:S.glyph.layers.length-1,p:null}];S.anchor=null;S.selectedAnchors=[];commit();refresh(true);},status});
@@ -4729,7 +4765,7 @@ $('insetReviewBtn').onclick=()=>{setPlace('icon');insetReview.open().catch(error
 
 // ---------- boot: saved edits applied, then the last-open glyph (or camera) loaded ----------
 window.__gw = { S, core, refresh, group, addShape, commit, setTool, setOrigin, getNode, fullMatrix, loadGlyph, idx, paintUI, isoEnter, isoExit,
-  revert, flushSaves, linkFormGroup, findSharedForms:()=>findSharedForms(S.lib,core), exportLibrary, importLibraryText, isEdited, EDITS, ORIG, ready: false };
+  revert, flushSaves, linkFormGroup, findSharedForms:()=>findSharedForms(S.lib,core), exportLibrary, importLibraryText, withDrawings, isEdited, EDITS, ORIG, ready: false };
 const ready = (async () => {
   await loadSaved();
   if (disposed) return;

@@ -177,6 +177,7 @@ export function WorkbenchShell() {
           <g id="gGrid"></g><g id="gKey"></g><g id="gOrig"></g><g id="gReference" pointerEvents="none"></g><g id="gLayers"></g><g id="gStroke" pointerEvents="none"></g><g id="gErase" pointerEvents="none" opacity=".8"></g><use id="gKeyOver" href="#gKey" pointerEvents="none"></use><g id="gIso"></g><g id="gForms"></g><g id="gGhost" pointerEvents="none"></g><g id="gCut"></g><g id="gSym"></g><g id="gGuides"></g><g id="gPoints" pointerEvents="none"></g><g id="gSel"></g>
         </svg>
       </div></div>
+      <div className="variants" id="variants" role="group" aria-label="Variants"><span className="variants-title" aria-hidden="true">Variants</span><div className="variant-cells" id="variantCells"></div></div>
       <div className="canvas-tools view-controls" aria-label="View controls">
         <Button className="btn icon" id="showToggle" aria-label="Show view controls" title="Show" aria-haspopup="dialog" aria-controls="showPalette" aria-expanded="false" data-icon-ui="eye"></Button>
         <div className="floating-panel show-palette" id="showPalette" role="dialog" aria-label="Show overlays" hidden>

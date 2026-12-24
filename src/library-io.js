@@ -5,6 +5,7 @@ import {validateGradient,validateReferenceImage} from './app-icon-paint.js';
 import {validateLibraryProperties} from './library-tokens.js';
 import {validateOutput} from './library-output.js';
 import {validateTokenNames} from './color-tokens.js';
+import {readVariants,withDrawings} from './icon-variants.js';
 // Versioned JSON interchange; no dependency on the DOM, storage, or a particular icon vendor.
 import { ensureLayerNames } from './layer-tree.js';
 import { OPERATIONS, isUnion } from './boolean-ops.js';
@@ -147,6 +148,7 @@ export function normalizeGlyph(input) {
       throw new Error(`${glyph.name}: invalid redraw reference${error.message ? ` (${error.message.replace(`${glyph.name}: `, '')})` : ''}`);
     }
   }
+  if (glyph.variants != null) { glyph.variants = readVariants(glyph, normalizeGlyph); if (!glyph.variants.saved.length && !glyph.variants.now) delete glyph.variants; } else delete glyph.variants;
   return ensureLayerNames(glyph);
 }
 
@@ -219,10 +221,10 @@ export function mergeLibrary(existing, incoming, mode = 'add') {
 }
 
 export function libraryDocument(glyphs, scope = 'all', originals, components, libraryProperties) {
-  const baselines = originals ? glyphs.map(glyph => originals.get(glyph.name)).filter(Boolean).map(clone) : null;
+  const baselines = originals ? glyphs.map(glyph => originals.get(glyph.name)).filter(Boolean).map(withDrawings) : null;
   const used = new Set();
   const walk = node => { if (node.component) used.add(node.component.id); (node.children || []).forEach(walk); };
   glyphs.forEach(g=>g.layers.forEach(l=>walk(l.node)));
   const definitions = components ? [...components.values()].filter(c=>used.has(c.id)).map(clone) : null;
-  return { ...(libraryProperties ? {libraryProperties:validateLibraryProperties(libraryProperties)} : {}), ...(definitions ? { components: definitions } : {}), ...(baselines ? { originals: baselines } : {}), format: 'glyph-workbench-library', version: 1, scope, exportedAt: new Date().toISOString(), count: glyphs.length, glyphs: glyphs.map(clone) };
+  return { ...(libraryProperties ? {libraryProperties:validateLibraryProperties(libraryProperties)} : {}), ...(definitions ? { components: definitions } : {}), ...(baselines ? { originals: baselines } : {}), format: 'glyph-workbench-library', version: 1, scope, exportedAt: new Date().toISOString(), count: glyphs.length, glyphs: glyphs.map(withDrawings) };
 }
