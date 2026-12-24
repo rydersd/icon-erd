@@ -6,13 +6,27 @@ export const VIEW_SIZE = { min: 1.2, max: 40 };
 const midpoint = ([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const spread = ([a, b]) => Math.hypot(b.x - a.x, b.y - a.y);
 
-/** the view after two fingers move, keeping the icon point under their midpoint in place; square is the drawn view on screen */
-export function pinchView(from, to, view, square) {
-  const start = midpoint(from), end = midpoint(to), before = spread(from), after = spread(to);
-  const ratio = before && after ? before / after : 1;
-  const s = Math.max(VIEW_SIZE.min, Math.min(VIEW_SIZE.max, view.s * ratio));
-  const x = view.x + (start.x - square.left) / square.size * view.s, y = view.y + (start.y - square.top) / square.size * view.s;
-  return { x: x - (end.x - square.left) / square.size * s, y: y - (end.y - square.top) / square.size * s, s };
+/** degrees fingers must turn before the canvas turns, so that a pinch does not tilt it; and how close to a quarter turn it settles on it */
+export const TWIST_START = 10, TWIST_SETTLE = 4;
+const whole = angle => { const a = ((angle + 180) % 360 + 360) % 360 - 180; return a === -180 ? 180 : a || 0; };
+const direction = ([a, b]) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+/** how far two fingers have turned, in degrees clockwise */
+export const twistOf = (from, to) => whole(direction(to) - direction(from));
+/** {x, y} turned by degrees clockwise on the screen */
+export function turned({ x, y }, degrees) { const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x: x * c - y * s, y: x * s + y * c }; }
+
+/**
+ * The view after two fingers move, keeping the icon point under their midpoint in place. `square` is the drawn view on
+ * screen before it is turned; the canvas turns around its middle by `r` degrees clockwise, absent when upright.
+ */
+export function pinchView(from, to, view, square, twist = 0) {
+  const before = spread(from), after = spread(to), half = square.size / 2, ratio = before && after ? before / after : 1;
+  const s = Math.max(VIEW_SIZE.min, Math.min(VIEW_SIZE.max, view.s * ratio)), was = view.r || 0;
+  let r = whole(was + twist); const quarter = Math.round(r / 90) * 90; if (twist && Math.abs(r - quarter) <= TWIST_SETTLE) r = whole(quarter);
+  // from a screen position to one on the upright square, whose corner is 0, 0
+  const flat = (point, angle) => { const p = turned({ x: point.x - square.left - half, y: point.y - square.top - half }, -angle); return { x: p.x + half, y: p.y + half }; };
+  const start = flat(midpoint(from), was), end = flat(midpoint(to), r);
+  return { x: view.x + start.x / square.size * view.s - end.x / square.size * s, y: view.y + start.y / square.size * view.s - end.y / square.size * s, s, ...(r ? { r } : {}) };
 }
 
 /**

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTouchRules, pinchView } from '../src/touch-gestures.js';
+import { createTouchRules, pinchView, turned, twistOf } from '../src/touch-gestures.js';
 
 const square = { left: 10, top: 20, size: 200 }, view = { x: -1, y: -1, s: 26 };
 const iconPoint = (point, v) => ({ x: v.x + (point.x - square.left) / square.size * v.s, y: v.y + (point.y - square.top) / square.size * v.s });
@@ -49,4 +49,16 @@ test('Pencil only turns on once and stays off when turned off', () => {
   assert.equal(rules.pencilOnly, false);
   rules.pencilDown(9); rules.pencilUp(9); assert.equal(rules.pencilOnly, true);
   rules.pencilOnly = false; rules.pencilDown(9); rules.pencilUp(9); assert.equal(rules.pencilOnly, false);
+});
+
+test('turning two fingers turns the canvas around the point between them, and it settles on a quarter turn', () => {
+  const from = [{ x: 60, y: 70 }, { x: 100, y: 70 }], spin = (points, degrees, dx = 0) => points.map(p => { const q = turned({ x: p.x - 80, y: p.y - 70 }, degrees); return { x: q.x + 80 + dx, y: q.y + 70 }; });
+  // the icon point under a screen position, for a canvas turned around its middle
+  const under = (point, v) => { const p = turned({ x: point.x - 110, y: point.y - 120 }, -(v.r || 0)); return iconPoint({ x: p.x + 110, y: p.y + 120 }, v); };
+  assert.equal(twistOf(from, spin(from, 30)).toFixed(6), '30.000000'); assert.equal(twistOf(spin(from, 170), spin(from, -170)).toFixed(6), '20.000000');
+  for (const start of [view, { x: 3, y: -2, s: 12, r: 40 }]) for (const degrees of [25, -70, 135]) {
+    const next = pinchView(from, spin(from, degrees, 15), start, square, degrees), a = under({ x: 80, y: 70 }, start), b = under({ x: 95, y: 70 }, next);
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1e-9); assert.equal(Math.round(next.r), Math.round((((start.r || 0) + degrees + 180) % 360 + 360) % 360 - 180)); assert.ok(Math.abs(next.s - start.s) < 1e-9);
+  }
+  assert.equal(pinchView(from, spin(from, 87), view, square, 87).r, 90); assert.equal('r' in pinchView(from, from, { ...view, r: 30 }, square, -28), false); assert.equal('r' in pinchView(from, spin(from, 5), view, square), false);
 });

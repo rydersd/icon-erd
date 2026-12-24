@@ -14,7 +14,7 @@ export function createPasteView({ root, listen, api }) {
   function show(state) {
     on = state; root.toggleAttribute('data-paste', state); $('pasteBar').hidden = $('pastePixels').hidden = art.toggleAttribute('hidden', !state);
     for (const el of root.querySelectorAll('.draw-rail button:not([data-draw="paste"]), .draw-dock, .app')) el.inert = state;
-    root.querySelector('[data-draw="paste"]').setAttribute('aria-pressed', String(state)); touches.clear(); drag = null; if (state) sync();
+    root.querySelector('[data-draw="paste"]').setAttribute('aria-pressed', String(state)); touches.clear(); drag = null; if (state) sync(); else $('pasteEmpty').hidden = true;
   }
   function close() { turn++; if (!on) return; picture = place = saved = null; show(false); }
   /** what each control shows; the empty view offers a place to paste and a file */

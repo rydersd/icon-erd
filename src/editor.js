@@ -22,7 +22,7 @@ import { suggestedGroup, iconGroup } from './icon-organization.js';
 import { libraryZIP, readLibraryZIP } from './library-zip.js';
 import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
-import { VIEW_MOVE_THRESHOLD, createTouchRules, pinchView } from './touch-gestures.js';
+import { TWIST_START, VIEW_MOVE_THRESHOLD, createTouchRules, pinchView, turned, twistOf } from './touch-gestures.js';
 import { HOLD, createDrawLayout, snapDots } from './draw-layout.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
@@ -854,8 +854,10 @@ function handlesFor(n, px) {
 // ---------- canvas ----------
 const cv = $('canvas');
 const resolveRedrawReference = createRedrawReferenceResolver((glyph, runtime) => core.resolve(glyph, runtime));
-function pxPerUnit() { const r = cv.getBoundingClientRect(); return (r.width || 600) / S.view.s; }
-function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); drawLayout?.view(); }
+function pxPerUnit() { return (cv.clientWidth || 600) / S.view.s; } // the width before the canvas is turned
+function applyView() { cv.setAttribute('viewBox', `${S.view.x} ${S.view.y} ${S.view.s} ${S.view.s}`); cv.style.rotate = S.view.r ? `${S.view.r}deg` : ''; $('zoomLbl').textContent = Math.round(26 / S.view.s * 100) + '%'; renderRulers(); drawLayout?.view(); }
+/** the full editor has rulers, and a picture is placed on whole pixels: both need an upright canvas */
+function uprightCanvas() { if (S.view.r) { delete S.view.r; applyView(); } }
 function el(tag, attrs, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function gridPath(step, from = 0, to = 24, skip) {
   let d = '';
@@ -1575,6 +1577,7 @@ let lastHandle = null; // { on, s, i, side }: the curve handle dragged last, sho
 const selectionKey = () => JSON.stringify([S.glyph.name, S.sel, S.anchor, S.selectedAnchors]);
 function readoutState() {
   if (held?.remove) return { note: 'Lift to remove this point' };
+  if (touchView?.turnedFrom != null) return { note: `Canvas ${Math.round(S.view.r || 0)}°` };
   const world = ({ s, i }) => {
     const point = getNodeOrNull(s)?.pts?.[i]; if (!point) return null;
     const M = fullMatrix(s), arm = side => Array.isArray(point[side]) ? { [side]: apv(M, { x: point[side][0], y: point[side][1] }) } : {};
@@ -1859,9 +1862,11 @@ function claimMove(ev) {
   if (ev.pointerType === 'touch') {
     const fingers = touchRules.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (fingers) {
-      const m = cv.getScreenCTM(), size = m.a * S.view.s;
-      S.view = pinchView(fingers.from, fingers.to, touchView, { left: m.e + m.a * S.view.x, top: m.f + m.d * S.view.y, size });
-      renderGrid(); renderCanvas();
+      const box = cv.getBoundingClientRect(), size = cv.clientWidth, twist = twistOf(fingers.from, fingers.to);
+      if (drawLayout?.on && touchView.turnedFrom == null && Math.abs(twist) >= TWIST_START) touchView.turnedFrom = Math.sign(twist) * TWIST_START; // the canvas starts turning from where it is
+      const turns = touchView.turnedFrom != null;
+      S.view = pinchView(fingers.from, fingers.to, touchView, { left: box.left + (box.width - size) / 2, top: box.top + (box.height - size) / 2, size }, turns ? twist - touchView.turnedFrom : 0);
+      renderGrid(); renderCanvas(); if (turns) renderReadout();
     }
     return gesture?.id !== ev.pointerId;
   }
@@ -1869,7 +1874,7 @@ function claimMove(ev) {
 }
 /** true when the pointer that lifted, was cancelled or lost its capture owned the gesture */
 function endPress(ev, cancelled) {
-  if (ev.pointerType === 'touch') touchRules.up(ev.pointerId);
+  if (ev.pointerType === 'touch') { touchRules.up(ev.pointerId); if (touchView?.turnedFrom != null) { touchView = null; renderReadout(); } }
   else if (ev.pointerType === 'pen') touchRules.pencilUp(ev.pointerId);
   if (gesture?.id !== ev.pointerId) return false;
   if (cancelled) cancelGesture(); else finishGesture(ev);
@@ -2046,7 +2051,7 @@ listen(cv, 'pointermove', ev => {
     n.pts[drag.i].x = r4(q.x); n.pts[drag.i].y = r4(q.y);
     drag.moved = true; refresh(false); return;
   }
-  if (drag.pan) { const k = S.view.s / cv.getBoundingClientRect().width; S.view.x = drag.v.x - (ev.clientX - drag.x) * k; S.view.y = drag.v.y - (ev.clientY - drag.y) * k; applyView(); renderGuides(); return; }
+  if (drag.pan) { const by = turned({ x: ev.clientX - drag.x, y: ev.clientY - drag.y }, -(S.view.r || 0)), k = 1 / pxPerUnit(); S.view.x = drag.v.x - by.x * k; S.view.y = drag.v.y - by.y * k; applyView(); renderGuides(); return; }
   if (drag.kind === 'pen') { penDrag(pos, ev); return; }
   if (drag.kind === 'continue') { continueDrag(pos, ev); return; }
   if (drag.kind === 'guide' || drag.kind === 'newGuide') { const g = S.glyph.guides[drag.i]; g.pos = snapV(g.axis === 'x' ? pos.x : pos.y); drag.moved = true; drag.ev = ev; renderGuides(); renderRulers(); return; }
@@ -2195,9 +2200,9 @@ function onDoubleClick(ev) {
 listen(cv, 'wheel', ev => {
   ev.preventDefault();
   if (!S.glyph) return;
-  const r = cv.getBoundingClientRect(); const k = S.view.s / r.width;
+  const k = 1 / pxPerUnit(), by = turned({ x: ev.deltaX, y: ev.deltaY }, -(S.view.r || 0));
   if (ev.ctrlKey || ev.metaKey) zoomAt(toUnits(ev), Math.exp(ev.deltaY * 0.01));
-  else { S.view.x += ev.deltaX * k; S.view.y += ev.deltaY * k; applyView(); renderGuides(); }
+  else { S.view.x += by.x * k; S.view.y += by.y * k; applyView(); renderGuides(); }
 }, { passive: false });
 function zoomAt(pos, f) {
   const ns = Math.max(1.2, Math.min(40, S.view.s * f)); const k = ns / S.view.s;
@@ -4826,7 +4831,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();
-    touchRules.fingersSelect = on;
+    touchRules.fingersSelect = on; if (!on) uprightCanvas();
     if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
     if (!S.glyph) return;
     finishPen(); if (on) S.iso = null;
@@ -4846,7 +4851,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
   tool: setTool, drafting: () => !!penDraft, finish: finishPen,
   mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
-    paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); }, notice: message => status(message, true),
+    paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); uprightCanvas(); }, notice: message => status(message, true),
     place: placePicture, editable: editPicture,
     remove() { delete S.glyph.referenceImage; delete S.glyph.redrawReference?.hidden; commit(); refresh(true); },
   },

@@ -147,7 +147,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       const style = corner.style === 'chamfer' ? 'Chamfer' : 'Round'; button('cornerStyle').textContent = style; button('cornerStyle').setAttribute('aria-label', `Corner style: ${style}`);
       $('drawCornerSize').textContent = String(+corner.size.toFixed(2)); button('cornerSmaller').disabled = corner.size <= .25; button('cornerLarger').disabled = corner.size >= 6;
     },
-    view() { syncChip(); paste.draw(); button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1; },
+    view() { syncChip(); paste.draw(); button('fit').hidden = S.view.s === 26 && S.view.x === -1 && S.view.y === -1 && !S.view.r; },
     save(message) { $('drawSave').hidden = !message; $('drawSave').textContent = message || ''; },
   };
 }
