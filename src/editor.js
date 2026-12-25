@@ -57,7 +57,7 @@ import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
 import { RADIUS as ERASER, createEraser } from './erase.js';
-import { addEmptyGroup, canDropInto, dropInto, dropOut, booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, renameRow, toggleRow, ungroupLayers } from './layer-groups.js';
+import { addEmptyGroup, canDropInto, duplicateRow, removeRow, dropInto, dropOut, booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, renameRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
@@ -4767,7 +4767,7 @@ function targetObjects() {
   return out;
 }
 /** changes layers through change(layer, items) => true, giving objects their own layer where needed; the selection follows them */
-function changeObjects(change) {
+function changeObjects(change, live = false) {
   const targets = targetObjects(), before = clone(S.glyph);
   const picked = S.sel.map(s => ({ s, layer: S.glyph.layers[s.l], node: getNode(s), items: s.p?.length ? null : itemsOf(S.glyph.layers[s.l]) })), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
   let changed = false;
@@ -4777,7 +4777,7 @@ function changeObjects(change) {
   // A whole layer that was divided stays selected as the items it had.
   S.sel = picked.flatMap(({ s, layer, node, items }) => !items ? locate(S.glyph, node) : items.every(item => itemsOf(layer).includes(item)) ? { ...s, l: S.glyph.layers.indexOf(layer) } : items.map(item => locate(S.glyph, item))).filter(Boolean);
   S.selectedAnchors = anchors.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection);
-  commit(); refresh(true); return true;
+  if (live) refresh(false); else { commit(); refresh(true); } return true;
 }
 /** true when an object encloses an area, on its own or together with its mirrored half */
 const encloses = (layer, item) => core.resolve({ ...S.glyph, layers: [{ ...layer, node: listsItems(layer) ? { ...layer.node, children: [item] } : item }] }, S.rt)[0].d.includes('Z');
@@ -4880,13 +4880,14 @@ function renderCopies(parent, px) {
     for (const target of targets) getNode(target).array = { ...getNode(target).array, spacing: next.spacing, angle: next.angle };
   } });
 }
-function changeThickness(by) {
+/** one thickness for the selected objects; that of the icon makes them follow the icon again. `live`: while the slider is dragged */
+function setThickness(weight, live) {
+  const icon = strokeWeight(S.glyph), follows = Math.abs(weight - icon) < .006;
   changeObjects((layer, items) => {
-    const weight = layerWeight(layer); if (weight == null) return false;
-    const next = r4(Math.max(.2, Math.min(8, weight + by))); if (next === weight) return false;
-    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) own.strokeWidth = next;
+    const now = layerWeight(layer); if (now == null || (follows ? layer.strokeWidth == null : now === weight)) return false;
+    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) if (follows) delete own.strokeWidth; else own.strokeWidth = weight;
     return true;
-  });
+  }, live);
 }
 /** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
@@ -5051,6 +5052,8 @@ const layerActions = {
   canDropInto: (row, target) => canDropInto(S.glyph, row, target),
   dropInto: (row, target) => changeLayers(glyph => { const node = dropInto(glyph, row.node, target, core.rawBounds, insideOthers); return node && [node]; }),
   dropOut: (row, beside, above) => changeLayers(glyph => { const node = dropOut(glyph, row.node, beside, above, core.rawBounds, insideOthers); return node && [node]; }),
+  duplicateRow: row => { S.iso = null; return changeLayers(glyph => duplicateRow(glyph, row)); },
+  removeRow: row => { S.iso = null; return changeLayers(glyph => removeRow(glyph, row, core.rawBounds)); },
   canChange: row => !!row.id || canSeparate(S.glyph, row.node),
   ungroup: row => changeLayers(glyph => { const id = row.id || booleanOff(glyph, row.node, core.rawBounds); if (!id) return null; const nodes = groupNodes(id); ungroupLayers(glyph, id); return nodes; }),
   /** returns what the group is now: a node when Boolean is on, an id when it is off */
@@ -5221,8 +5224,8 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   },
   guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
   fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
-  remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: changeThickness,
-  selection: () => { const layer = pickedLayer(); return layer ? { weight: layerWeight(layer) } : null; },
+  remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: setThickness, thicknessSet: () => { commit(); refresh(true); },
+  selection: () => pickedLayer() ? { weight: [...targetObjects().keys()].map(layerWeight).find(weight => weight != null) ?? null, icon: strokeWeight(S.glyph) } : null,
   preview: size => previewSVG(size, 'draw'),
 } });
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });

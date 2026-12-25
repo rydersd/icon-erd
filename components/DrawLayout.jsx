@@ -101,9 +101,7 @@ export function DrawLayout() {
       </div>
       <div className="draw-selection" id="drawSelection" role="group" aria-label="Selection" hidden>
         <button type="button" data-draw="delete"><Icon name="delete" /><span>Delete</span></button>
-        <Bar action="thinner" label="Thinner" />
-        <output id="drawWeight" />
-        <Bar action="thicker" label="Thicker" />
+        <Slider name="weight" label="Thickness" />
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>

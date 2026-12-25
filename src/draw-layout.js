@@ -79,6 +79,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   function tapMirror() { const on = !S.glyph.symmetry?.mirror; mirrorOpen = on && 'icon'; if (on) { arrayOpen = false; closeCorners(); } api.setIconMirror(on ? 'x' : null); syncArray(); api.arrayView(); }
   const iconWay = way => { const now = S.glyph.symmetry?.mirror || ''; return now === 'xy' ? way === 'x' ? 'y' : 'x' : now === way ? null : way; };
   const reach = createSlider(options.querySelector('[data-slider="mirrorSnap"]'), { listen, step: .05, change: value => { api.setMirrorReach(value); syncMirror(); } });
+  const weight = createSlider($('drawSelection').querySelector('[data-slider="weight"]'), { listen, step: .25, change: api.thickness, settle: api.thicknessSet });
   const some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   function syncMirror() {
     options.hidden = !mirrorOpen; if (!mirrorOpen) return;
@@ -118,7 +119,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); },
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = false; if (!api.array()?.array) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
-    delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
+    delete: api.remove,
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
   };
   for (const [action, run] of Object.entries(actions)) listen(button(action), 'click', () => { if (action !== 'icons' && action !== 'title') list.close(false); run(); });
@@ -166,7 +167,8 @@ export function createDrawLayout({ root, S, listen, api }) {
       const area = api.areaShape(); press('area', S.tool === 'area'); button('area').querySelector('span').textContent = area === 'lasso' ? 'Lasso' : 'Marquee'; button('area').dataset.shape = area;
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
       $('drawSelection').hidden = !picked;
-      if (picked) { $('drawWeight').textContent = picked.weight == null ? '–' : picked.weight.toFixed(1); button('thinner').disabled = button('thicker').disabled = picked.weight == null; }
+      // Filled artwork has no line. The slider keeps the pointer while it is dragged.
+      $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 8 });
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */

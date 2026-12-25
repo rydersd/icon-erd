@@ -13,6 +13,8 @@ export function createSlider(row, { listen, change, settle = () => {}, step = .1
   }
   /** the value goes to the drawing at once; `done` ends the undo step */
   function set(v, done) { const next = +within(v).toFixed(2); if (next !== value) { value = next; show(); change(value, !done); } else if (done) show(); }
+  /** the next multiple of `by` in that direction */
+  const next = (way, by) => (way > 0 ? Math.floor(value / by + 1e-6) + 1 : Math.ceil(value / by - 1e-6) - 1) * by;
   box.readOnly = true;
   listen(row, 'pointerdown', event => { if (event.button || pull || row.hasAttribute('data-off') || event.target === box && !box.readOnly) return; pull = { id: event.pointerId, x: event.clientX, raw: value, moved: false }; if (event.pointerType === 'mouse') event.preventDefault(); });
   listen(row, 'pointermove', event => {
@@ -30,7 +32,7 @@ export function createSlider(row, { listen, change, settle = () => {}, step = .1
   listen(box, 'blur', () => { if (!box.readOnly) { box.readOnly = true; const typed = box.value.trim().replace(',', '.'), v = Number(typed); if (typed && Number.isFinite(v)) set(v, true); box.value = plain(value); } });
   listen(box, 'keydown', event => {
     event.stopPropagation(); const way = { ArrowUp: 1, ArrowRight: box.readOnly ? 1 : 0, ArrowDown: -1, ArrowLeft: box.readOnly ? -1 : 0 }[event.key];
-    if (way) { event.preventDefault(); set(value + way * step * (event.shiftKey ? .1 : 1), true); box.value = plain(value); }
+    if (way) { event.preventDefault(); set(next(way, step * (event.shiftKey ? .1 : 1)), true); box.value = plain(value); }
     if (event.key === 'Enter' && box.readOnly) { event.preventDefault(); box.readOnly = false; box.select(); } else if (event.key === 'Enter') { event.preventDefault(); box.blur(); } if (event.key === 'Escape') { box.value = plain(value); box.blur(); }
   });
   return {

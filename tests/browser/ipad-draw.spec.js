@@ -23,6 +23,7 @@ async function boot(page, icons = [icon('one', [BOX, LINE])]) {
 }
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const workbench = page => page.locator('.workbench');
+const thicker = async page => { await page.getByRole('spinbutton', { name: 'Thickness', exact: true }).focus(); await page.keyboard.press('ArrowUp'); };
 const glyph = page => page.evaluate(() => structuredClone(window.__gw.S.glyph));
 const forms = async page => { const out = [], walk = n => { if (!n) return; if (n.shape) out.push(n); (n.children || []).forEach(walk); }; (await glyph(page)).layers.forEach(l => walk(l.node)); return out; };
 const xy = node => node.pts.map(p => [p.x, p.y]);
@@ -140,8 +141,8 @@ test('half a shape drawn with Mirror on closes with its reflection and can be so
 test('Solid and thickness on everything in a layer, selected in the full editor, duplicate nothing', async ({ page }) => {
   await boot(page); await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [] }]; window.__gw.refresh(true); });
   await button(page, 'Outline').tap(); expect((await forms(page)).map(n => n.closed)).toEqual([true, false]);
-  await button(page, 'Undo').tap(); await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [] }]; window.__gw.refresh(true); }); await button(page, 'Thicker').tap();
-  const { layers } = await glyph(page); expect(layers.map(l => [l.strokeWidth, l.node.children.length])).toEqual([[1.8, 2]]);
+  await button(page, 'Undo').tap(); await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [] }]; window.__gw.refresh(true); }); await thicker(page);
+  const { layers } = await glyph(page); expect(layers.map(l => [l.strokeWidth, l.node.children.length])).toEqual([[1.75, 2]]);
 });
 
 test('a shape that is made solid keeps its place above the shapes drawn before it, and a new line goes on top', async ({ page }) => {
@@ -153,7 +154,7 @@ test('a shape that is made solid keeps its place above the shapes drawn before i
 test('a shape in a turned group stays where it is when it gets thicker or a line is added', async ({ page }) => {
   const turned = icon('one', [pen([[4, 4], [8, 4], [8, 7]]), pen([[14, 15], [20, 15], [20, 19]])]); turned.layers[0].node.transform = { rotate: 90 };
   const { at, pencil } = await boot(page, [turned]), places = () => page.evaluate(() => window.__gw.S.resolved.flatMap(l => l.d.split(/(?=M)/)).sort()), before = await places();
-  await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [1] }]; window.__gw.refresh(true); }); await button(page, 'Thicker').tap(); expect((await glyph(page)).layers).toHaveLength(2); expect(await places()).toEqual(before);
+  await page.evaluate(() => { window.__gw.S.sel = [{ l: 0, p: [1] }]; window.__gw.refresh(true); }); await thicker(page); expect((await glyph(page)).layers).toHaveLength(2); expect(await places()).toEqual(before);
   await button(page, 'Undo').tap(); expect(await places()).toEqual(before); await pencil.tap(await at(2, 2)); await pencil.tap(await at(2, 22)); expect(await places()).toEqual(expect.arrayContaining(before));
 });
 
@@ -165,8 +166,8 @@ test('one point and Finish leaves the icon as it was, without an empty layer', a
 test('an icon with the most layers allowed can still change, and only a change that needs one more is refused', async ({ page }) => {
   const full = icon('one', []); full.layers = Array.from({ length: 128 }, (_, i) => ({ id: `l${i}`, name: `l${i}`, paint: 'stroke', node: { op: 'union', children: i ? [LINE] : [BOX, LINE] } })); await boot(page, [full]);
   const pick = sel => page.evaluate(sel => { window.__gw.S.sel = [sel]; window.__gw.refresh(true); }, sel);
-  await pick({ l: 5, p: [0] }); await button(page, 'Thicker').tap(); expect((await glyph(page)).layers[5].strokeWidth).toBe(1.8);
-  const before = await glyph(page), steps = await undoSteps(page); await pick({ l: 0, p: [0] }); await button(page, 'Thicker').tap();
+  await pick({ l: 5, p: [0] }); await thicker(page); expect((await glyph(page)).layers[5].strokeWidth).toBe(1.75);
+  const before = await glyph(page), steps = await undoSteps(page); await pick({ l: 0, p: [0] }); await thicker(page);
   await expect(page.locator('#status.err')).toBeVisible(); expect(await glyph(page)).toEqual(before); expect(await undoSteps(page)).toBe(steps);
 });
 
@@ -178,7 +179,7 @@ test('a filled icon turned to outline goes back to the same solid', async ({ pag
 
 test('a selection brings its own bar: delete and thickness for that shape only', async ({ page }) => {
   const { at, finger } = await boot(page); await expect(button(page, 'Delete')).toBeHidden(); await finger.tap(await at(8, 20));
-  await expect(button(page, 'Delete')).toBeVisible(); await button(page, 'Thicker').tap(); await button(page, 'Thicker').tap(); await expect(page.locator('#drawWeight')).toHaveText('2.0');
+  await expect(button(page, 'Delete')).toBeVisible(); await thicker(page); await thicker(page); await expect(page.getByRole('spinbutton', { name: 'Thickness', exact: true })).toHaveValue('2');
   let { layers } = await glyph(page); expect(layers.map(l => [l.strokeWidth, l.node.children.length]).sort()).toEqual([[2, 1], [undefined, 1]].sort());
   await button(page, 'Delete').tap(); expect((await forms(page)).map(n => n.closed)).toEqual([true]); await expect(button(page, 'Delete')).toBeHidden();
   await button(page, 'Undo').tap(); expect(await forms(page)).toHaveLength(2);

@@ -13,12 +13,16 @@ const ICON = {
   hidden: '<path d="M3 13c2.500 2.700 5.500 4 9 4s6.500-1.300 9-4M12 17v3M6 15.500l-2 2.500M18 15.500l2 2.500"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   grip: '<path d="M7 8h10M7 12h10M7 16h10"/>',
+  duplicate: '<rect x="4" y="4" width="11" height="11" rx="2"/><path d="M18.500 8.500a1.500 1.500 0 0 1 1.500 1.500v8a2 2 0 0 1-2 2h-8a1.500 1.500 0 0 1-1.500-1.500"/>',
+  delete: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
 };
+const ACTIONS = 152; // px, as in the stylesheet: the width of Duplicate and Delete
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
 export function createDrawLayers({ root, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set();
   let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null; // naming: { key, row, input, pressed }
+  let slide = null, opened = null, swallow = false, stale = false; // opened: the row that shows its actions; swallow: the click that ends a slide or closes one is not a tap
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
 
   function make(name, label, content, attributes = {}) {
@@ -47,7 +51,7 @@ export function createDrawLayers({ root, listen, api }) {
     if (row.rows.length) el.append(boolean); el.append(ungroup); if (api.canFlattenRow(row)) el.append(make('flatten', 'Flatten', '<span>Flatten</span>')); return el;
   }
   function render() {
-    if (panel.hidden || dragging || naming) return;
+    if (panel.hidden || dragging || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
     const active = document.activeElement?.closest?.('.draw-row, .draw-more'), kept = focus || (active && list.contains(active) ? { key: identity(shown.get(active).row), action: document.activeElement.dataset.layer } : null);
     focus = null; shown = new Map(); const out = [];
     const walk = (rows, depth) => {
@@ -61,6 +65,7 @@ export function createDrawLayers({ root, listen, api }) {
     if (!out.length) { const empty = document.createElement('p'); empty.textContent = 'Nothing drawn yet.'; out.push(empty); }
     list.replaceChildren(...out);
     $('drawSeveral').setAttribute('aria-pressed', String(several));
+    const still = opened && find(opened); if (still) place(still[0], still[1].row, -ACTIONS); else opened = null;
     if (kept) for (const [el, { row }] of shown) { const target = identity(row) === kept.key && el.querySelector(`[data-layer="${kept.action}"]:not(:disabled)`); if (target) { target.focus({ preventScroll: true }); break; } }
   }
   const find = key => [...shown].find(([, entry]) => !entry.menu && identity(entry.row) === key);
@@ -85,6 +90,39 @@ export function createDrawLayers({ root, listen, api }) {
     render(); if (window.scrollY) window.scrollTo(0, 0); // the keyboard can leave the page moved up
   }
   listen(root, 'pointerdown', event => { if (!naming) return; if (list.contains(event.target)) naming.pressed = true; else endNaming(true); }, { capture: true });
+  // A slide to the left shows Duplicate and Delete, about two thirds of the row deletes. A row opens and closes without the list being drawn again, so that it can move.
+  function place(el, row, x, full = false) {
+    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; actions.append(...[['duplicate', 'Duplicate'], ['delete', 'Delete']].map(([name, label]) => make(name, `${label} ${row.name}`, `${svg(name)}<span>${label}</span>`))); el.append(actions); }
+    el.style.setProperty('--slide', `${x}px`); el.toggleAttribute('data-slid', true); el.toggleAttribute('data-full', full);
+  }
+  function shut(el) { if (!el?.hasAttribute('data-slid')) return; el.removeAttribute('data-full'); el.style.setProperty('--slide', '0px'); setTimeout(() => { if (el.style.getPropertyValue('--slide') !== '0px' || slide?.el === el) return; el.querySelector('.draw-slide')?.remove(); el.removeAttribute('data-slid'); }, 200); }
+  function closeActions() { if (!opened) return; const el = find(opened)?.[0]; opened = null; shut(el); }
+  listen(root, 'pointerdown', event => {
+    swallow = false; if (!opened || event.target.closest('.draw-slide')) return;
+    swallow = list.contains(event.target); if (!find(opened)?.[0].contains(event.target)) closeActions();
+  }, { capture: true });
+  function startSlide(event) {
+    const el = event.target.closest('.draw-row'), entry = el && shown.get(el); if (!entry || slide || naming || event.button || event.target.closest('input')) return;
+    slide = { id: event.pointerId, key: identity(entry.row), el, entry, x: event.clientX, y: event.clientY, from: 0, at: 0, moved: false, full: false, last: [event.timeStamp, event.clientX], speed: 0, action: !!event.target.closest('.draw-slide') };
+  }
+  function moveSlide(event) {
+    if (slide?.id !== event.pointerId) return;
+    if (!slide.moved) {
+      const x = Math.abs(event.clientX - slide.x), y = Math.abs(event.clientY - slide.y);
+      if (dragging?.moved || y > 8 && y >= x) { slide = null; return; } if (x < 8 || x <= y) return;
+      if (dragging) { cancelAnimationFrame(dragging.frame); dragging.el.removeAttribute('data-dragged'); dragging = null; }
+      const now = find(slide.key); if (!now) { slide = null; return; }
+      Object.assign(slide, { el: now[0], entry: now[1], moved: true, x: event.clientX, from: opened === slide.key ? -ACTIONS : 0 }); list.setPointerCapture(event.pointerId); slide.el.toggleAttribute('data-sliding', true);
+    }
+    const width = slide.el.clientWidth, [time, x] = slide.last; if (event.timeStamp > time) { slide.speed = (event.clientX - x) / (event.timeStamp - time); slide.last = [event.timeStamp, event.clientX]; }
+    slide.at = Math.max(-width, Math.min(0, slide.from + event.clientX - slide.x)); slide.full = slide.at < -Math.min(width * .65, 300); place(slide.el, slide.entry.row, slide.at, slide.full);
+  }
+  function endSlide(event, commit) {
+    if (slide?.id !== event.pointerId) return; const { key, el, entry, moved, at, full, speed, action, from } = slide; slide = null; el.removeAttribute('data-sliding');
+    if (!moved) { if (!action && opened === key) closeActions(); return; }
+    swallow = true; if (commit && full) { act.delete(entry); return; }
+    const open = commit ? Math.abs(speed) > .4 ? speed < 0 && at < 0 : at < -ACTIONS * .4 : from < 0; opened = open ? key : null; if (open) place(el, entry.row, -ACTIONS); else shut(el); if (stale) render();
+  }
   const step = operation => OPERATIONS[(OPERATIONS.indexOf(operation) + 1) % OPERATIONS.length];
   const act = {
     select: ({ row }) => api.select(row, several),
@@ -95,9 +133,12 @@ export function createDrawLayers({ root, listen, api }) {
     more: ({ row }) => { more = more === identity(row) ? null : identity(row); render(); },
     boolean: ({ row }) => { const now = api.boolean(row, !row.boolean); if (now) { more = now; focus = { key: now, action: 'boolean' }; } render(); },
     ungroup: ({ row }) => { more = null; api.ungroup(row); render(); },
+    duplicate: ({ row }) => { opened = null; api.duplicateRow(row); render(); },
+    delete: ({ row, siblings }) => { const i = siblings.indexOf(row), next = siblings[i - 1] || siblings[i + 1]; opened = null; if (next) focus = { key: identity(next), action: 'select' }; api.removeRow(row); render(); },
     flatten: ({ row }) => { more = null; api.flattenRow(row); render(); },
   };
   listen(list, 'click', event => {
+    if (swallow && event.detail) { swallow = false; return; }
     const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more'));
     if (!entry) return;
     const action = button.dataset.layer; if (!naming) { act[action]?.(entry); return; }
@@ -145,17 +186,23 @@ export function createDrawLayers({ root, listen, api }) {
     render();
   }
   listen(list, 'pointerdown', event => {
-    const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button) return;
+    startSlide(event);
+    const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button || opened) return;
     event.preventDefault(); let el = grip.closest('.draw-row'), entry = shown.get(el);
     if (naming) { endNaming(true); [el, entry] = find(identity(entry.row)) || []; if (!el) return; }
-    dragging = { id: event.pointerId, el, entry, from: event.clientY, y: event.clientY, scroll: list.scrollTop, to: entry.siblings.indexOf(entry.row), moved: false };
+    dragging = { id: event.pointerId, el, entry, x: event.clientX, from: event.clientY, y: event.clientY, scroll: list.scrollTop, to: entry.siblings.indexOf(entry.row), moved: false };
     list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); scroll();
   });
-  listen(list, 'pointermove', event => { if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4) follow(); });
-  listen(list, 'pointerup', event => { if (dragging?.id === event.pointerId) drop(true); });
-  listen(list, 'pointercancel', event => { if (dragging?.id === event.pointerId) drop(false); });
+  listen(list, 'pointermove', event => { moveSlide(event); if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4 && Math.abs(event.clientY - dragging.from) >= Math.abs(event.clientX - dragging.x)) follow(); });
+  listen(list, 'pointerup', event => { endSlide(event, true); if (dragging?.id === event.pointerId) drop(true); });
+  listen(list, 'pointercancel', event => { endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
   listen(list, 'keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
+    const el = event.target.closest('.draw-row'), entry = shown.get(el), leave = opened && ['Escape', 'ArrowRight'].includes(event.key);
+    if (entry && !slide && !dragging && event.target.tagName !== 'INPUT' && (leave || event.key === 'ArrowLeft')) {
+      event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector('[data-layer="select"]').focus({ preventScroll: true }); return; }
+      opened = identity(entry.row); place(el, entry.row, -ACTIONS); el.querySelector('[data-layer="duplicate"]').focus({ preventScroll: true }); return;
+    }
     const grip = event.target.closest('[data-layer="grip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (!grip || !by || dragging) return;
     event.preventDefault(); event.stopPropagation(); const { row, siblings } = shown.get(grip.closest('.draw-row')), from = siblings.indexOf(row), to = from + by;
     if (siblings[to]) { focus = { key: identity(row), action: 'grip' }; api.move(siblings, from, to); render(); }
@@ -165,8 +212,8 @@ export function createDrawLayers({ root, listen, api }) {
   return {
     render,
     get open() { return !panel.hidden; },
-    toggle(open = panel.hidden) { endNaming(true); drop(false); panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
+    toggle(open = panel.hidden) { endNaming(true); drop(false); slide = opened = null; panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
     /** another icon: nothing of the old one stays open or marked */
-    reset() { naming = null; drop(false); several = false; more = null; list.scrollTop = 0; },
+    reset() { naming = null; drop(false); slide = opened = null; several = false; more = null; list.scrollTop = 0; },
   };
 }

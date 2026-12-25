@@ -731,7 +731,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-selection[hidden], .draw-fit[hidden] { display: none !important; }
 .draw-selection [data-draw="delete"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--border); border-radius: 0; color: var(--danger); font-size: 13px; }
 .draw-dock [data-draw="delete"] svg { width: 20px; height: 20px; margin: 0; }
-#drawWeight { min-width: 28px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }
+.draw-selection .slider { flex: 1 0 100%; width: auto; min-width: 0; height: 56px; padding: 0 10px; }
 .workbench[data-layout="draw"] > .draw-fit { display: block; grid-area: stage; place-self: end start; z-index: 2; margin: 8px 8px 64px; padding: 0 14px; border: 1px solid var(--border-strong); background: var(--bg); }
 .workbench[data-layout="draw"] > .draw-scrim:not([hidden]) { display: block; grid-area: 2 / 1 / -1 / -1; z-index: 3; touch-action: none; }
 .workbench[data-layout="draw"] > .draw-list:not([hidden]) { display: flex; flex-direction: column; grid-area: 2 / 1 / -1 / -1; z-index: 4; width: 380px; min-height: 0; border-right: 1px solid var(--border-strong); background: var(--bg); outline: 0; --tile-reference: color-mix(in srgb, var(--redraw-reference), var(--text) 35%); }
@@ -779,6 +779,14 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-rows { position: relative; flex: 1; min-height: 0; padding-bottom: 8px; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .draw-rows p { margin: 0; padding: 12px 14px; color: var(--text-2); font-size: 13px; }
 .draw-row { position: relative; display: flex; align-items: center; min-height: 56px; padding-left: calc(6px + 14px * var(--depth)); border-top: 1px solid var(--border); background: var(--bg); }
+/* Slid to the left a row brings its two actions along; they hang on its right end */
+.draw-row { translate: var(--slide, 0) 0; touch-action: pan-y; } .draw-row[data-slid]:not([data-sliding]) { transition: translate .18s ease-out; }
+.draw-row > button:disabled { pointer-events: none; } /* the row takes the slide */
+.draw-slide { position: absolute; top: 0; bottom: 0; left: 100%; display: flex; width: max(152px, calc(-1 * var(--slide, 0px))); }
+.draw-slide button { flex: 1 1 0; display: grid; place-content: center; justify-items: center; gap: 2px; min-width: 0; height: auto; padding: 0; overflow: hidden; border-left: 1px solid var(--border); border-radius: 0; background: var(--panel-2); font-size: 11px; touch-action: pan-y; }
+.draw-slide svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.draw-slide [data-layer="delete"], .draw-slide [data-layer="delete"]:active { background: var(--danger); color: var(--bg); } .draw-slide button:focus-visible { outline-offset: -3px; }
+.draw-row[data-full] [data-layer="duplicate"] { flex-grow: 0; border: 0; }
 .draw-row[data-selected] { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
 .draw-row[data-hidden] :is(.draw-thumb, [data-layer="rename"] > span) { opacity: .4; }
 .draw-row[data-dragged] { z-index: 2; box-shadow: 0 2px 10px rgb(0 0 0 / .25); pointer-events: none; }
@@ -824,7 +832,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-pixels svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .draw-pixels output { color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 #pasteCredit { margin: 0; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .draw-row svg, .draw-more i, .draw-more i::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .draw-row, .draw-row svg, .draw-more i, .draw-more i::after { transition: none !important; } }
 @media (orientation: portrait) {
   .workbench[data-layout="draw"] { grid-template: "top top" var(--draw-top) "rail dock" 142px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
   .workbench[data-layout="draw"] > .draw-dock { flex-direction: row-reverse; align-items: flex-start; justify-content: space-between; }
@@ -835,7 +843,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
   .draw-view[data-open] > button { order: 1; width: auto; } .draw-view[data-open] [data-on="fold"] svg { transform: none; }
   .workbench[data-layout="draw"][data-paste] { grid-template: "top top" var(--draw-top) "rail dock" 300px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
   .workbench[data-layout="draw"] > .draw-pixels:not([hidden]) { flex-direction: row; align-items: flex-start; justify-content: center; gap: 24px; border-left: 0; border-bottom: 1px solid var(--border); }
-  .draw-selection { justify-content: flex-start; }
+  .draw-selection { justify-content: flex-start; } .draw-selection .slider { flex: 0 1 240px; height: 48px; }
   .draw-selection [data-draw="delete"] { flex: 0 0 auto; border-bottom: 0; border-radius: 10px; }
   .draw-selection :is([data-draw="corner"], [data-draw="array"], [data-draw="group"]) { flex: 0 0 auto; padding: 0 12px; border-top: 0; border-radius: 10px; }
 }

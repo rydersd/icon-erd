@@ -4,7 +4,7 @@
  * when the group is shown. Turning Boolean on makes them one layer whose shapes work on each other; every shape keeps the
  * layer, style and operation it had (`ownLayer`, `ownStyle`, `combine`), so turning it off gives the same layers back.
  */
-import { operationOf } from './boolean-ops.js';
+import { operationOf, setOperation } from './boolean-ops.js';
 import { itemsOf, listsItems, locate, ownLayers, pinOrigin } from './layer-objects.js';
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -178,6 +178,46 @@ export function moveRow(glyph, siblings, from, to, boundsOf) {
   const at = below ? glyph.layers.indexOf(layersOf(below).at(-1)) + 1 : glyph.layers.indexOf(layersOf(above)[0]);
   glyph.layers.splice(at, 0, ...moved);
   return true;
+}
+
+// ---------- a row deleted or repeated ----------
+const nodeAt = (layer, path) => path.reduce((node, i) => node.children[i], layer.node);
+/** takes away the object or group of a row with all it holds; returns true when something changed */
+export function removeRow(glyph, row, boundsOf) {
+  let gone = [];
+  if (row.id) gone = glyph.layers.filter(layer => layer.group?.id === row.id);
+  else {
+    const at = locate(glyph, row.node); if (!at) return false;
+    const layer = glyph.layers[at.l]; let path = at.p;
+    // A Boolean group that has no shapes left goes too.
+    while (path.length) { const parent = nodeAt(layer, path = path.slice(0, -1)), i = at.p[path.length]; pinOrigin(parent, boundsOf); parent.children.splice(i, 1); if (parent.children.length) break; if (!path.length) gone = [layer]; }
+    if (!at.p.length) gone = [layer];
+    // The last layer of a plain group keeps the group, which is then empty.
+    if (gone.length && layer.group && !glyph.layers.some(other => other !== layer && other.group?.id === layer.group.id)) { layer.node = { op: 'union', children: [] }; return true; }
+  }
+  if (!gone.length && row.id) return false;
+  glyph.layers = glyph.layers.filter(layer => !gone.includes(layer));
+  if (!glyph.layers.length) glyph.layers.push({ id: 'l1', name: 'Layer 1', role: 'primary', paint: 'stroke', node: { op: 'union', children: [] } }); // an icon always has a layer to draw in
+  return true;
+}
+/** repeats the object or group of a row in place, directly above it, as a drawing of its own; returns the new objects, or null */
+export function duplicateRow(glyph, row) {
+  const names = new Set(); const collect = rows => { for (const other of rows) { names.add(other.name); if (other.rows) collect(other.rows); } }; collect(layerRows(glyph));
+  const stem = `${row.name.replace(/ copy( \d+)?$/, '').slice(0, 200)} copy`; let name = stem, n = 2; while (names.has(name)) name = `${stem} ${n++}`;
+  const ids = layerIds(glyph), copyOf = layer => ({ ...structuredClone(layer), id: newId(ids, layer.id.slice(0, 100)) });
+  if (row.id) {
+    const layers = glyph.layers.filter(layer => layer.group?.id === row.id); if (!layers.length) return null;
+    const id = newId(new Set(glyph.layers.map(layer => layer.group?.id)), 'group'), copies = layers.map(layer => ({ ...copyOf(layer), group: { ...layer.group, id, name } }));
+    glyph.layers.splice(glyph.layers.indexOf(layers.at(-1)) + 1, 0, ...copies); return copies.flatMap(itemsOf);
+  }
+  const at = locate(glyph, row.node); if (!at) return null;
+  const layer = glyph.layers[at.l]; let node;
+  if (itemsOf(layer).length === 1 && itemsOf(layer)[0] === row.node) { const copy = copyOf(layer); copy.name = name; [node] = itemsOf(copy); glyph.layers.splice(at.l + 1, 0, copy); }
+  else {
+    const parent = nodeAt(layer, at.p.slice(0, -1)), i = at.p.at(-1); node = structuredClone(row.node); parent.children.splice(i + 1, 0, node);
+    if (!i && operationOf(parent, 1) !== 'join') setOperation(parent, 1, 'join'); // a second base must not cut the first
+  }
+  node.name = name; if (node.ownLayer) node.ownLayer.name = name; return [node];
 }
 
 // ---------- dropping a layer into a group, and taking it out ----------
