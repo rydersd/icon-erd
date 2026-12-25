@@ -125,7 +125,7 @@ export function createDrawLayers({ root, listen, api }) {
   }
   const step = operation => OPERATIONS[(OPERATIONS.indexOf(operation) + 1) % OPERATIONS.length];
   const act = {
-    select: ({ row }) => api.select(row, several),
+    select: ({ row }) => !several && api.onlySelected(row) ? api.deselect() : api.select(row, several), // a second tap lets go of it
     rename: ({ row }) => several ? api.select(row, true) : rename(row),
     open: ({ row }) => { const set = row.id ? closedGroups : closed, key = identity(row); if (set.has(key)) set.delete(key); else set.add(key); render(); },
     operation: ({ row }) => api.operation(row, step(row.operation)),

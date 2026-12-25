@@ -84,9 +84,23 @@ export function pulledWith(edge, others) {
   }
   return pulled;
 }
+/** the straight lines beside anchor `i` whose other end stays, as pulled ends: the anchor can go along any of them */
+export function pullsAt(node, i, M, stays) {
+  const n = node.pts.length, before = node.closed || i > 0 ? (i - 1 + n) % n : null, after = node.closed || i < n - 1 ? (i + 1) % n : null;
+  const straight = index => !edgeLine({ node, index, M }).curved;
+  return [before != null && stays(before) && straight(before) && pullOf({ node, index: before, M, end: 1 }), after != null && after !== before && stays(after) && straight(i) && pullOf({ node, index: i, M, end: 0 })].filter(Boolean);
+}
+/** points that move together along the line `first`; `from` is where each began. Each goes along a line of its own that has about that direction, one without such a line goes the same way */
+export function slideWith(points, first) {
+  return [first, ...points.filter(({ pulls }) => !pulls.includes(first)).map(({ node, index, M, pulls, from }) => {
+    const [own] = pulls.toSorted((a, b) => Math.abs(dot(b.way, first.way)) - Math.abs(dot(a.way, first.way))), same = own ? dot(own.way, first.way) : 0;
+    if (Math.abs(same) < SAME_WAY) return { node, index, M, end: 0, from, way: first.way, least: -Infinity };
+    return same > 0 ? own : { ...own, way: { x: -own.way.x, y: -own.way.y }, least: -Infinity, most: -own.least };
+  })];
+}
 /** moves the pulled ends `by` further than where they began, each along its own edge; returns how far they went */
 export function extend(pulled, by) {
-  by = Math.max(by, ...pulled.map(({ least }) => least));
+  by = Math.min(Math.max(by, ...pulled.map(({ least }) => least)), ...pulled.map(({ most = Infinity }) => most));
   for (const { node, index, M, end, from, way } of pulled) { const p = at(inverse(M), plus(from, way, by)), point = node.pts[edgeEnds(node, index)[end]]; point.x = r4(p.x); point.y = r4(p.y); }
   return by;
 }

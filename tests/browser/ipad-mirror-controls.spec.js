@@ -28,7 +28,7 @@ test('the strip counts merged points and marks them; off keeps the halves apart,
   await button(page, 'Undo').tap(); expect((await state(page)).d).toMatch(/Z$/); await button(page, 'Done').tap(); await expect(page.locator('#gSel [data-joint]')).toHaveCount(0);
 });
 for (const [way, from, to, end] of [[X, [5, 6], [11.6, 6], [12, 6]], [Y, [6, 5], [6, 11.6], [6, 12]]]) test(`a line drawn close to the line lands on it with merging on and stays put with it off, ${way}`, async ({ page }) => {
-  await boot(page, icon([pen('a', way === X ? [[3, 18], [8, 18]] : [[18, 3], [18, 8]])])); await button(page, 'Mirror').tap(); if (way === Y) await button(page, Y).tap(); await button(page, 'Snap').tap(); await button(page, 'Draw').tap();
+  await boot(page, icon([pen('a', way === X ? [[3, 18], [8, 18]] : [[18, 3], [18, 8]])])); await button(page, 'Mirror').tap(); if (way === Y) await button(page, Y).tap(); await button(page, 'Snap grid').tap(); await button(page, 'Draw').tap();
   const last = async () => { const { pts } = await state(page); return pts.at(-1); }; await stroke(page, [from, to]); const joined = await last(); expect(joined.at(-1)).toEqual(end); await button(page, 'Undo').tap(); await button(page, 'Merge points').tap(); await stroke(page, [from, to]); const free = await last(); expect(free.at(-1)[way === X ? 0 : 1]).toBeCloseTo(11.6, 1);
 });
 test('the lower half of a Y mirror is touched like the real one', async ({ page }) => {

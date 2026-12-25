@@ -51,22 +51,22 @@ test('holding still at the end makes a clean shape, and dragging on sizes it', a
 });
 
 test('drawing away from an end point continues that path, and back to its other end closes it', async ({ page }) => {
-  await boot(page, icon([LINE])); await draw(page, [[21, 6], [21, 18], [12, 18]]); let now = await state(page); expect(now.forms.map(xy)).toEqual([[[3, 6], [21, 6], [21, 18], [12, 18]]]);
+  await boot(page, icon([LINE])); await tap(page, 12, 6); await draw(page, [[21, 6], [21, 18], [12, 18]]); let now = await state(page); expect(now.forms.map(xy)).toEqual([[[3, 6], [21, 6], [21, 18], [12, 18]]]);
   await draw(page, [[12, 18], [3, 18], [3, 6]]); now = await state(page); expect(now.forms).toHaveLength(1); expect(now.forms[0].closed).toBe(true); expect(xy(now.forms[0])).toHaveLength(6 - 1);
 });
 
-test('drawing over a lit line reshapes it instead of adding a path', async ({ page }) => {
-  await boot(page, icon([LINE])); const arch = Array.from({ length: 21 }, (_, i) => [8 + i * .4, 6 + 6 * Math.sin(i / 20 * Math.PI)]); await draw(page, arch.slice(0, 8), { up: null }); await draw(page, arch, { up: 'pointercancel' }); const before = await state(page); await draw(page, arch); const now = await state(page);
+test('drawing over the line of the selected shape reshapes it instead of adding a path', async ({ page }) => {
+  await boot(page, icon([LINE])); await tap(page, 12, 6); const arch = Array.from({ length: 21 }, (_, i) => [8 + i * .4, 6 + 6 * Math.sin(i / 20 * Math.PI)]); await draw(page, arch.slice(0, 8), { up: null }); await draw(page, arch, { up: 'pointercancel' }); const before = await state(page); await draw(page, arch); const now = await state(page);
   expect(now.forms).toHaveLength(1); expect(xy(now.forms[0])[0]).toEqual([3, 6]); expect(xy(now.forms[0]).at(-1)).toEqual([21, 6]); expect(Math.max(...xy(now.forms[0]).map(p => p[1]))).toBeGreaterThan(11); expect(now.undo).toBe(before.undo + 1);
 });
 
 test('a closed shape is reshaped when the stroke comes back to its line; otherwise nothing changes and it says why', async ({ page }) => {
-  await boot(page, icon([BOX])); const before = await state(page); await draw(page, [[4, 12], [8, 12]]); expect((await state(page)).json).toBe(before.json); await expect(page.locator('#status.err')).toHaveText('End the stroke on the line to reshape a closed shape.');
+  await boot(page, icon([BOX])); await tap(page, 4, 12); const before = await state(page); await draw(page, [[4, 12], [8, 12]]); expect((await state(page)).json).toBe(before.json); await expect(page.locator('#status.err')).toHaveText('End the stroke on the line to reshape a closed shape.');
   await draw(page, [[4, 8], [9, 12], [4, 16]]); const now = await state(page); expect(now.forms).toHaveLength(1); expect(now.forms[0].closed).toBe(true); expect(xy(now.forms[0])).toContainEqual([9, 12]); expect(xy(now.forms[0])).toHaveLength(7);
 });
 
 test('with Mirror on, the reflected line is reshaped like the real one', async ({ page }) => {
-  await boot(page, icon([pen('side', [[4, 4], [4, 20]])])); await button(page, 'Mirror').tap(); await draw(page, [[20, 8], [16, 12], [20, 16]]); const { forms } = await state(page); expect(forms).toHaveLength(1); expect(xy(forms[0])).toContainEqual([8, 12]);
+  await boot(page, icon([pen('side', [[4, 4], [4, 20]])])); await tap(page, 4, 12); await button(page, 'Mirror').tap(); await draw(page, [[20, 8], [16, 12], [20, 16]]); const { forms } = await state(page); expect(forms).toHaveLength(1); expect(xy(forms[0])).toContainEqual([8, 12]);
 });
 
 test('a tap on a line selects it, a second tap adds an anchor', async ({ page }) => {

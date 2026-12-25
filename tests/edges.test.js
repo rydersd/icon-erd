@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { between, edgeLine, extend, makeParallel, makeSquare, pulledWith, withoutEdges } from '../src/edges.js';
+import { between, edgeLine, extend, makeParallel, makeSquare, pulledWith, pullsAt, slideWith, withoutEdges } from '../src/edges.js';
 
 const ONE = [1, 0, 0, 1, 0, 0], pen = (pts, closed = false) => ({ shape: 'pen', name: 'path', closed, pts: pts.map(([x, y, more]) => ({ x, y, ...more })) }), edge = (node, index, M = ONE) => ({ node, index, M });
 const near = (a, b, by = 2e-3) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`), place = (node, i, [x, y]) => { near(node.pts[i].x, x); near(node.pts[i].y, y); };
@@ -52,4 +52,14 @@ test('a curve goes on in the direction it has at its end, and a turned path as i
   const curve = pen([[2, 10, { out: [0, -4] }], [8, 4, { in: [-3, 0] }]]); extend(pulledWith({ ...edge(curve, 0), end: 1 }, []), 2); place(curve, 1, [10, 4]); assert.deepEqual(curve.pts[1].in, [-3, 0]);
   const half = pen([[2, 10, { out: [0, -4] }], [5, 2]]), was = Math.atan2(2 - 6, 5 - 2); extend(pulledWith({ ...edge(half, 0), end: 1 }, []), 5); place(half, 1, [8, -2]); near(Math.atan2(half.pts[1].y - 6, half.pts[1].x - 2), was);
   const M = [0, 2, -2, 0, 5, 5], turned = pen([[1, 1], [4, 1]]); extend(pulledWith({ ...edge(turned, 0, M), end: 1 }, []), 2); place(turned, 1, [5, 1]);
+});
+test('points slide along the lines beside them, each along its own, and one between them goes along', () => {
+  const node = pen([[7, 6], [9, 16], [12, 17], [15, 16], [17, 6]]), moved = [1, 2, 3].map(index => ({ node, index, M: ONE, from: { ...node.pts[index] }, pulls: pullsAt(node, index, ONE, i => i === 0 || i === 4) })); assert.deepEqual(moved.map(p => p.pulls.length), [1, 0, 1]); const angles = [0, 3].map(i => edgeLine(edge(node, i)).angle), reach = Math.hypot(2, 10);
+  const slid = slideWith(moved, moved[0].pulls[0]); extend(slid, reach / 9); extend(slid, reach / 5); place(node, 1, [9.4, 18]); place(node, 3, [14.6, 18]); place(node, 2, [12.4, 19]); [0, 3].forEach((i, k) => near(edgeLine(edge(node, i)).angle, angles[k], .01)); near(extend(slid, -99), .1 - reach);
+});
+test('points whose lines run against each other go the same way', () => {
+  const node = pen([[4, 2], [4, 10], [10, 10], [10, 18]]), moved = [1, 2].map(index => ({ node, index, M: ONE, from: { ...node.pts[index] }, pulls: pullsAt(node, index, ONE, i => i === 0 || i === 3) })), slid = slideWith(moved, moved[0].pulls[0]); extend(slid, 3); place(node, 1, [4, 13]); place(node, 2, [10, 13]); near(extend(slid, 99), 7.9); place(node, 2, [10, 17.9]);
+});
+test('a curve is no line to slide along', () => {
+  const node = pen([[2, 10, { out: [0, -4] }], [8, 4, { in: [-3, 0] }], [14, 4]]); assert.equal(pullsAt(node, 1, ONE, () => true).length, 1); assert.equal(pullsAt(node, 0, ONE, () => true).length, 0);
 });

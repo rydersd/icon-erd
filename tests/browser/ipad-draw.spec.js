@@ -56,19 +56,19 @@ test('All tools opens the full editor on the same icon and selection, and the ch
 test('snap puts new points on the visible grid and can be turned off', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const { at, pencil } = await boot(page, [icon('one', [])]);
-  const dots = page.locator('#gGrid [data-snap-dots]'); await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '1');
+  const dots = page.locator('#gGrid [data-snap-dots]'); await expect(button(page, 'Snap grid')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '1');
   await pencil.tap(await at(5.3, 6.4)); await pencil.tap(await at(11.7, 6.2)); await button(page, 'Finish').tap();
   expect(xy((await forms(page))[0])).toEqual([[5, 6], [12, 6]]);
-  await button(page, 'Snap').tap(); await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'false'); await expect(dots).toHaveCount(0);
+  await button(page, 'Snap grid').tap(); await expect(button(page, 'Snap grid')).toHaveAttribute('aria-pressed', 'false'); await expect(dots).toHaveCount(0);
   await pencil.tap(await at(5.3, 16.4)); await pencil.tap(await at(11.7, 16.2)); await button(page, 'Finish').tap();
   const [x, y] = xy((await forms(page))[1])[0]; expect(x).toBeCloseTo(5.3, 1); expect(y).toBeCloseTo(16.4, 1);
 });
 
 test('holding Snap changes its step, and the full editor keeps its own snap', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
-  await boot(page); const box = await button(page, 'Snap').boundingBox(), dots = page.locator('#gGrid [data-snap-dots]');
+  await boot(page); const box = await button(page, 'Snap grid').boundingBox(), dots = page.locator('#gGrid [data-snap-dots]');
   await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await expect(dots).toHaveAttribute('data-snap-dots', '0.5'); await page.mouse.up();
-  await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '0.5');
+  await expect(button(page, 'Snap grid')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '0.5');
   await button(page, 'All tools').tap(); expect(await page.evaluate(() => window.__gw.S.snap)).toBe(0.1);
   await button(page, 'Draw layout').tap(); expect(await page.evaluate(() => window.__gw.S.snap)).toBe(0.5);
 });
@@ -94,7 +94,7 @@ test('Object picks and moves a whole group, Anchor reaches one shape and its anc
 test('anchors and curve handles follow a finger that lands near them', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const curve = { shape: 'pen', closed: false, pts: [{ x: 5, y: 12, out: [3, -4] }, { x: 19, y: 12, in: [-3, -4] }] }, { at, finger } = await boot(page, [icon('one', [curve])]);
-  await button(page, 'Anchor').tap(); await finger.tap(await at(5, 12)); await button(page, 'Snap').tap(); const steps = await undoSteps(page);
+  await button(page, 'Anchor').tap(); await finger.tap(await at(5, 12)); await button(page, 'Snap grid').tap(); const steps = await undoSteps(page);
   await finger.drag(await at(8, 8, 15, 0), await at(8, 5)); const [first] = await forms(page);
   expect(first.pts[0].out[1]).toBeCloseTo(-7, 0); expect([first.pts[0].x, first.pts[0].y]).toEqual([5, 12]); expect(await undoSteps(page)).toBe(steps + 1);
   await finger.drag(await at(19, 12, -14, 8), await at(19, 15)); expect((await forms(page))[0].pts[1].y).toBeCloseTo(15, 0);

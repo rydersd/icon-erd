@@ -14,6 +14,7 @@ const PATHS = {
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
   erase: <path d="M8.500 19h11M4.500 14.500L14 5a1.800 1.800 0 0 1 2.500 0l3 3a1.800 1.800 0 0 1 0 2.500L11 19H8zM9 10l5.500 5.500" />,
   array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
+  lines: <><path d="M4 20 20 4" /><circle cx="12" cy="12" r="2.6" /></>,
   snap: <><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /><circle cx="12" cy="12" r="2.6" /></>,
   mirror: <><path d="M12 3v18" strokeDasharray="2 3" /><path d="M9 7L3 18h6zM15 7l6 11h-6z" /></>,
   paint: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" /></>,
@@ -91,11 +92,12 @@ export function DrawLayout() {
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
     </div>
     <div className="draw-view" id="drawView" role="group" aria-label="Canvas">
-      <button type="button" data-draw="view" aria-expanded="false" aria-controls="drawViewOptions">{['guides', 'original', 'snap', 'view', 'fold'].map(name => <span key={name} data-on={name}><Icon name={name} /></span>)}</button>
+      <button type="button" data-draw="view" aria-expanded="false" aria-controls="drawViewOptions">{['guides', 'original', 'snap', 'lines', 'view', 'fold'].map(name => <span key={name} data-on={name}><Icon name={name} /></span>)}</button>
       <div id="drawViewOptions" hidden>
         <Tool action="guides" label="Guides" />
         <Tool action="original" label="Original" />
-        <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false" title="Hold to change the step"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
+        <button type="button" data-draw="snap" aria-pressed="false" title="Hold to change the step"><Icon name="snap" /><span>Snap grid</span><small id="drawSnapStep" aria-hidden="true" /></button>
+        <Tool action="lines" label="Snap lines" />
       </div>
     </div>
     <div className="draw-dock">

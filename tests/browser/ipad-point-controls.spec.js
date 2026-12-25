@@ -60,9 +60,9 @@ test('Corner and Smooth work on one point and on several', async ({ page }) => {
 });
 test('Snap 0.1 rounds the point, sets the step for dragging, and gives the old step back', async ({ page }) => {
   await boot(page, icon([{ ...LINE, pts: [{ x: 4, y: 12 }, { x: 12.34, y: 11.96, in: [-3.02, 0], out: [3.02, 0] }, { x: 20, y: 12 }] }])); await tap(page, [12.34, 11.96]); const snap = page.getByRole('checkbox', { name: 'Snap 0.1' }); await snap.tap(); expect(await point(page)).toEqual({ x: 12.3, y: 12, in: [-3, 0], out: [3, 0] });
-  expect(await page.evaluate(() => window.__gw.S.snap)).toBe(.1); await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'true'); await pull(page, [12.3, 12], [13.17, 10.44]); expect(await point(page)).toMatchObject({ x: 13.2, y: 10.4 });
+  expect(await page.evaluate(() => window.__gw.S.snap)).toBe(.1); await expect(button(page, 'Snap grid')).toHaveAttribute('aria-pressed', 'true'); await pull(page, [12.3, 12], [13.17, 10.44]); expect(await point(page)).toMatchObject({ x: 13.2, y: 10.4 });
   await pull(page, [16.2, 10.4], [15.43, 8.11]); const out = (await point(page)).out, tenth = v => Math.abs(v * 10 - Math.round(v * 10)); expect(tenth(Math.hypot(...out))).toBeLessThan(.02); expect((await values(page)).slice(4)).toEqual([expect.stringMatching(/^\d+(\.\d)?$/), expect.stringMatching(/^\d+(\.\d)?$/)]);
-  await snap.tap(); expect(await page.evaluate(() => window.__gw.S.snap)).toBe(1); await expect(snap).not.toBeChecked(); await snap.tap(); await button(page, 'Snap').tap(); await expect(snap).not.toBeChecked();
+  await snap.tap(); expect(await page.evaluate(() => window.__gw.S.snap)).toBe(1); await expect(snap).not.toBeChecked(); await snap.tap(); await button(page, 'Snap grid').tap(); await expect(snap).not.toBeChecked();
 });
 test('a double tap on a point opens its options, with Draw and with Anchor', async ({ page }) => {
   await boot(page, icon([BOX])); const n = await steps(page); await tap(page, [20, 4]); await tap(page, [20, 4]); await expect(options(page)).toBeVisible(); expect(await steps(page)).toBe(n);

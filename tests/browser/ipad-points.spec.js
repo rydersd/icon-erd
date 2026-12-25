@@ -42,22 +42,22 @@ test('the full editor shows the same numbers at the top of the canvas', async ({
 });
 
 test('holding a line adds a point there, which the same press can drag; one undo step', async ({ page }) => {
-  await boot(page, icon([BOX])); const n = await steps(page); await hold(page, [12, 4]); expect(await points(page)).toHaveLength(5); await fire(page, 'pointermove', [12, 4], { dx: 2, dy: 2 }); expect((await points(page))[1]).toEqual([12, 4]);
+  await boot(page, icon([BOX])); await tap(page, [12, 4]); const n = await steps(page); await hold(page, [12, 4]); expect(await points(page)).toHaveLength(5); await fire(page, 'pointermove', [12, 4], { dx: 2, dy: 2 }); expect((await points(page))[1]).toEqual([12, 4]);
   await fire(page, 'pointermove', [12, 2]); await fire(page, 'pointerup', [12, 2]); expect((await points(page))[1]).toEqual([12, 2]); expect(await steps(page)).toBe(n + 1); await button(page, 'Undo').tap(); expect(await points(page)).toHaveLength(4);
 });
 test('holding a point marks it and the lift removes it; moving away moves it instead', async ({ page }) => {
-  await boot(page); const n = await steps(page), mark = page.locator('#gSel [data-remove]'); await hold(page, [12, 12]); await expect(mark).toHaveCount(1); await expect(readout(page)).toHaveText('Lift to remove this point'); expect(await points(page)).toHaveLength(3);
+  await boot(page); await tap(page, [12, 12]); const n = await steps(page), mark = page.locator('#gSel [data-remove]'); await hold(page, [12, 12]); await expect(mark).toHaveCount(1); await expect(readout(page)).toHaveText('Lift to remove this point'); expect(await points(page)).toHaveLength(3);
   await fire(page, 'pointermove', [12, 9]); await expect(mark).toHaveCount(0); await fire(page, 'pointerup', [12, 9]); expect(await points(page)).toEqual([[4, 12], [12, 9], [20, 12]]);
   await hold(page, [12, 9]); await fire(page, 'pointerup', [12, 9]); expect(await points(page)).toEqual([[4, 12], [20, 12]]); expect(await steps(page)).toBe(n + 2);
   await hold(page, [4, 12]); await expect(mark).toHaveCount(0); await expect(page.locator('#status')).toHaveText('A path keeps at least 2 anchors.'); await fire(page, 'pointerup', [4, 12]); expect(await points(page)).toHaveLength(2);
 });
 test('a finger can hold too, with Draw and Anchor; Object, a cancelled press and a short press leave the shape alone', async ({ page }) => {
-  await boot(page, icon([BOX])); const finger = { by: 'touch' }; await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(5);
+  await boot(page, icon([BOX])); const finger = { by: 'touch' }; await tap(page, [12, 4], finger); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(5);
   await button(page, 'Anchor').tap(); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(4); await hold(page, [20, 12], finger); await shows(page, '20 12    '); await fire(page, 'pointercancel', [20, 12], finger); expect(await points(page)).toHaveLength(4);
   await button(page, 'Object').tap(); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(4);
 });
 test('holding works on the reflected half of a mirrored icon', async ({ page }) => {
-  await boot(page, icon([{ ...LINE, pts: [{ x: 3, y: 5 }, { x: 6, y: 12 }, { x: 3, y: 19 }] }], { symmetry: { mirror: 'x', rotate: 1 } })); await hold(page, [18, 12]); await fire(page, 'pointerup', [18, 12]); expect(await points(page)).toEqual([[3, 5], [3, 19]]);
+  await boot(page, icon([{ ...LINE, pts: [{ x: 3, y: 5 }, { x: 6, y: 12 }, { x: 3, y: 19 }] }], { symmetry: { mirror: 'x', rotate: 1 } })); await tap(page, [18, 12]); await hold(page, [18, 12]); await fire(page, 'pointerup', [18, 12]); expect(await points(page)).toEqual([[3, 5], [3, 19]]);
 });
 
 const named = page => page.locator('.draw-row').evaluateAll(all => all.map(e => e.getAttribute('aria-label')));
