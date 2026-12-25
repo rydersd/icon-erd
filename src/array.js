@@ -11,7 +11,10 @@ const round = v => Math.round(v * 1e4) / 1e4, clamp = (v, low, high) => Math.min
 export function arrayMatrices(array) {
   if (!array) return null;
   const out = [], { kind, count = 1, rows = 1, spacing = 0, angle = 0, sweep = 360, x = 12, y = 12, axis = 'x' } = array;
-  if (kind === 'mirror') return [[1, 0, 0, 1, 0, 0], axis === 'y' ? [1, 0, 0, -1, 0, 2 * y] : [-1, 0, 0, 1, 2 * x, 0]];
+  if (kind === 'mirror') {
+    if (!angle) return [[1, 0, 0, 1, 0, 0], axis === 'y' ? [1, 0, 0, -1, 0, 2 * y] : [-1, 0, 0, 1, 2 * x, 0]];
+    const t = (angle + (axis === 'y' ? 0 : 90)) * Math.PI / 90, c = Math.cos(t), s = Math.sin(t); return [[1, 0, 0, 1, 0, 0], [c, s, s, -c, x - x * c - y * s, y - x * s + y * c]];
+  }
   if (kind === 'row') { const t = angle * Math.PI / 180; for (let i = 0; i < count; i++) out.push([1, 0, 0, 1, i * spacing * Math.cos(t), i * spacing * Math.sin(t)]); }
   else if (kind === 'grid') for (let r = 0; r < rows; r++) for (let c = 0; c < count; c++) out.push([1, 0, 0, 1, c * spacing, r * spacing]);
   else {
@@ -54,9 +57,9 @@ export function ownCopy(node, [a, b, c, d, tx, ty], middle, translate) {
   const copy = structuredClone(node); delete copy.array; if (copy.name) copy.name += ' copy';
   const from = copy.transform?.origin?.length === 2 ? copy.transform.origin : middle, to = [round(a * from[0] + c * from[1] + tx), round(b * from[0] + d * from[1] + ty)];
   translate(copy, round(to[0] - from[0]), round(to[1] - from[1]));
-  const flip = a * d - b * c < 0 ? a < 0 ? 'flipX' : 'flipY' : null, turn = flip ? 0 : Math.atan2(b, a) * 180 / Math.PI;
+  const flip = a * d - b * c < 0 ? a < 0 ? 'flipX' : 'flipY' : null, turn = Math.atan2(b, a) * 180 / Math.PI - (flip === 'flipX' ? 180 : 0);
   if (!flip && Math.abs(turn) < 1e-6 && !copy.transform) return copy;
-  const t = copy.transform = { ...copy.transform, origin: to }, rotate = flip ? -(t.rotate || 0) : (t.rotate || 0) + turn;
+  const t = copy.transform = { ...copy.transform, origin: to }, rotate = (flip ? -(t.rotate || 0) : t.rotate || 0) + turn;
   t.rotate = round(((rotate + 540) % 360) - 180); if (flip) t[flip] = !t[flip];
   return copy;
 }

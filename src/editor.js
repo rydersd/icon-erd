@@ -27,6 +27,8 @@ import { HOLD, createDrawLayout, snapDots } from './draw-layout.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 import { pointReadout } from './point-readout.js';
+import { createMirrorLine, lineDirection, lineEnds } from './mirror-line.js';
+import { canFlatten, createFlattener } from './flatten.js';
 
 import paper from 'paper';
 import { downloadBlob, svgToPNG } from './downloads.js';
@@ -709,10 +711,21 @@ function snapPt(p) {
 /** snapPt for a point of form s: with one-sided mirroring, a point whose stroke would touch its reflection lands on the mirror line */
 function drawPt(p, s) {
   const out = snapPt(p), sym = S.glyph.symmetry, layer = S.glyph.layers[s ? s.l : S.glyph.layers.length - 1];
-  if (!core.oneSide(sym) || layer?.symmetry === false) return out;
-  const a = core.axisOf(sym), t = a.angle * Math.PI / 180, across = { x: Math.cos(t), y: Math.sin(t) };
-  const d = (out.x - a.x) * across.x + (out.y - a.y) * across.y;
-  return Math.abs(d) < (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2 ? { x: r4(out.x - d * across.x), y: r4(out.y - d * across.y) } : out;
+  if (!core.oneSide(sym) || sym.join === false || layer?.symmetry === false) return out;
+  return mirrorLine.land(sym, out, mirrorReach(layer));
+}
+const mirrorLine = createMirrorLine(core, paper), flattener = createFlattener(core, paper);
+/** how close to the mirror line a point lands on it: as set, otherwise where the line's thickness would touch its reflection */
+let mirrorSnap = null; try { const kept = JSON.parse(localStorage.getItem('gw-mirror-snap')); if (kept >= 0 && kept <= 3 && typeof kept === 'number') mirrorSnap = kept; } catch {}
+const mirrorReach = layer => mirrorSnap ?? (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2;
+/** for a shape of the icon: how far a point is into the part that its mirror cuts away, or null */
+const cutOf = s => s?.p && S.glyph.symmetry?.oneSided && S.glyph.layers[s.l] ? mirrorLine.cutOff(S.glyph, S.glyph.layers[s.l], getNodeOrNull(s)) : null;
+/** cuts the ends of a path that were drawn or dragged past the mirror line */
+function trimAtMirror(s) {
+  const node = getNodeOrNull(s), count = node?.pts?.length, cut = count && cutOf(s); if (!cut) return false;
+  const M = fullMatrix(s); for (const own of [...ancestorsOf(s), node]) pinOrigin(own, core.rawBounds);
+  if (!mirrorLine.trim(node, cut, M)) return false;
+  S.anchor = null; S.selectedAnchors = []; return true;
 }
 function translateNode(n, dx, dy) {
   if(n?.component) n.component.origin = [r4(n.component.origin[0]+dx),r4(n.component.origin[1]+dy)];
@@ -955,7 +968,7 @@ function renderAxes(scopes) {
     const line = dir => { const p0 = P(a.x - dir.x * AXIS_LEN, a.y - dir.y * AXIS_LEN), p1 = P(a.x + dir.x * AXIS_LEN, a.y + dir.y * AXIS_LEN); el('path', Object.assign({ d: `M${p0.x} ${p0.y}L${p1.x} ${p1.y}` }, st), g); };
     if (m === 'x' || m === 'xy') line(dx);
     if (m === 'y' || m === 'xy') line(dy);
-    if (drawLayout?.on) continue; // the axis stays put there
+    if (drawLayout?.on) { if (sc.key === 'glyph' && drawLayout.mirrorOpen === 'icon' && m) mirrorHandles(g, a, lineDirection(m === 'y' ? 'y' : 'x', a.angle), px, ends => axisHandles.push(...ends.map((at, i) => ({ ...at, kind: i ? 'axis-move' : 'axis-rot', sc })))); continue; }
     el('circle', Object.assign({ cx: c.x, cy: c.y, r: sz * .6, fill: 'var(--accent)', 'data-axis-centre': sc.key }, NS), g);
     if (!m) { axisHandles.push({ x: c.x, y: c.y, kind: 'axis-move', sc }); continue; }
     const prim = m === 'y' ? dy : dx;
@@ -964,6 +977,12 @@ function renderAxes(scopes) {
     el('circle', Object.assign({ cx: rot.x, cy: rot.y, r: sz, fill: 'var(--canvas-bg)', stroke: 'var(--accent)', 'stroke-width': 1.5, 'data-axis-handle': 'rot', 'data-scope': sc.key }, NS), g);
     el('rect', Object.assign({ x: mov.x - sz, y: mov.y - sz, width: sz * 2, height: sz * 2, fill: 'var(--accent)', stroke: 'var(--accent)', 'stroke-width': 1, 'data-axis-handle': 'move', 'data-scope': sc.key }, NS), g);
   }
+}
+/** the two ends of a mirror line for a finger: the first turns the line, the other moves it */
+function mirrorHandles(parent, at, dir, px, add) {
+  const [turn, move] = lineEnds(at, dir), r = 9 * px; add([turn, move]);
+  el('circle', { cx: turn.x, cy: turn.y, r, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 3, 'data-mirror-handle': 'turn', ...NS }, parent);
+  el('rect', { x: move.x - r, y: move.y - r, width: r * 2, height: r * 2, rx: 3 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-mirror-handle': 'move', ...NS }, parent);
 }
 /** an axis angle from a pointer vector (scope-local), snapped to 0 / 45 / 90 within 8 degrees (shift: 15 degree steps) */
 function axisAngle(v, mirror, ev) {
@@ -1132,7 +1151,7 @@ function renderGuides() {
 let activeHandles = [];
 let handlePointer = null;
 function handleAt(pos, ev) {
-  if (drawLayout?.on && ev && ev.pointerType !== 'mouse') return nearestTarget(activeHandles, pos, handleReach(ev));
+  if (drawLayout?.on && ev && ev.pointerType !== 'mouse') return nearestTarget(axisHandles, pos, grabReach(ev)) || nearestTarget(activeHandles, pos, handleReach(ev));
   const tolerance = 8 / pxPerUnit();
   return activeHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance)
     || axisHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance);
@@ -1164,8 +1183,8 @@ function penGrab(pos, ev) {
   const draft = penDraft && getNode(penDraft.s);
   const forms = draft ? [{ s: penDraft.s, n: draft }] : formCache.filter(f => f.n.shape === 'pen' && !f.n.deform?.length && !f.n.hidden && S.glyph.layers[f.l].visible !== false && inIso(f.l, f.p) && (!f.cut || cutterVisible(f.l, f.cut))).map(f => ({ s: { l: f.l, p: f.p }, n: f.n }));
   const anchors = forms.flatMap(({ s, n }) => {
-    const M = fullMatrix(s), last = n.pts.length - 1;
-    return n.pts.map((q, i) => ({ s, i, ...ap(M, q), action: !n.closed && (i === last || i === 0 && !draft) ? 'continue' : 'move' }));
+    const M = fullMatrix(s), last = n.pts.length - 1, cut = draft ? null : cutOf(s);
+    return n.pts.map((q, i) => ({ s, i, ...ap(M, q), action: !n.closed && (i === last || i === 0 && !draft) ? 'continue' : 'move' })).filter(q => !(cut?.(q) > 1e-3));
   });
   const best = nearestTarget(anchors, pos, grabReach(ev));
   if (!best || draft && best.i === 0 && draft.pts.length > 1) return null; // the first anchor of the path in progress closes it
@@ -1221,7 +1240,7 @@ function renderOverlays() {
   for (const f of formCache) {
     if (!f.fm || !f.fm.d || f.n.hidden || S.glyph.layers[f.l].visible === false) continue;
     if (!(S.iso ? inIso(f.l, f.p) : (S.show.forms || selCovers(f.l, f.p)))) continue;
-    if(!f.n.component) el('path', Object.assign({ d: f.fm.d, fill: 'none', stroke: 'var(--form)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-form': f.l + ':' + f.p.join('.') }, NS), gF);
+    if(!f.n.component) el('path', Object.assign({ d: f.fm.d, ...shownSide(f), fill: 'none', stroke: 'var(--form)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-form': f.l + ':' + f.p.join('.') }, NS), gF);
     // the mirrored / rotated images: live, dashed, never hit-tested (pointer-events: none on the group)
     for (const m of ghostMatrices(scopes, f.l, f.p)) el('path', Object.assign({ d: tfD(f.fm.d, m), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 1, 'stroke-dasharray': '1.5 2.5', opacity: .65, 'data-ghost': f.l + ':' + f.p.join('.') }, NS), gG);
   }
@@ -1251,7 +1270,7 @@ function sourceAnchorPoints() {
   const points = [];
   for (const form of leafList()) {
     if (S.glyph.layers[form.l].visible === false || !inIso(form.l, form.p)) continue;
-    points.push(...anchorPointsForNode(form.n, { l: form.l, p: form.p }));
+    const cut = cutOf(form); points.push(...anchorPointsForNode(form.n, { l: form.l, p: form.p }).filter(point => !(cut?.(point) > 1e-3)));
   }
   return points;
 }
@@ -1504,7 +1523,7 @@ function renderSelection() {
     if (s.p === null) continue;
     const n = getNode(s); if (!n) continue;
     let fm = null; try { fm = core.form(n, ancestorsOf(s)); } catch (e) {}
-    if (fm && fm.d) el('path', Object.assign({ d: fm.d, fill: 'none', stroke: n.component ? 'var(--component)' : 'var(--sel)', 'stroke-width': 1.5, ...(n.component ? {'stroke-dasharray':'10 4','data-component':n.component.id} : {}) }, NS), gS);
+    if (fm && fm.d) el('path', Object.assign({ d: fm.d, ...shownSide(s), fill: 'none', stroke: n.component ? 'var(--component)' : 'var(--sel)', 'stroke-width': 1.5, ...(n.component ? {'stroke-dasharray':'10 4','data-component':n.component.id} : {}) }, NS), gS);
   }
   renderCopies(gS, px);
   const ps = primarySel(); const n = ps && ps.p !== null && getNode(ps);
@@ -1519,6 +1538,9 @@ function renderSelection() {
     let raw = handlesFor(node, px / Math.max(1e-3, Math.sqrt(Math.abs(M[0]*M[3]-M[1]*M[2]))));
     // While drawing, only the anchors and the curve handles of the chosen one: the others would take the next stroke.
     if (drawLayout?.on && S.tool === 'pen') raw = raw.filter(h => h.kind === 'pt' && h.ai != null || h.kind === 'ctrl' && h.of === S.anchor);
+    // What the mirror cuts away has no points either; the path that is being drawn or dragged keeps all of its own.
+    const cut = drag || penDraft && same(penDraft.s, selection) ? null : cutOf(selection), gone = i => cut && node.pts?.[i] && cut(ap(M, node.pts[i])) > 1e-3;
+    if (cut) raw = raw.filter(h => !gone(h.ai ?? h.of ?? h.cornerIndex));
     for (const h of raw) {
       const d = ap(M, h), H = { ...h, x: d.x, y: d.y, M, Mi, s: selection };
       activeHandles.push(H);
@@ -1597,6 +1619,8 @@ function readoutState() {
   };
   const kind = drag?.kind, h = kind === 'handle' ? drag.h : null, last = () => ({ s: penDraft.s, i: getNode(penDraft.s).pts.length - 1 });
   if (kind === 'stroke' || kind === 'erase') return {};
+  if (kind?.startsWith('axis-')) { const a = core.axisOf(drag.sym); return { note: kind === 'axis-rot' ? `Mirror line ${a.angle}°` : `Mirror line at ${r4(a.x)}, ${r4(a.y)}` }; }
+  if (kind === 'handle' && drag.h.turns) return { note: `Mirror line ${getNode(drag.s).array?.angle || 0}°` };
   if (h?.kind === 'ctrl') lastHandle = { on: selectionKey(), s: drag.s, i: h.of, side: h.side };
   else if (drag && kind !== 'move' || lastHandle && lastHandle.on !== selectionKey()) lastHandle = null;
   if (lastHandle) { const point = world(lastHandle); if (point) return { points: [point], side: lastHandle.side }; }
@@ -2057,9 +2081,10 @@ listen(cv, 'pointermove', ev => {
   }
   if (drag.kind === 'axis-move' || drag.kind === 'axis-rot') {
     const q = ap(drag.Mi, pos), a = drag.start;
-    if (drag.kind === 'axis-move') { const q0 = ap(drag.Mi, drag.from); drag.sym.axis = { x: snapV(a.x + q.x - q0.x), y: snapV(a.y + q.y - q0.y), angle: a.angle }; }
+    if (drag.kind === 'axis-move' && drawLayout?.on) drag.sym.axis = { ...slideLine(a, lineDirection(drag.sym.mirror === 'y' ? 'y' : 'x', a.angle), q), angle: a.angle };
+    else if (drag.kind === 'axis-move') { const q0 = ap(drag.Mi, drag.from); drag.sym.axis = { x: snapV(a.x + q.x - q0.x), y: snapV(a.y + q.y - q0.y), angle: a.angle }; }
     else drag.sym.axis = { x: a.x, y: a.y, angle: axisAngle({ x: q.x - a.x, y: q.y - a.y }, drag.sym.mirror, ev) };
-    drag.moved = true; refresh(false); renderInspectorAxisOnly(); return;
+    drag.moved = true; refresh(false); renderInspectorAxisOnly(); renderReadout(); return;
   }
   if (drag.kind === 'anchor') {
     const n = getNode(drag.s); const q = ap(drag.Mi, drawPt(pos, drag.s));
@@ -2191,6 +2216,7 @@ function endDrag(ev) {
     if (!S.glyph.guides.length) delete S.glyph.guides;
     commit(); renderGuides(); renderRulers(); drag = null; return;
   }
+  if (drag.moved && (drag.kind === 'anchor' || drag.kind === 'anchors' || drag.kind === 'handle' && drag.h.ai != null)) for (const s of drag.kind === 'anchors' ? drag.starts.map(a => a.selection).filter((s, i, all) => all.findIndex(other => same(other, s)) === i) : [drag.s]) if (!S.proximityMerge) trimAtMirror(s);
   if (drag.moved || drag.kind === 'anchor') { const merged = mergeDraggedAnchors(); commit(); refresh(true); if (merged) status(`Merged ${merged} neighboring anchor pair${merged === 1 ? '' : 's'} at their average position.`); }
   drag = null; renderMergePreview();
 }
@@ -2271,6 +2297,7 @@ function finishPen(msg) {
   if (!penDraft) return;
   const n = getNode(penDraft.s);
   if (n && penDraft.turned) reversePath(n);
+  if (n?.pts.length > 1 && trimAtMirror(penDraft.s)) commit();
   if (n && n.pts.length < 2) { if (penDraft.layer && layerOf(penDraft.s)?.id === penDraft.layer && S.glyph.layers.length > 1) S.sel = [{ l: penDraft.s.l, p: null }]; del(); status('Pen path needs two anchors — removed.'); }
   else status(msg || 'Path finished — switch to Select to edit anchors and handles.');
   penDraft = null; penHover = null;penCloseHover=null;grabHover=null; refresh(true);
@@ -2335,7 +2362,7 @@ function strokeUp(ev) {
   if (ev?.type === 'pointercancel') { renderSelection(); return; }
   if (!d.begun) { strokeTap(d, ev); return; }
   const before = clone(S.glyph), done = { new: newStroke, continue: continueStroke, reshape: reshapeStroke }[d.mode](d);
-  if (done) { commit(); refresh(true); } else { S.glyph = before; S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
+  if (done) { if (S.sel.length === 1) trimAtMirror(S.sel[0]); commit(); refresh(true); } else { S.glyph = before; S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
 }
 const getNodeOrNull = s => { try { return getNode(s); } catch { return null; } };
 /** a tap takes hold of an anchor, places the next point, or selects the line under it; on a line that is selected it adds an anchor */
@@ -2772,6 +2799,7 @@ function openCanvasMenu(event) {
     }
     menuAction('Delete selected anchors','delete',()=>{if(!deleteSelectedAnchors())deleteAnchor();});
   } else if(S.sel.length) {
+    if(flattenTargets().length)menuAction('Flatten','path',flattenSelection);
     menuAction('Duplicate','duplicate',duplicate);menuAction('Delete selected objects','delete',del);
     if(node?.children)groupMenu(selection,node);
     else if(node && node.shape!=='pen')menuAction('Convert to editable path','pen',()=>{const converted=core.toPen(node);if(!converted)return;if(selection.p.length)getParent(selection).children[selection.p.at(-1)]=converted;else layerOf(selection).node=converted;commit();refresh(true);});
@@ -3323,6 +3351,8 @@ function symSection(g, obj, set) {
   field(g, 'axis x', a.x, v => setAx('x', v), { key: 'axx' });
   field(g, 'axis y', a.y, v => setAx('y', v), { key: 'axy' });
   field(g, 'axis angle°', a.angle, v => setAx('angle', v), { key: 'axa', step: 1 });
+  if (sym.mirror && obj === S.glyph) field(g, 'merge points at the axis', sym.join !== false, v => { if (v) delete ensure().join; else ensure().join = false; }, { check: true });
+  if (obj === S.glyph) g.appendChild(smallBtn('Flatten symmetry', flattenMirror, 'Turns every copy into real paths'));
   if (sym.mirror) field(g, 'draw half (clip at the axis)', !!sym.half, v => { if (v) ensure().half = true; else delete ensure().half; }, { check: true });
 }
 function renderInspectorAxisOnly() {
@@ -4043,12 +4073,60 @@ function refresh(full) {
 }
 function renderLibraryThumb() { if(guidedRepair?.active){$('hdrEdited').hidden=true;$('revertBtn').disabled=true;return;} const b = LIBEL.get(S.glyph.name); if (b) { b.querySelector('.thumb').innerHTML = thumbFor(S.glyph); b.dataset.painted = '1'; } updateGlyphTags(); }
 function renderAll() { renderGrid(); refresh(true); }
-/** a left/right mirror of the whole icon draws one side; every other symmetry shows all of the drawing in each copy */
+/** a mirror of the whole icon in one direction draws one side; every other symmetry shows all of the drawing in each copy */
 function setMirror(target, mirror) {
   if (target === S.glyph) core.stopOneSided(S.glyph);
   const sym = target.symmetry; sym.mirror = mirror;
-  if (target === S.glyph && mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half) core.startOneSided(S.glyph);
+  if (target === S.glyph && (mirror === 'x' || mirror === 'y') && (sym.rotate || 1) <= 1 && !sym.half) core.startOneSided(S.glyph);
 }
+/** the mirror of the whole icon, from the draw layout's strip */
+function setIconMirror(way) { S.glyph.symmetry ||= { mirror: null, rotate: 1 }; setMirror(S.glyph, way); commit(); refresh(true); }
+const mirrorJoints = () => mirrorLine.joints(S.glyph, mirrorReach);
+function mergeAtMirror(on) {
+  const sym = S.glyph.symmetry; if (!sym?.mirror) return;
+  if (on) { delete sym.join; for (const { node, index, to } of mirrorJoints().near) { const s = locate(S.glyph, node); for (const own of [...ancestorsOf(s), node]) pinOrigin(own, core.rawBounds); Object.assign(node.pts[index], to); } } else sym.join = false;
+  commit(); refresh(true);
+}
+/** the mirror that the strip is about, the icon's or the copy's: where its line is and how far it leans */
+function mirrorAxis(of) {
+  if (of === 'icon') { const sym = S.glyph.symmetry; return sym?.mirror ? core.axisOf(sym) : null; }
+  const [s] = arrayTargets(), array = s && getNode(s).array; return array?.kind === 'mirror' ? { x: array.x, y: array.y, angle: array.angle || 0 } : null;
+}
+function straightenMirror(of) {
+  if (of === 'icon') delete S.glyph.symmetry.axis; else for (const s of arrayTargets()) { const { array } = getNode(s), center = ap(inv(parentMatrix(s)), { x: 12, y: 12 }); if (array?.kind === 'mirror') { delete array.angle; array.x = r4(center.x); array.y = r4(center.y); } }
+  commit(); refresh(true);
+}
+/** moves a line sideways to where the pointer is, on the snap grid when it stands or lies straight */
+function slideLine({ x, y }, dir, to) {
+  const n = { x: -dir.y, y: dir.x }, d = (to.x - x) * n.x + (to.y - y) * n.y; let at = { x: x + d * n.x, y: y + d * n.y };
+  if (Math.abs(n.x) > .999) at = { x: snapV(at.x), y }; else if (Math.abs(n.y) > .999) at = { x, y: snapV(at.y) }; return { x: r4(at.x), y: r4(at.y) };
+}
+/** an outline is only shown on the side of the mirror line that its shape is drawn on */
+function shownSide(s) {
+  const cut = cutOf(s); if (!cut) return {};
+  const a = core.axisOf(S.glyph.symmetry), dir = lineDirection(S.glyph.symmetry.mirror, a.angle), far = 200, past = cut({ x: a.x - dir.y, y: a.y + dir.x }) > 0, id = `mirrorSide${+past}`, n = past ? { x: dir.y, y: -dir.x } : { x: -dir.y, y: dir.x }, p = (u, v) => `${a.x + dir.x * u + n.x * v} ${a.y + dir.y * u + n.y * v}`;
+  let clip = $(id);
+  if (!clip) { clip = el('clipPath', { id, clipPathUnits: 'userSpaceOnUse' }, cv.querySelector('defs') || el('defs', {}, cv)); el('path', {}, clip); }
+  clip.firstChild.setAttribute('d', `M${p(-far, 0)}L${p(far, 0)}L${p(far, far)}L${p(-far, far)}Z`); return { 'clip-path': `url(#${id})` };
+}
+// ---------- flatten: what is drawn becomes plain paths ----------
+function flattenMirror() {
+  finishPen(); if (!flattener.flatIcon(S.glyph)) { status('Shapes that were fused cannot be flattened. Turn off their fusion first.', true); return; }
+  S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; commit(); refresh(true); status('Mirror flattened: both halves are real shapes now.');
+}
+const flattenTargets = () => arrayTargets().filter(s => canFlatten(getNode(s)));
+function flattenNodes(nodes) {
+  finishPen(); const made = [];
+  for (const node of nodes) {
+    const s = locate(S.glyph, node); if (!s) continue; for (const own of ancestorsOf(s)) pinOrigin(own, core.rawBounds);
+    const layer = layerOf(s), parent = s.p.length ? getParent(s) : null, inList = !parent || parent === layer.node && listsItems(layer), { nodes: pieces, loops } = flattener.flat(node, !inList); if (!pieces.length) continue;
+    if (parent) parent.children.splice(s.p.at(-1), 1, ...pieces); else layer.node = { op: 'union', children: pieces };
+    if (inList) flattener.separate(S.glyph, layer, loops); made.push(...pieces);
+  }
+  if (!made.length) return;
+  S.sel = made.map(node => locate(S.glyph, node)).filter(Boolean); S.iso = null; S.anchor = null; S.selectedAnchors = []; commit(); refresh(true); status('Flattened to plain paths.');
+}
+const flattenSelection = () => flattenNodes(flattenTargets().map(getNode));
 function symmetryTarget() {
   if ($('symScope').value === 'glyph') return S.glyph;
   const selected = primarySel();
@@ -4675,11 +4753,17 @@ function renderCopies(parent, px) {
     const maps = copyMaps(s).slice(1); if (!maps.length) continue;
     const { d } = core.form(getNode(s), ancestorsOf(s)); for (const map of maps) el('path', { d, transform: `matrix(${map.join(' ')})`, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 1, 'stroke-dasharray': '4 3', 'data-copy': 'true', ...NS }, parent);
   }
-  if (drawLayout?.mirrorOpen && mirrorCopy()?.way) {
-    const targets = arrayTargets(), s = targets[0], { axis, x, y } = getNode(s).array, M = parentMatrix(s), key = axis === 'y' ? 'y' : 'x', [a, z] = axis === 'y' ? [ap(M, { x: 0, y }), ap(M, { x: 24, y })] : [ap(M, { x, y: 0 }), ap(M, { x, y: 24 })];
+  if (drawLayout?.mirrorOpen === 'copy' && mirrorCopy()?.way) {
+    const targets = arrayTargets(), s = targets[0], { axis, x, y, angle = 0 } = getNode(s).array, M = parentMatrix(s), Mi = inv(M), dir = lineDirection(axis, angle), change = values => { for (const target of targets) getNode(target).array = { ...getNode(target).array, ...values }; };
+    const at = ap(M, { x, y }), along = apv(M, dir), size = Math.hypot(along.x, along.y) || 1, shown = { x: along.x / size, y: along.y / size }, [a, z] = lineEnds(at, shown);
     el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'data-mirror-line': 'true', ...NS }, parent);
-    el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
-    activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) { for (const target of targets) getNode(target).array = { ...getNode(target).array, [key]: p[key] }; } });
+    mirrorHandles(parent, at, shown, px, ([turn, move]) => activeHandles.push(
+      { ...turn, kind: 'array', turns: true, s, Mi, set(node, start, p, ev) { change({ angle: axisAngle({ x: p.x - x, y: p.y - y }, axis, ev) }); } },
+      { ...move, kind: 'array', s, Mi, set(node, start, p) { change(slideLine({ x, y }, dir, p)); } }));
+  }
+  if (drawLayout?.mirrorOpen === 'icon' && S.glyph.symmetry?.mirror) {
+    const { merged, apart, near } = mirrorJoints();
+    for (const [kind, points] of [['merged', merged], ['apart', [...apart, ...near]]]) for (const { x, y } of points) el('circle', { cx: x, cy: y, r: 6 * px, fill: kind === 'merged' ? 'var(--sel)' : 'var(--canvas-bg)', stroke: kind === 'merged' ? 'var(--canvas-bg)' : 'var(--sel)', 'stroke-width': 2, 'data-joint': kind, ...NS }, parent);
   }
   if (!drawLayout?.arrayOpen) return;
   const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array; if (array?.kind !== 'row') return;
@@ -4824,7 +4908,9 @@ function editPicture(reference) {
 }
 const layerActions = {
   chip: chipState, setChip: changeChip,
-  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => renderSelection(), mirrorCopy, setMirrorCopy, detach: detachCopies,
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, mirrorCopy, setMirrorCopy, detach: detachCopies,
+  setIconMirror, mirrorJoints, mergeAtMirror, mirrorAxis, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
+  mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
   corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
@@ -5000,7 +5086,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
   undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
   tool: setTool, drafting: () => !!penDraft, finish: finishPen,
-  mirror: () => toggleMirror(S.glyph, 'x'), paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
+  paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
     paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); uprightCanvas(); }, notice: message => status(message, true),
     place: placePicture, editable: editPicture,
     remove() { delete S.glyph.referenceImage; delete S.glyph.redrawReference?.hidden; commit(); refresh(true); },

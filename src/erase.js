@@ -100,8 +100,8 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   /** with a one-sided mirror: the part of a shape beyond the middle does not show, so a piece of it must not either */
   function settle(unit) {
     const sym = glyph.symmetry, side = unit.layer.symmetry === false || unit.node.array ? null : core.oneSide(sym); if (!side) return () => {};
-    const axis = core.axisOf(sym), place = unit.places[0], sign = side === 'left' ? 1 : -1;
-    const middle = pen => { const path = pathOf(pen); path.transform(place); path.rotate(-(axis.angle || 0), [axis.x, axis.y]); return (path.bounds.center.x - axis.x) * sign; };
+    const axis = core.axisOf(sym), place = unit.places[0];
+    const middle = pen => { const path = pathOf(pen); path.transform(place); path.rotate(-(axis.angle || 0), [axis.x, axis.y]); return core.pastMirror({ ...sym, axis: { ...axis, angle: 0 } }, path.bounds.center); };
     if (!unit.node.beforeMirror && middle(unit.pen) > 1e-3) {
       // It is shown folded over; the pieces are taken from where it shows.
       const fold = place.inverted().append(matrix(core.symmetryMatrices(sym)[1])).append(place), at = p => fold.transform(new paper.Point(p.x, p.y)), zero = fold.transform(new paper.Point(0, 0));

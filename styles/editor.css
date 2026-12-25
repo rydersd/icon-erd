@@ -615,7 +615,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-sizes.light { background: var(--tile-light-bg); color: var(--tile-light-fg); }
 .draw-sizes.dark { background: var(--tile-dark-bg); color: var(--tile-dark-fg); }
 .draw-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-.draw-selection [data-draw="group"] { flex: 1 0 100%; border-top: 1px solid var(--border); border-radius: 0; }
+.draw-selection :is([data-draw="group"], [data-draw="flatten"]) { flex: 1 0 100%; border-top: 1px solid var(--border); border-radius: 0; }
 .draw-selection :is(button, output)[hidden] { display: none; }
 .draw-selection [data-draw="corner"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .draw-selection [data-draw="corner"][aria-pressed="true"] { background: var(--panel-2); font-weight: 600; }
@@ -633,6 +633,13 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-array .spacer { flex: 1; }
 .draw-array [hidden] { display: none; }
 #drawMirrorHint { min-width: 0; color: var(--text-2); }
+.draw-two button { display: grid; align-content: center; justify-items: center; line-height: 1.2; white-space: nowrap; }
+.draw-two b { font-weight: inherit; }
+.draw-two small { color: var(--text-2); font-size: 11px; font-weight: 400; }
+@media (max-width: 1100px) {
+  .workbench[data-layout="draw"][data-mirror-strip] > .app { padding-bottom: 116px; }
+  .workbench[data-layout="draw"] > #drawMirror:not([hidden]) { flex-wrap: wrap; align-content: center; height: 116px; }
+}
 .draw-array > button { padding: 0 8px; }
 .draw-kinds { display: flex; border-radius: 10px; background: var(--panel-2); }
 .draw-kinds button { padding: 0 8px; color: var(--text-2); }

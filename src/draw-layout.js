@@ -39,7 +39,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); paste.close(); arrayOpen = mirrorOpen = false; strip.hidden = options.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); paste.close(); arrayOpen = mirrorOpen = false; strip.hidden = options.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); root.removeAttribute('data-mirror-strip'); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
@@ -51,7 +51,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   const list = createDrawList({ root, listen, api: { ...api, current: () => S.glyph.name }, open: goTo, hold: api.holdIcon });
   const layers = createDrawLayers({ root, listen, api });
   const paste = createPasteView({ root, listen, api: { ...api.pasted, on: () => on, ready() { list.close(false); openMirror(false); closeArray(); if (layers.open) actions.layers(); api.pasted.ready(); } } });
-  let layersOf = null, arrayOpen = false, mirrorOpen = false;
+  let layersOf = null, arrayOpen = false, mirrorOpen = false; // mirrorOpen: 'icon' or 'copy', what the strip is about
   const strip = $('drawArray'), options = $('drawMirror');
   const previousIcon = icons => back(new Set(icons.map(icon => icon.name))) ?? list.neighbour(icons, -1);
 
@@ -67,21 +67,31 @@ export function createDrawLayout({ root, S, listen, api }) {
   for (const choice of chip.querySelectorAll('[data-chip]')) listen(choice, 'click', () => { list.close(false); api.setChip(choice.dataset.chip); });
   function closeArray() { arrayOpen = false; syncArray(); api.arrayView(); }
 
-  /** Mirror options, from a hold on Mirror: the whole icon, or a linked copy of the selected shape that can be detached */
+  /** The Mirror strip, for the whole icon or for a linked copy of the selected shape: direction, merging, and making it real */
   function openMirror(open) { if (open) arrayOpen = false; mirrorOpen = open; syncArray(); api.arrayView(); }
+  function tapMirror() { const on = !S.glyph.symmetry?.mirror; mirrorOpen = on && 'icon'; if (on) arrayOpen = false; api.setIconMirror(on ? 'x' : null); syncArray(); api.arrayView(); }
+  const iconWay = way => { const now = S.glyph.symmetry?.mirror || ''; return now === 'xy' ? way === 'x' ? 'y' : 'x' : now === way ? null : way; };
+  const MIRROR_SNAP = { step: .25, most: 3 }, snapTo = by => Math.max(0, Math.min(MIRROR_SNAP.most, Math.round((api.mirrorReach() + by) / MIRROR_SNAP.step) * MIRROR_SNAP.step));
+  const some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   function syncMirror() {
     options.hidden = !mirrorOpen; if (!mirrorOpen) return;
-    const copy = api.mirrorCopy(), way = copy?.way, set = (name, value, state) => { const choice = options.querySelector(`[data-mirror-${name}="${value}"]`); choice.setAttribute('aria-pressed', String(!!state)); return choice; };
-    set('of', 'icon', S.glyph.symmetry?.mirror); set('of', 'copy', way).disabled = !copy || copy.other; set('way', 'x', way === 'x'); set('way', 'y', way === 'y');
-    $('drawMirrorWay').hidden = !way; button('mirrorDetach').hidden = !way; $('drawMirrorHint').textContent = !copy ? 'Select a shape to copy it.' : copy.other ? 'This shape has an array. Turn that off first.' : '';
+    const icon = mirrorOpen === 'icon', copy = api.mirrorCopy(), way = icon ? S.glyph.symmetry?.mirror : copy?.way, set = (name, value, state) => { const choice = options.querySelector(`[data-mirror-${name}="${value}"]`); choice.setAttribute('aria-pressed', String(!!state)); return choice; };
+    for (const of of ['icon', 'copy']) set('of', of, mirrorOpen === of); for (const each of ['x', 'y']) set('way', each, way?.includes(each)).disabled = !icon && (!copy || !!copy.other);
+    const merges = icon && !!way, axis = way && api.mirrorAxis(mirrorOpen), line = axis && way.length === 1 && { off: axis.angle || Math.abs((way === 'y' ? axis.y : axis.x) - 12) > 1e-3 };
+    button('mirrorMerge').parentElement.hidden = !merges; options.querySelector('[data-step="mirrorSnap"]').hidden = !merges; button('mirrorStraight').hidden = !line?.off; button('mirrorFlatten').hidden = !way; button('mirrorDetach').hidden = icon || !way;
+    $('drawMirrorHint').textContent = icon || way ? '' : !copy ? 'Select a shape to copy it.' : copy.other ? 'This shape has an array. Turn that off first.' : '';
+    if (!merges) return;
+    const { merged, apart, near } = api.mirrorJoints(), joins = S.glyph.symmetry.join !== false, reach = api.mirrorReach(); button('mirrorMerge').setAttribute('aria-pressed', String(joins && !near.length));
+    $('drawMirrorCount').textContent = !joins ? apart.length + near.length ? `${some(apart.length + near.length, 'point')} not merged` : 'off' : near.length ? `${merged.length} merged, ${near.length} close to the line` : merged.length ? `${some(merged.length, 'point')} merged` : 'none on the line';
+    $('draw-mirrorSnap').textContent = String(+reach.toFixed(2)); button('mirrorSnapLess').disabled = !joins || reach <= 0; button('mirrorSnapMore').disabled = !joins || reach >= MIRROR_SNAP.most;
   }
-  for (const choice of options.querySelectorAll('[data-mirror-of]')) listen(choice, 'click', () => { list.close(false); if (choice.dataset.mirrorOf === 'icon') api.mirror(); else api.setMirrorCopy(api.mirrorCopy()?.way ? null : 'x'); });
-  for (const choice of options.querySelectorAll('[data-mirror-way]')) listen(choice, 'click', () => { list.close(false); api.setMirrorCopy(choice.dataset.mirrorWay); });
+  for (const choice of options.querySelectorAll('[data-mirror-of]')) listen(choice, 'click', () => { list.close(false); openMirror(choice.dataset.mirrorOf); });
+  for (const choice of options.querySelectorAll('[data-mirror-way]')) listen(choice, 'click', () => { list.close(false); const way = choice.dataset.mirrorWay; if (mirrorOpen === 'icon') api.setIconMirror(iconWay(way)); else api.setMirrorCopy(api.mirrorCopy()?.way === way ? null : way); api.arrayView(); });
   /** the strip is there while it is open and something with an array is selected */
   function syncArray() {
     syncMirror(); const own = api.array()?.array, mirrored = own?.kind === 'mirror';
     const array = arrayOpen && !mirrored ? own : null; arrayOpen = !!array; button('array').disabled = mirrored;
-    strip.hidden = !array; root.toggleAttribute('data-array', !!array || mirrorOpen); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!own && !mirrored));
+    strip.hidden = !array; root.toggleAttribute('data-array', !!array || !!mirrorOpen); root.toggleAttribute('data-mirror-strip', !!mirrorOpen); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!own && !mirrored));
     if (!array) return;
     for (const kind of strip.querySelectorAll('[data-kind]')) kind.setAttribute('aria-pressed', String(kind.dataset.kind === array.kind));
     for (const [key, { of, step, unit = '' }] of Object.entries(STEPS)) {
@@ -97,7 +107,8 @@ export function createDrawLayout({ root, S, listen, api }) {
     icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
     previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, corner: api.corner, cornerStyle: api.cornerStyle, cornerSmaller: () => api.cornerSize(-0.25), cornerLarger: () => api.cornerSize(0.25), full: () => choose('full'),
     object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'), erase: () => api.tool('erase'),
-    mirrorDetach: () => api.detach(), mirrorDone: () => openMirror(false), paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
+    mirrorDetach: () => api.detach(), mirrorDone: () => openMirror(false), mirrorMerge: () => api.mergeAtMirror(button('mirrorMerge').getAttribute('aria-pressed') !== 'true'), mirrorStraight: () => { api.straightenMirror(mirrorOpen); api.arrayView(); }, mirrorFlatten: () => { if (mirrorOpen === 'icon') api.flattenMirror(); else api.flatten(); openMirror(false); }, flatten: api.flatten,
+    mirrorSnapLess: () => { api.setMirrorReach(snapTo(-MIRROR_SNAP.step)); syncMirror(); }, mirrorSnapMore: () => { api.setMirrorReach(snapTo(MIRROR_SNAP.step)); syncMirror(); }, paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } arrayOpen = true; mirrorOpen = false; if (!api.array()?.array) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     delete: api.remove, thinner: () => api.thickness(-0.2), thicker: () => api.thickness(0.2),
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
@@ -111,10 +122,10 @@ export function createDrawLayout({ root, S, listen, api }) {
     listen(target, 'click', () => { if (done) { done = false; return; } list.close(false); tap(); });
     listen(target, 'contextmenu', event => event.preventDefault());
   }
-  // Snap: a tap switches it, holding changes the step. Mirror: a tap mirrors the icon, holding opens its options.
+  // Snap: a tap switches it, holding changes the step. Mirror: a tap mirrors the icon and opens its strip, holding only opens it.
   const changeSnap = change => { Object.assign(snap, change); useSnap(); api.grid(); };
   tapOrHold('snap', () => changeSnap({ on: !snap.on }), () => changeSnap({ on: true, step: nextSnapStep(snap.step) }));
-  tapOrHold('mirror', api.mirror, () => openMirror(true));
+  tapOrHold('mirror', tapMirror, () => openMirror(api.mirrorCopy()?.way ? 'copy' : 'icon'));
 
   listen($('drawLayoutBtn'), 'click', () => choose('draw'));
   for (const query of [fits, coarse, touch]) listen(query, 'change', update);
@@ -132,7 +143,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool);
       button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';
       press('snap', S.snap); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
-      press('mirror', S.glyph.symmetry?.mirror); press('guides', S.show.keylines);
+      press('mirror', S.glyph.symmetry?.mirror); $('drawMirrorShown').textContent = [...(S.glyph.symmetry?.mirror || '…')].join(' ').toUpperCase(); press('guides', S.show.keylines);
       const behind = api.behind(); button('original').disabled = !behind; press('original', behind?.shown); button('original').querySelector('span').textContent = behind?.name || 'Original';
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
       $('drawSelection').hidden = !picked;
@@ -140,7 +151,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */
-    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('array').hidden = !api.array();
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('flatten').hidden = !api.canFlatten(); button('array').hidden = !api.array();
       const corner = api.corners(), tagged = !!corner?.some; button('corner').hidden = !corner; button('corner').setAttribute('aria-pressed', String(!!corner?.on));
       for (const part of [button('cornerStyle'), button('cornerSmaller'), $('drawCornerSize'), button('cornerLarger')]) part.hidden = !tagged;
       if (!tagged) return;

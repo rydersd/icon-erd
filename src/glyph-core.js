@@ -530,22 +530,26 @@ export function createGlyphCore(paper) {
     for (const rg of regions) { const v = score(rg); if (v > bs + 1e-6) { bs = v; best = rg; } }
     return best;
   }
-  // One-sided mirroring: the icon is drawn on one side of a left/right mirror and the other side only ever shows its
+  // One-sided mirroring: the icon is drawn on one side of the mirror line and the other side only ever shows its
   // reflection. A form drawn mostly on the other side is folded over, and what still crosses the axis is cut there, so
   // nothing shows twice. The recipe keeps every form where it was drawn. Forms marked beforeMirror were already on the
   // other side when the mirror was turned on; they are cut away instead, and return when it is turned off.
-  function oneSide(sym) { return sym && sym.mirror === 'x' && (sym.rotate || 1) <= 1 && !sym.half && (sym.oneSided === 'left' || sym.oneSided === 'right') ? sym.oneSided : null; }
-  /** signed distance from the mirror line: negative on its left */
-  function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y)).x; }
+  const SIDES = { x: ['left', 'right'], y: ['top', 'bottom'] };
+  function oneSide(sym) { return sym && (sym.rotate || 1) <= 1 && !sym.half && SIDES[sym.mirror]?.includes(sym.oneSided) ? sym.oneSided : null; }
+  const across = sym => sym.mirror === 'y' ? 'y' : 'x', beyond = side => side === 'left' || side === 'top' ? 1 : -1;
+  /** signed distance from the mirror line: negative on its left, or above it */
+  function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y))[across(sym)]; }
   function sideRegion(sym, side) {
-    const L = 1000, r = new paper.Path.Rectangle({ point: [side === 'left' ? -L : 0, -L], size: [L, 2 * L], insert: false });
+    const L = 1000, low = beyond(side) > 0 ? -L : 0, flat = across(sym) === 'y', r = new paper.Path.Rectangle({ point: flat ? [-L, low] : [low, -L], size: flat ? [2 * L, L] : [L, 2 * L], insert: false });
     r.transform(axisFrame(sym)); return r;
   }
   /** how far the middle of a node's result is from the mirror line, or 0 when it draws nothing; space: node to glyph */
   function middleFromAxis(sym, node, space) {
     const r = evalNode(node); if (!r.closed && !r.open.length) return 0;
-    applyMatrix(r, axisFrame(sym).inverted().append(space)); return resultBounds(r).center.x;
+    applyMatrix(r, axisFrame(sym).inverted().append(space)); return resultBounds(r).center[across(sym)];
   }
+  /** with one-sided mirroring: how far a point, or the middle of a node, is into the side that is not drawn */
+  const pastMirror = (sym, point) => fromAxis(sym, point) * beyond(oneSide(sym)), middlePast = (sym, node, space) => middleFromAxis(sym, node, space) * beyond(oneSide(sym));
   /** calls visit for each form that is folded as a whole: a shape, or a group with symmetry of its own */
   function eachFold(node, space, visit, path = []) {
     if (!node || node.hidden) return node;
@@ -563,7 +567,7 @@ export function createGlyphCore(paper) {
         const { array, combine, edge, ...one } = n;
         return { op: 'union', ...(combine ? { combine } : {}), ...(edge ? { edge } : {}), children: arrayOf(n).map(place => { const next = fold(one, space.clone().append(place)); return { ...one, foldMatrix: next.foldMatrix ? place.append(next.foldMatrix) : place }; }) };
       }
-      if (n.beforeMirror || middleFromAxis(sym, n, space) * (side === 'left' ? 1 : -1) <= 1e-3) return n;
+      if (n.beforeMirror || middleFromAxis(sym, n, space) * beyond(side) <= 1e-3) return n;
       return { ...n, foldMatrix: space.inverted().append(reflection).append(space) }; // only in the evaluated copy
     };
     return eachFold(node, new paper.Matrix(), fold);
@@ -575,9 +579,9 @@ export function createGlyphCore(paper) {
       const { closed, open } = evalNode(layer.node), region = sideRegion(sym, side);
       return total + (closed ? Math.abs(closed.intersect(region).area || 0) : 0) + open.flatMap(o => clipOpen(o, region)).reduce((t, o) => t + o.length, 0);
     }, 0);
-    sym.oneSided = shown('right') > shown('left') + 1e-6 ? 'right' : 'left';
+    const [first, second] = SIDES[sym.mirror]; sym.oneSided = shown(second) > shown(first) + 1e-6 ? second : first;
     for (const layer of layers) eachFold(layer.node, new paper.Matrix(), (n, space) => {
-      if (middleFromAxis(sym, n, space) * (sym.oneSided === 'left' ? 1 : -1) > 1e-3) n.beforeMirror = true;
+      if (middlePast(sym, n, space) > 1e-3) n.beforeMirror = true;
       return n;
     });
   }
@@ -593,10 +597,8 @@ export function createGlyphCore(paper) {
     parts.forEach(q => { q.data = Object.assign({}, o.data); });
     return parts;
   }
-  function applySym(base, sym) {
-    const Ms = symMatrices(sym);
-    if (Ms.length < 2) return base;
-    let closed = base.closed, open = base.open;
+  /** the part of a drawing that is repeated: what is drawn, without what one-sided mirroring or draw-half cuts away */
+  function halfOf({ closed, open }, sym) {
     const side = oneSide(sym);
     if (side || sym.half && sym.mirror) {
       const rg = side ? sideRegion(sym, side) : halfRegion(sym, closed, open);
@@ -604,13 +606,18 @@ export function createGlyphCore(paper) {
       // A line that runs along the axis is on both sides, so it is kept whole.
       open = open.flatMap(o => side && Math.max(...o.segments.map(s => Math.abs(fromAxis(sym, s.point)))) < 1e-3 && !o.curves.some(c => c.hasHandles()) ? [o] : clipOpen(o, rg));
     }
-    const cl = [], op = [];
+    return { closed, open };
+  }
+  function applySym(base, sym) {
+    const Ms = symMatrices(sym);
+    if (Ms.length < 2) return base;
+    const { closed, open } = halfOf(base, sym), cl = [], op = [];
     for (const M of Ms) {
       if (closed && !isEmpty(closed)) { const c = closed.clone(); c.transform(M); cl.push(c); }
       for (const o of open) { const c = o.clone(); c.transform(M); c.data.cap = o.data.cap; op.push(c); }
     }
-    const u = uniteAll(cl);
-    return { closed: u && !isEmpty(u) ? u : null, open: joinOpen(dedupeOpen(op)) };
+    const u = uniteAll(cl), lines = dedupeOpen(op);
+    return { closed: u && !isEmpty(u) ? u : null, open: sym.join === false ? lines : joinOpen(lines) };
   }
   // ---------- editing helpers: shape -> pen, insert an anchor on a segment ----------
   const r4 = v => Math.round(v * 10000) / 10000;
@@ -757,7 +764,7 @@ export function createGlyphCore(paper) {
       }
     }
     if (useSym && glyph.symmetry && symmetryGroup(glyph.symmetry).length > 1) ({ closed, open } = applySym(base, glyph.symmetry));
-    open = joinOpen(open);
+    if (!(useSym && glyph.symmetry?.mirror && glyph.symmetry.join === false)) open = joinOpen(open); // its halves stay apart
     if (rounds && open.length) {
       const copies = points => layer.symmetry === false ? points : points.flatMap(point => symMatrices(glyph.symmetry).map(matrix => matrix.transform(point)));
       const policy = radiusAt(rounding, copies(excluded), copies(tagged), corner); open = open.map(path => filletCurves(path, policy));
@@ -918,5 +925,5 @@ export function createGlyphCore(paper) {
   function scaleD(d, scale) { const cp = new paper.CompoundPath(d); cp.scale(scale, P(0,0)); return itemD(cp); }
   function translateD(d, dx, dy) { const cp = new paper.CompoundPath(d); cp.translate(P(dx, dy)); return itemD(cp); }
 
-  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
+  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, pastMirror, middlePast, eachFold, foldNode, halfOf, evalLayer, cornerPoints, symMatrices, spaceOf: node => new paper.Matrix(...nodeMatrix(node)), toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
 }

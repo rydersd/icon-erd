@@ -55,7 +55,7 @@ export function DrawLayout() {
       <Tool action="erase" label="Erase" />
       <hr />
       <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
-      <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for a mirrored copy of the selected shape"><Icon name="mirror" /><span>Mirror</span><small aria-hidden="true">…</small></button>
+      <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for its options"><Icon name="mirror" /><span>Mirror</span><small id="drawMirrorShown" aria-hidden="true">…</small></button>
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
       <Tool action="original" label="Original" />
       <Tool action="guides" label="Guides" />
@@ -79,6 +79,7 @@ export function DrawLayout() {
         <Bar action="cornerLarger" label="Larger corner" icon="thicker" />
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>
+        <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
       </div>
     </div>
     <div className="draw-chip" id="drawChip" role="group" aria-label="What the new shape does" hidden>
@@ -102,12 +103,16 @@ export function DrawLayout() {
         <button type="button" data-mirror-of="icon" aria-pressed="false">Whole icon</button>
         <button type="button" data-mirror-of="copy" aria-pressed="false">Copy of shape</button>
       </div>
-      <div className="draw-kinds" id="drawMirrorWay" role="group" aria-label="Direction of the copy">
-        <button type="button" data-mirror-way="x" aria-pressed="false">Left to right</button>
-        <button type="button" data-mirror-way="y" aria-pressed="false">Top to bottom</button>
+      <div className="draw-kinds draw-two" role="group" aria-label="Direction">
+        <button type="button" data-mirror-way="x" aria-label="X: left and right" aria-pressed="false"><b>X</b><small>left, right</small></button>
+        <button type="button" data-mirror-way="y" aria-label="Y: top and bottom" aria-pressed="false"><b>Y</b><small>top, bottom</small></button>
       </div>
+      <div className="draw-kinds draw-two"><button type="button" data-draw="mirrorMerge" aria-label="Merge points" aria-describedby="drawMirrorCount" aria-pressed="false"><b>Merge points</b><small id="drawMirrorCount" /></button></div>
+      <Step value="mirrorSnap" label="Snap distance" />
       <span id="drawMirrorHint" />
       <span className="spacer" />
+      <button type="button" data-draw="mirrorStraight">Straighten</button>
+      <button type="button" data-draw="mirrorFlatten">Flatten</button>
       <button type="button" data-draw="mirrorDetach">Detach</button>
       <button type="button" data-draw="mirrorDone">Done</button>
     </div>

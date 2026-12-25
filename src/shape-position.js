@@ -40,7 +40,7 @@ export function createPositioner(core, paper) {
   function under(glyph, node) {
     const at = locate(glyph, node); let shape = closedAt(node, spaceOf(glyph, at)); if (!shape) return null;
     const side = glyph.layers[at.l].symmetry === false ? null : core.oneSide(glyph.symmetry);
-    if (side) { const axis = core.axisOf(glyph.symmetry), turned = shape.clone(); turned.rotate(-axis.angle, [axis.x, axis.y]); if ((turned.bounds.center.x - axis.x) * (side === 'left' ? 1 : -1) > 1e-3) shape.transform(matrix(core.symmetryMatrices(glyph.symmetry)[1])); }
+    if (side) { const axis = core.axisOf(glyph.symmetry), turned = shape.clone(); turned.rotate(-axis.angle, [axis.x, axis.y]); if (core.pastMirror({ ...glyph.symmetry, axis: { ...axis, angle: 0 } }, turned.bounds.center) > 1e-3) shape.transform(matrix(core.symmetryMatrices(glyph.symmetry)[1])); }
     for (let l = glyph.layers.length - 1; l >= 0; l--) {
       const layer = glyph.layers[l]; if (layer.visible === false || (layer.paint || 'stroke') === 'stroke' || layer.node?.hidden) continue;
       for (const item of itemsOf(layer).toReversed()) { if (item === node || item.hidden) continue; const does = relation(shape, closedAt(item, spaceOf(glyph, locate(glyph, item)))); if (does) return { item, does }; }

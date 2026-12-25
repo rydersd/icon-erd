@@ -43,7 +43,7 @@ export function createDrawLayers({ root, listen, api }) {
   function options(row, depth) {
     const el = document.createElement('div'); el.className = 'draw-more'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Options for ${row.name}`); el.style.setProperty('--depth', depth);
     const boolean = make('boolean', 'Boolean', '<span>Boolean</span><i></i>', { role: 'switch', 'aria-checked': row.boolean }), ungroup = make('ungroup', 'Ungroup', '<span>Ungroup</span>');
-    el.append(boolean, ungroup); return el;
+    el.append(boolean, ungroup); if (api.canFlattenRow(row)) el.append(make('flatten', 'Flatten', '<span>Flatten</span>')); return el;
   }
   function render() {
     if (panel.hidden || dragging || naming) return;
@@ -94,6 +94,7 @@ export function createDrawLayers({ root, listen, api }) {
     more: ({ row }) => { more = more === identity(row) ? null : identity(row); render(); },
     boolean: ({ row }) => { const now = api.boolean(row, !row.boolean); if (now) { more = now; focus = { key: now, action: 'boolean' }; } render(); },
     ungroup: ({ row }) => { more = null; api.ungroup(row); render(); },
+    flatten: ({ row }) => { more = null; api.flattenRow(row); render(); },
   };
   listen(list, 'click', event => {
     const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more'));
