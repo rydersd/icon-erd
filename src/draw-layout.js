@@ -167,7 +167,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       const area = api.areaShape(); press('area', S.tool === 'area'); button('area').querySelector('span').textContent = area === 'lasso' ? 'Lasso' : 'Marquee'; button('area').dataset.shape = area;
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
       const edges = api.edges.count(); $('drawSelection').hidden = !picked; $('drawSelection').toggleAttribute('data-edges', edges > 0); $('drawEdges').hidden = !edges; button('parallel').disabled = edges < 2;
-      button('delete').querySelector('span').textContent = edges ? edges > 1 ? 'Delete edges' : 'Delete edge' : 'Delete'; $('drawEdgeNote').textContent = !edges ? '' : api.edges.note() || (edges > 1 ? 'The ringed edge stays.' : 'Tap a second edge to compare them.');
+      button('delete').querySelector('span').textContent = edges ? edges > 1 ? 'Delete edges' : 'Delete edge' : 'Delete'; $('drawEdgeNote').textContent = !edges ? '' : api.edges.note() || (edges > 1 ? 'The ringed edge stays. Drag an end to extend them.' : 'Drag an end to extend it, or tap a second edge.');
       // Filled artwork has no line. The slider keeps the pointer while it is dragged.
       $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 4, limit: 8 });
     },

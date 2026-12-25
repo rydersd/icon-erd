@@ -68,6 +68,29 @@ export function makeSquare(edges) {
   return { changed, ends: sides.filter(other => Math.abs(cross(other, side)) < .002).length, of: sides.length };
 }
 
+const SHORTEST = .1, SAME_WAY = Math.SQRT1_2;
+/** an end of an edge that is pulled: where it is, the way the edge goes on there, and how far back it can go before the edge would turn over */
+function pullOf({ node, index, M, end }) {
+  const { a, b, out, in: into } = edgeLine({ node, index, M }), [from, own, far, start] = end ? [b, into, out, a] : [a, out, into, b];
+  const way = [own, far, start].map(p => unit(minus(from, p))).find(Boolean); return way && { node, index, M, end, from, way, least: Math.min(0, SHORTEST - dot(minus(from, size(minus(from, own)) > 1e-6 ? start : size(minus(from, far)) > 1e-6 ? far : start), way)) };
+}
+/** the pulled end, then those of the other edges that face the same way and go with it; a point goes once, and no edge moves as a whole */
+export function pulledWith(edge, others) {
+  const first = pullOf(edge); if (!first) return []; const pulled = [first], taken = new Map([[edge.node, new Set(edgeEnds(edge.node, edge.index))]]);
+  for (const other of others) {
+    if (other.node === edge.node && other.index === edge.index) continue;
+    const [best] = [0, 1].map(end => pullOf({ ...other, end })).filter(Boolean).sort((a, b) => dot(b.way, first.way) - dot(a.way, first.way)); if (!best || dot(best.way, first.way) < SAME_WAY) continue;
+    const ends = edgeEnds(other.node, other.index), used = taken.get(other.node) || new Set(); if (used.has(ends[best.end])) continue; pulled.push(best); taken.set(other.node, new Set([...used, ...ends]));
+  }
+  return pulled;
+}
+/** moves the pulled ends `by` further than where they began, each along its own edge; returns how far they went */
+export function extend(pulled, by) {
+  by = Math.max(by, ...pulled.map(({ least }) => least));
+  for (const { node, index, M, end, from, way } of pulled) { const p = at(inverse(M), plus(from, way, by)), point = node.pts[edgeEnds(node, index)[end]]; point.x = r4(p.x); point.y = r4(p.y); }
+  return by;
+}
+
 /** the paths that are left when these edges are gone; a single point is no path */
 export function withoutEdges(node, indexes) {
   const gone = new Set(indexes), n = node.pts.length, { pts, roundingAnchors, ...rest } = node, start = node.closed ? (Math.min(...gone) + 1) % n : 0, runs = [[]];

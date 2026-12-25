@@ -17,7 +17,7 @@ export function pointReadout({ points = [], side = null, moved = null, radius = 
   if (radius != null) return [['Corner radius', unit(radius)]];
   if (!points.length) return [];
   const travel = moved ? [['Moved', `${unit(moved.x)}, ${unit(moved.y)}`]] : [], [point] = points;
-  if (edges) return [[edges.count === 1 ? 'Edge' : `${edges.count} edges`, ''], ...(edges.length != null ? [['Length', unit(edges.length)], ['Angle', `${edges.angle.toFixed(1)}°`]] : edges.between != null ? [['Between', `${edges.between.toFixed(1)}°`]] : []), ...travel];
+  if (edges) return [[edges.count === 1 ? 'Edge' : `${edges.count} edges`, ''], ...(edges.length != null ? [['Length', unit(edges.length)], ['Angle', `${edges.angle.toFixed(1)}°`]] : edges.between != null ? [['Between', `${edges.between.toFixed(1)}°`]] : []), ...(edges.by != null ? [[edges.by < 0 ? 'Shorter' : 'Longer', unit(Math.abs(edges.by))]] : []), ...travel];
   if (points.length > 1) return [[`${points.length} points`, ''], ...travel];
   if (side && point[side]) return [['Angle', degrees(point[side])], ['Length', unit(Math.hypot(point[side].x, point[side].y))], ['Handle', `${unit(point[side].x)}, ${unit(point[side].y)}`]];
   const handles = moved ? travel : ['in', 'out'].filter(end => point[end]).map(end => [end === 'in' ? 'In' : 'Out', degrees(point[end])]);

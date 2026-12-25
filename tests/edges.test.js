@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { between, edgeLine, makeParallel, makeSquare, withoutEdges } from '../src/edges.js';
+import { between, edgeLine, extend, makeParallel, makeSquare, pulledWith, withoutEdges } from '../src/edges.js';
 
 const ONE = [1, 0, 0, 1, 0, 0], pen = (pts, closed = false) => ({ shape: 'pen', name: 'path', closed, pts: pts.map(([x, y, more]) => ({ x, y, ...more })) }), edge = (node, index, M = ONE) => ({ node, index, M });
 const near = (a, b, by = 2e-3) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`), place = (node, i, [x, y]) => { near(node.pts[i].x, x); near(node.pts[i].y, y); };
@@ -37,4 +37,19 @@ test('without an edge a closed path opens, an open one is divided, and single po
   const box = { ...pen([[0, 0], [10, 0], [10, 10], [0, 10]], true), roundingAnchors: [0, 2] }, [open] = withoutEdges(box, [1]); assert.equal(open.closed, false); assert.deepEqual(open.pts.map(({ x, y }) => [x, y]), [[10, 10], [0, 10], [0, 0], [10, 0]]); assert.deepEqual(open.roundingAnchors, [2]); assert.equal(open.name, 'path');
   assert.deepEqual(withoutEdges(box, [0, 2]).map(({ name, pts }) => [name, pts.map(({ x, y }) => [x, y])]), [['path 1', [[10, 0], [10, 10]]], ['path 2', [[0, 10], [0, 0]]]]);
   const line = pen([[0, 0, { out: [1, 1] }], [5, 0, { in: [-1, 1] }], [9, 0], [12, 0]]); assert.deepEqual(withoutEdges(line, [0]).map(({ pts }) => pts), [[{ x: 5, y: 0 }, { x: 9, y: 0 }, { x: 12, y: 0 }]]); assert.equal(withoutEdges(line, [1]).length, 2); assert.deepEqual(withoutEdges(pen([[0, 0], [5, 0]]), [0]), []);
+});
+test('an end goes along the line of its edge, and the other end stays', () => {
+  const node = pen([[8, 6], [9, 10], [14, 10]]), pulled = pulledWith({ ...edge(node, 0), end: 0 }, []); assert.equal(pulled.length, 1); near(pulled[0].way.x, -1 / Math.hypot(1, 4)); assert.equal(extend(pulled, Math.hypot(1, 4)), Math.hypot(1, 4)); place(node, 0, [7, 2]); place(node, 1, [9, 10]); near(edgeLine(edge(node, 0)).angle, 104.04, .01);
+  extend(pulled, 0); place(node, 0, [8, 6]); const by = extend(pulled, -50); near(by, .1 - Math.hypot(1, 4)); assert.ok(node.pts[0].y < 10 && node.pts[0].y > 9.8);
+});
+test('sides that face the same way go together, so the end between them stays square', () => {
+  const node = pen([[8, 6], [10, 14], [14.5, 14.5], [12.5, 6]]); makeParallel([edge(node, 0), edge(node, 2)]); makeSquare([edge(node, 1)]); const sides = [edge(node, 0), edge(node, 2)], lengths = sides.map(e => edgeLine(e).length);
+  extend(pulledWith({ ...sides[0], end: 1 }, sides), 2); sides.forEach((e, i) => near(edgeLine(e).length, lengths[i] + 2)); near(between(edge(node, 0), edge(node, 1)), 90, .02); place(node, 0, [8, 6]); place(node, 3, [12.5, 6]);
+  const box = pen([[4, 4], [10, 4], [10, 10], [4, 10]], true), all = [0, 1, 2, 3].map(i => edge(box, i)); extend(pulledWith({ ...all[0], end: 1 }, all), 3); assert.deepEqual(box.pts.map(({ x, y }) => [x, y]), [[4, 4], [13, 4], [13, 10], [4, 10]]);
+  const line = pen([[2, 2], [5, 2], [9, 2]]), both = [edge(line, 0), edge(line, 1)]; extend(pulledWith({ ...both[1], end: 1 }, both), 1); assert.deepEqual(line.pts.map(({ x }) => x), [2, 5, 10]);
+});
+test('a curve goes on in the direction it has at its end, and a turned path as it looks', () => {
+  const curve = pen([[2, 10, { out: [0, -4] }], [8, 4, { in: [-3, 0] }]]); extend(pulledWith({ ...edge(curve, 0), end: 1 }, []), 2); place(curve, 1, [10, 4]); assert.deepEqual(curve.pts[1].in, [-3, 0]);
+  const half = pen([[2, 10, { out: [0, -4] }], [5, 2]]), was = Math.atan2(2 - 6, 5 - 2); extend(pulledWith({ ...edge(half, 0), end: 1 }, []), 5); place(half, 1, [8, -2]); near(Math.atan2(half.pts[1].y - 6, half.pts[1].x - 2), was);
+  const M = [0, 2, -2, 0, 5, 5], turned = pen([[1, 1], [4, 1]]); extend(pulledWith({ ...edge(turned, 0, M), end: 1 }, []), 2); place(turned, 1, [5, 1]);
 });
