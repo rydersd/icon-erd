@@ -34,6 +34,9 @@ const Step = ({ value, label }) => <div className="draw-step" data-step={value}>
   <button type="button" data-draw={`${value}More`} aria-label={`More: ${label}`}><Icon name="thicker" /></button>
 </div>;
 
+const Number = ({ name, label }) => <input type="text" inputMode="decimal" autoComplete="off" enterKeyHint="done" data-point={name} aria-label={label} />;
+const Kind = () => ['Corner', 'Smooth'].map(name => <button key={name} type="button" data-point-kind-of={name.toLowerCase()} aria-label={`${name} point`} aria-pressed="false">{name}</button>);
+
 export function DrawLayout() {
   return <>
     <div className="draw-top" role="group" aria-label="Icon">
@@ -42,9 +45,19 @@ export function DrawLayout() {
       <button type="button" className="draw-title" data-draw="title" aria-haspopup="dialog"><b id="drawName" /><small id="drawCount" /></button>
       <Bar action="next" label="Next icon" />
       <span id="drawSave" role="alert" hidden />
-      <span className="spacer"><output className="point-readout" aria-label="Point" aria-live="off" hidden /></span>
-      <Bar action="undo" label="Undo" />
-      <Bar action="redo" label="Redo" />
+      <span className="spacer" />
+      <div className="draw-point" id="drawPoint" role="group" aria-label="Point" data-empty="">
+        <small className="draw-point-hint">Select a point to see its numbers.</small>
+        <output className="point-readout" aria-live="off" hidden />
+        <span className="draw-numbers" hidden>
+          <label><small>X</small><Number name="x" label="X" /></label><label><small>Y</small><Number name="y" label="Y" /></label>
+          {['In', 'Out'].map(side => <span key={side} data-side={side.toLowerCase()}><small>{side}</small><Number name={`${side.toLowerCase()}.angle`} label={`${side} angle`} /><small aria-hidden="true">°</small><Number name={`${side.toLowerCase()}.length`} label={`${side} length`} /></span>)}
+        </span>
+        <span className="draw-corner-kind" hidden><Kind /></span>
+        <label className="draw-tenth" hidden><input type="checkbox" /> Snap 0.1</label>
+      </div>
+      <button type="button" data-draw="undo" aria-label="Undo" title="Or tap with two fingers"><Icon name="undo" /><span>Undo</span></button>
+      <button type="button" data-draw="redo" aria-label="Redo" title="Or tap with three fingers"><Icon name="redo" /><span>Redo</span></button>
       <button type="button" data-draw="full">All tools</button>
       <button type="button" data-draw="layers" aria-label="Layers" aria-expanded="false" aria-controls="drawLayers"><Icon name="layers" /></button>
     </div>
@@ -81,6 +94,13 @@ export function DrawLayout() {
         <button type="button" data-draw="group" hidden>Group</button>
         <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
       </div>
+    </div>
+    <div className="point-options" id="pointOptions" role="dialog" aria-label="Point options" hidden>
+      <div className="point-choice"><Kind /></div>
+      <div className="point-choice point-shape">{['Sharp', 'Round', 'Chamfer'].map(name => <button key={name} type="button" data-option={name.toLowerCase()} aria-pressed="false">{name}</button>)}</div>
+      <div className="point-size"><small>Size, all corners</small><button type="button" data-option="smaller" aria-label="Smaller corners"><Icon name="thinner" /></button><output /><button type="button" data-option="larger" aria-label="Larger corners"><Icon name="thicker" /></button></div>
+      <button type="button" data-option="handles">Remove handles</button>
+      <button type="button" data-option="delete" className="danger">Delete point</button>
     </div>
     <div className="draw-chip" id="drawChip" role="group" aria-label="What the new shape does" hidden>
       <button type="button" data-chip="join" aria-pressed="false">Join</button>

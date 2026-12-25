@@ -567,8 +567,8 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 @media (pointer: coarse) { #modeHint { display: none; } }
 
 /* iPad draw layout: a tool rail, a top bar and the canvas. Every control is at least 44 px; the desktop panels stay mounted but hidden. */
-.draw-top, .draw-rail, .draw-dock, .draw-fit, .draw-list, .draw-scrim, .draw-layers, .draw-array, .draw-chip, .draw-pasteart, .draw-pastehere, .draw-pixels, #gKeyOver { display: none; }
-.workbench[data-layout="draw"] { grid-template: "top top top" 52px "rail stage dock" minmax(0, 1fr) / 72px minmax(0, 1fr) 192px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.draw-top, .draw-rail, .draw-dock, .draw-fit, .draw-list, .draw-scrim, .draw-layers, .draw-array, .draw-chip, .point-options, .draw-pasteart, .draw-pastehere, .draw-pixels, #gKeyOver { display: none; }
+.workbench[data-layout="draw"] { --draw-top: 52px; grid-template: "top top top" var(--draw-top) "rail stage dock" minmax(0, 1fr) / 72px minmax(0, 1fr) 192px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .workbench[data-layout="draw"] > header.bar, .workbench[data-layout="draw"] .app > :not(.col-centre), .workbench[data-layout="draw"] :is(.canvas-tools, .iso-bar, .hint-line, .ruler, .ruler-corner, .point-coordinate) { display: none !important; }
 .workbench[data-layout="draw"] > .app { grid-area: stage; display: block; min-width: 0; min-height: 0; padding: 0; }
 .workbench[data-layout="draw"] .col-centre { height: 100%; display: flex; position: relative; }
@@ -593,8 +593,49 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-title b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .draw-title small { flex: none; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 #drawSave { color: var(--danger); font-size: 13px; white-space: nowrap; }
-.draw-top .spacer { flex: 1; display: flex; justify-content: center; min-width: 0; }
-.draw-top:has(.point-readout:not([hidden])) .spacer { flex: 1 0 auto; }
+.draw-top .spacer { flex: 1; min-width: 0; }
+/* The info bar: beside the title on a wide screen, otherwise a row of its own that is always there, so nothing moves when a point is selected. */
+.draw-point { display: flex; flex: none; align-items: center; justify-content: center; gap: 12px; height: 44px; font-size: 13px; white-space: nowrap; }
+.draw-top > .draw-point + button { margin-left: auto; }
+.draw-point [hidden], .draw-point:not([data-empty]) .draw-point-hint { display: none; }
+.draw-point small { color: var(--text-2); font-size: 11px; }
+.draw-point .point-readout { border: 0; padding: 0; background: none; }
+.draw-numbers, .draw-numbers > *, .draw-tenth, .draw-corner-kind { display: flex; align-items: center; gap: 4px; }
+.draw-numbers { gap: 8px; }
+@media (max-width: 1299px) { .draw-point { gap: 8px; } .draw-numbers { gap: 6px; } .draw-numbers, .draw-numbers > *, .draw-tenth { gap: 3px; } }
+.draw-numbers input { width: 54px; height: 40px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; -webkit-user-select: text; user-select: text; }
+.draw-numbers input:disabled { opacity: .35; }
+.draw-numbers [data-active] input { border-color: var(--sel); }
+.draw-corner-kind, .point-choice { gap: 0; border: 1px solid var(--border-strong); border-radius: 10px; }
+.draw-top .draw-corner-kind button { height: 40px; min-width: 60px; padding: 0 6px; font-size: 13px; }
+:is(.draw-corner-kind, .point-choice) button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.draw-tenth { height: 44px; font-size: 13px; touch-action: manipulation; }
+.draw-tenth input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.draw-top :is([data-draw="undo"], [data-draw="redo"]) { flex: none; width: 48px; padding: 2px 0 0; font-size: 11px; line-height: 1.2; }
+.draw-top :is([data-draw="undo"], [data-draw="redo"]) svg { width: 22px; height: 22px; }
+.draw-top :is([data-draw="undo"], [data-draw="redo"]) span { display: block; }
+.draw-top [data-flash] { animation: draw-flash .45s ease-out; }
+@keyframes draw-flash { from { background: var(--accent); } }
+.workbench[data-layout="draw"] > .point-options:not([hidden]) { display: grid; gap: 6px; position: absolute; z-index: 5; width: 232px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 8px 28px rgb(0 0 0 / .22); font-size: 14px; }
+.point-options [hidden] { display: none !important; }
+.point-options button { min-width: 44px; height: 44px; border: 0; border-radius: 9px; background: none; color: inherit; touch-action: manipulation; }
+.point-options button:active { background: var(--panel-2); }
+.point-options button:disabled { opacity: .35; }
+.point-options > button { text-align: left; padding: 0 10px; }
+.point-options .danger { color: var(--danger); }
+.point-choice { display: flex; }
+.point-choice button { flex: 1; }
+.point-size { display: flex; align-items: center; }
+.point-size small { flex: 1; padding-left: 10px; color: var(--text-2); font-size: 12px; }
+.point-size output { min-width: 32px; text-align: center; font-variant-numeric: tabular-nums; }
+.point-options svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+@media (min-width: 1180px) { .draw-point-hint { display: none; } }
+@media (max-width: 1179px) {
+  .workbench[data-layout="draw"]:not([data-paste]) { --draw-top: 100px; }
+  .workbench[data-layout="draw"] > .draw-top:not(.draw-pastebar) { position: relative; align-items: flex-start; padding-top: 4px; }
+  #drawSave { line-height: 44px; }
+  .draw-point { position: absolute; left: 8px; right: 8px; bottom: 4px; }
+}
 .draw-top [data-draw="full"] { padding: 0 12px; white-space: nowrap; }
 .draw-top button[aria-expanded="true"] { background: var(--panel-2); }
 .draw-rail button { position: relative; width: 64px; height: 54px; border-radius: 12px; color: var(--text-2); font-size: 11px; }
@@ -692,7 +733,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-list .draw-picture svg { width: 48px; height: 48px; }
 .draw-tiles span { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .draw-tiles small { color: var(--text-2); font-size: 11px; }
-.workbench[data-layout="draw"][data-layers] { grid-template: "top top top" 52px "rail stage dock" max-content "rail stage layers" minmax(0, 1fr) / 72px minmax(0, 1fr) 344px; }
+.workbench[data-layout="draw"][data-layers] { grid-template: "top top top" var(--draw-top) "rail stage dock" max-content "rail stage layers" minmax(0, 1fr) / 72px minmax(0, 1fr) 344px; }
 .workbench[data-layout="draw"] > .draw-layers:not([hidden]) { grid-area: layers; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
 .draw-layers header { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 4px 14px; }
 .draw-layers h2 { margin: 0; font-size: 15px; font-weight: 600; }
@@ -728,7 +769,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 /* Paste: the picture over the dimmed icon, and the pixel view in place of the dock */
 .workbench[data-layout="draw"][data-paste] { grid-template-columns: 72px minmax(0, 1fr) 280px; }
 .workbench[data-layout="draw"][data-paste] #canvas { opacity: .18; }
-.workbench[data-layout="draw"][data-paste] > :is(.draw-top:not(.draw-pastebar), .draw-dock, .draw-fit, .draw-chip) { display: none; }
+.workbench[data-layout="draw"][data-paste] > :is(.draw-top:not(.draw-pastebar), .draw-dock, .draw-fit, .draw-chip, .point-options) { display: none; }
 .workbench[data-layout="draw"] > .draw-pastebar[hidden] { display: none; }
 .draw-pastebar button { padding: 0 14px; font-size: 15px; } .draw-pastebar .main { background: var(--text); color: var(--bg); font-weight: 600; } .draw-pastebar [hidden] { display: none; }
 .draw-rail button:disabled, .workbench[data-paste] .draw-rail button:not([data-draw="paste"]) { opacity: .35; }
@@ -747,12 +788,12 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 #pasteCredit { margin: 0; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .draw-row svg, .draw-more i, .draw-more i::after { transition: none !important; } }
 @media (orientation: portrait) {
-  .workbench[data-layout="draw"] { grid-template: "top top" 52px "rail dock" 142px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
+  .workbench[data-layout="draw"] { grid-template: "top top" var(--draw-top) "rail dock" 142px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
   .workbench[data-layout="draw"] > .draw-dock { flex-direction: row-reverse; align-items: flex-start; justify-content: space-between; }
-  .workbench[data-layout="draw"][data-layers] { grid-template: "top top" 52px "rail dock" 142px "rail stage" minmax(0, 1fr) "rail layers" 300px / 72px minmax(0, 1fr); }
+  .workbench[data-layout="draw"][data-layers] { grid-template: "top top" var(--draw-top) "rail dock" 142px "rail stage" minmax(0, 1fr) "rail layers" 300px / 72px minmax(0, 1fr); }
   .workbench[data-layout="draw"] > .draw-layers:not([hidden]) { border-left: 0; }
   .draw-previews { width: 176px; }
-  .workbench[data-layout="draw"][data-paste] { grid-template: "top top" 52px "rail dock" 300px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
+  .workbench[data-layout="draw"][data-paste] { grid-template: "top top" var(--draw-top) "rail dock" 300px "rail stage" minmax(0, 1fr) / 72px minmax(0, 1fr); }
   .workbench[data-layout="draw"] > .draw-pixels:not([hidden]) { flex-direction: row; align-items: flex-start; justify-content: center; gap: 24px; border-left: 0; border-bottom: 1px solid var(--border); }
   .draw-selection { justify-content: flex-start; }
   .draw-selection :is([data-draw="corner"], [data-draw="array"], [data-draw="group"]) { flex: 0 0 auto; padding: 0 12px; border-top: 0; border-radius: 10px; }

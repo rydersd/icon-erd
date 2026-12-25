@@ -3,11 +3,14 @@ import { ANGLE_STEP, SPACING_STEP, changeArray } from './array.js';
 import { createDrawLayers } from './draw-layers.js';
 import { createDrawList } from './draw-list.js';
 import { createPasteView } from './paste-view.js';
+import { createPointBar } from './point-bar.js';
 
 export const PREVIEW_SIZES = [16, 20, 24, 32];
 export const SNAP_STEPS = [1, 0.5, 0.25];
+/** the step of the info bar's checkbox; it is not one of the steps that holding Snap goes through */
+export const TENTH = 0.1;
 export const HOLD = 500;
-const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼' };
+const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '.1' };
 const TOOLS = { object: 'select', element: 'direct', draw: 'pen', erase: 'erase' };
 /** the numbers of the Array strip: which arrangements have it, its step and its unit */
 const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, angle: { of: ['row'], step: ANGLE_STEP, unit: '°' }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
@@ -17,7 +20,7 @@ export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? c
 export const nextSnapStep = step => SNAP_STEPS[(SNAP_STEPS.indexOf(step) + 1) % SNAP_STEPS.length];
 /** snap marks as one dashed path: zero-length dashes with round caps are dots, so 9,409 dots cost 97 lines */
 export function snapDots(step) {
-  let d = '';
+  let d = ''; if (step < 0.25) step = 1; // dots closer than that would be a gray field
   for (let k = 0; k <= 24 / step; k++) d += `M0 ${k * step}H24.001`;
   return { d, 'stroke-dasharray': `0 ${step}`, 'stroke-linecap': 'round' };
 }
@@ -28,7 +31,7 @@ const store = (key, value) => { try { localStorage.setItem(key, value); } catch 
 export function createDrawLayout({ root, S, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), button = action => root.querySelector(`[data-draw="${action}"]`);
   const fits = matchMedia('(min-width: 700px) and (min-height: 600px)'), coarse = matchMedia('(pointer: coarse)'), touch = matchMedia('(any-pointer: coarse)');
-  const saved = stored('gw-draw-snap', {}), snap = { step: SNAP_STEPS.includes(saved?.step) ? saved.step : 1, on: saved?.on !== false };
+  const saved = stored('gw-draw-snap', {}), known = kept => ({ step: [...SNAP_STEPS, TENTH].includes(kept?.step) ? kept.step : 1, on: kept?.on !== false }), snap = { ...known(saved), before: known(saved?.before) };
   let on = false, fullSnap = 0;
   let choice = null; try { choice = localStorage.getItem('gw-layout'); } catch {}
   const useSnap = () => { S.snap = snap.on ? snap.step : 0; store('gw-draw-snap', JSON.stringify(snap)); };
@@ -39,7 +42,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
     if (next === on) return;
     on = next;
-    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); paste.close(); arrayOpen = mirrorOpen = false; strip.hidden = options.hidden = true; chip.hidden = true; root.removeAttribute('data-array'); root.removeAttribute('data-mirror-strip'); delete root.dataset.layout; S.snap = fullSnap; }
+    if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); } else { list.close(false); paste.close(); arrayOpen = mirrorOpen = false; strip.hidden = options.hidden = true; chip.hidden = true; pointBar.close(); root.removeAttribute('data-array'); root.removeAttribute('data-mirror-strip'); delete root.dataset.layout; S.snap = fullSnap; }
     api.changed(on);
   }
   function choose(value) { choice = value; store('gw-layout', value); update(); }
@@ -62,7 +65,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     chip.hidden = false; const state = api.chip(); chip.hidden = !state; if (!state) return;
     for (const choice of chip.querySelectorAll('[data-chip]')) choice.setAttribute('aria-pressed', String(choice.dataset.chip === state.operation));
     const room = chip.offsetParent, put = (at, size, whole, low) => Math.max(low + 8, Math.min(whole - size - 8, at + 12));
-    chip.style.left = `${put(state.x, chip.offsetWidth, $('canvas').getBoundingClientRect().right - room.getBoundingClientRect().left, 72)}px`; chip.style.top = `${put(state.y, chip.offsetHeight, room.clientHeight - (strip.hidden && options.hidden ? 0 : 64), 52)}px`;
+    chip.style.left = `${put(state.x, chip.offsetWidth, $('canvas').getBoundingClientRect().right - room.getBoundingClientRect().left, 72)}px`; chip.style.top = `${put(state.y, chip.offsetHeight, room.clientHeight - (strip.hidden && options.hidden ? 0 : 64), root.querySelector('.draw-top').offsetHeight)}px`;
   }
   for (const choice of chip.querySelectorAll('[data-chip]')) listen(choice, 'click', () => { list.close(false); api.setChip(choice.dataset.chip); });
   function closeArray() { arrayOpen = false; syncArray(); api.arrayView(); }
@@ -127,12 +130,18 @@ export function createDrawLayout({ root, S, listen, api }) {
   tapOrHold('snap', () => changeSnap({ on: !snap.on }), () => changeSnap({ on: true, step: nextSnapStep(snap.step) }));
   tapOrHold('mirror', tapMirror, () => openMirror(api.mirrorCopy()?.way ? 'copy' : 'icon'));
 
+  const tenths = () => snap.on && snap.step === TENTH;
+  const pointBar = createPointBar({ root, listen, api: { ...api.points, tenths, setTenths(on) { if (on === tenths()) return; if (on) { changeSnap({ before: { step: snap.step, on: snap.on }, step: TENTH, on: true }); api.points.round(); } else changeSnap(snap.before); } } });
+  /** shows which button a tap with two or three fingers stood for */
+  function flash(action) { const el = button(action); el.removeAttribute('data-flash'); void el.offsetWidth; el.setAttribute('data-flash', ''); }
+  for (const action of ['undo', 'redo']) listen(button(action), 'animationend', () => button(action).removeAttribute('data-flash'));
+
   listen($('drawLayoutBtn'), 'click', () => choose('draw'));
   for (const query of [fits, coarse, touch]) listen(query, 'change', update);
 
   return {
     get on() { return on; }, get arrayOpen() { return on && arrayOpen; }, get mirrorOpen() { return on && mirrorOpen; }, array: syncArray, get pasting() { return paste.on; }, key: paste.key,
-    update, closeList: () => list.close(false), listChanged: list.changed,
+    update, closeList: () => list.close(false), listChanged: list.changed, point: pointBar.show, pointOptions: pointBar.open, flash,
     /** the state of every control, from the editor's */
     sync() {
       if (!on || !S.glyph) return;
@@ -142,7 +151,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       button('undo').disabled = !api.canUndo(); button('redo').disabled = !api.canRedo();
       for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool);
       button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';
-      press('snap', S.snap); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
+      press('snap', S.snap); pointBar.again(); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
       press('mirror', S.glyph.symmetry?.mirror); $('drawMirrorShown').textContent = [...(S.glyph.symmetry?.mirror || '…')].join(' ').toUpperCase(); press('guides', S.show.keylines);
       const behind = api.behind(); button('original').disabled = !behind; press('original', behind?.shown); button('original').querySelector('span').textContent = behind?.name || 'Original';
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);

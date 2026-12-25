@@ -62,3 +62,15 @@ test('turning two fingers turns the canvas around the point between them, and it
   }
   assert.equal(pinchView(from, spin(from, 87), view, square, 87).r, 90); assert.equal('r' in pinchView(from, from, { ...view, r: 30 }, square, -28), false); assert.equal('r' in pinchView(from, spin(from, 5), view, square), false);
 });
+
+test('two or three fingers tapped together count as a tap; a pinch, a slow touch, a single finger and a palm do not', () => {
+  let time = 1000; const rules = createTouchRules(() => time), at = (x = 0) => ({ x, y: 0 });
+  rules.down(1, at()); rules.down(2, at(50)); time += 100; assert.equal(rules.up(1), 0); assert.equal(rules.up(2), 2);
+  rules.down(1, at()); rules.down(2, at(50)); rules.down(3, at(90)); rules.move(3, at(95)); rules.up(2); rules.up(1); assert.equal(rules.up(3), 3);
+  rules.down(1, at()); assert.equal(rules.up(1), 0);
+  rules.down(1, at()); rules.down(2, at(50)); rules.move(2, at(60)); rules.move(2, at(50)); rules.up(1); assert.equal(rules.up(2), 0);
+  rules.down(1, at()); rules.down(2, at(50)); rules.down(3, at(90)); rules.move(3, at(99)); rules.up(1); rules.up(2); assert.equal(rules.up(3), 0);
+  rules.down(1, at()); rules.down(2, at(50)); time += 400; rules.up(1); assert.equal(rules.up(2), 0);
+  rules.down(1, at()); rules.down(2, at(50)); rules.pencilDown(9); rules.up(1); assert.equal(rules.up(2), 0); rules.pencilUp(9);
+  time += 1000; rules.down(1, at()); rules.down(2, at(50)); rules.up(1, true); assert.equal(rules.up(2), 0); // cancelled by the system
+});

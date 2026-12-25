@@ -117,6 +117,7 @@ export function normalizeGlyph(input) {
           if (node.shape === 'pen') for (const key of ['in', 'out']) {
             if (point[key] != null && (!Array.isArray(point[key]) || point[key].length !== 2 || !point[key].every(Number.isFinite))) throw new Error(`${glyph.name}: invalid curve handle`);
           }
+          if (node.shape === 'pen' && point.broken != null && point.broken !== true) throw new Error(`${glyph.name}: invalid curve handle`);
         }
       }
       if (node.sides != null && (!Number.isInteger(node.sides) || node.sides < 3 || node.sides > 512)) throw new Error(`${glyph.name}: polygon sides must be 3–512`);

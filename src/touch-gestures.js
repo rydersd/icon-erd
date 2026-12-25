@@ -1,6 +1,7 @@
 /** Rules for fingers and Pencil on the canvas. Positions are client pixels; views are {x, y, s} in icon units. */
 export const VIEW_MOVE_THRESHOLD = 8;
 export const PALM_COOLDOWN = 500;
+export const TAP_TIME = 350;
 export const VIEW_SIZE = { min: 1.2, max: 40 };
 
 const midpoint = ([a, b]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -36,6 +37,7 @@ export function pinchView(from, to, view, square, twist = 0) {
 export function createTouchRules(now = () => performance.now()) {
   const fingers = new Map();
   let view = null, pencil = null, pencilLifted = -Infinity, pencilSeen = false, pencilOnly = false;
+  let tap = null; // { from: Map, since }: fingers that landed together and have not moved
   let fingersSelect = false; // the draw layout: a finger never draws there, so Pencil only has nothing to stop
   return {
     get pencilSeen() { return pencilSeen; },
@@ -45,6 +47,7 @@ export function createTouchRules(now = () => performance.now()) {
     down(id, point) {
       if (pencil !== null || now() - pencilLifted < PALM_COOLDOWN) return 'ignore';
       fingers.set(id, point);
+      if (fingers.size === 1) tap = { from: new Map(), since: now() }; tap?.from.set(id, point);
       if (view || fingers.size > 2) return 'ignore';
       if (fingers.size === 2) { view = { ids: [...fingers.keys()], from: [...fingers.values()], moving: false }; return 'view'; }
       return pencilOnly && !fingersSelect ? 'ignore' : 'edit';
@@ -53,14 +56,20 @@ export function createTouchRules(now = () => performance.now()) {
     move(id, point) {
       if (!fingers.has(id)) return null;
       fingers.set(id, point);
+      const start = tap?.from.get(id); if (start && Math.hypot(point.x - start.x, point.y - start.y) >= VIEW_MOVE_THRESHOLD) tap = null;
       if (!view?.ids.every(key => fingers.has(key)) || !view.ids.includes(id)) return null;
       const to = view.ids.map(key => fingers.get(key));
       if (!view.moving) view.moving = to.some((p, i) => Math.hypot(p.x - view.from[i].x, p.y - view.from[i].y) >= VIEW_MOVE_THRESHOLD);
       return view.moving ? { from: view.from, to } : null;
     },
-    up(id) { fingers.delete(id); if (!fingers.size) view = null; },
+    /** how many fingers were tapped together, two or more, once the last of them lifts; otherwise 0 */
+    up(id, cancelled = false) {
+      if (!fingers.delete(id)) return 0; if (cancelled) tap = null;
+      if (fingers.size) return 0;
+      const count = tap && now() - tap.since <= TAP_TIME ? tap.from.size : 0; view = tap = null; return count > 1 ? count : 0;
+    },
     pencilDown(id) {
-      pencil = id; fingers.clear(); view = null;
+      pencil = id; fingers.clear(); view = tap = null;
       if (!pencilSeen) { pencilSeen = true; pencilOnly = true; }
     },
     pencilUp(id) { if (pencil === id) { pencil = null; pencilLifted = now(); } },
