@@ -4349,10 +4349,30 @@ function mirrorGroup() {
   const items = mirrorChoice(); if (!items || items.length < 2) return items; const holders = S.glyph.layers.filter(layer => itemsOf(layer).some(item => items.includes(item))), id = holders[0].group?.id;
   if (!(id && groupNodes(id).length === items.length && holders.every(layer => layer.group?.id === id))) { groupObjects(S.glyph, items, core.rawBounds, 'Mirror'); S.sel = items.map(item => locate(S.glyph, item)).filter(Boolean); S.anchor = null; S.selectedAnchors = []; } return items;
 }
-/** the mirror that is on, for the whole icon or for the selected shapes; `back`: the strip only returns to it from the copy */
-function setMirrorScope(of, back) {
-  const { symmetry: sym } = S.glyph, items = of === 'some' ? mirrorChoice() : null; if (of === 'icon' ? !sym.only : !items || sym.only && (back || same(items, core.mirrorMembers(S.glyph)))) return;
-  setMirror(S.glyph, sym.mirror, items && mirrorGroup()); commit(); refresh(true);
+/** the mirror that is on becomes one for the whole icon, or takes the selected shapes in as well; shapes that have it already keep it */
+function setMirrorScope(of) {
+  const { symmetry: sym } = S.glyph, items = of === 'some' ? mirrorChoice() : null, members = core.mirrorMembers(S.glyph);
+  if (of === 'icon') { if (!sym.only) return; setMirror(S.glyph, sym.mirror, null); }
+  else if (!members && items?.some(item => core.leftAlone(item, sym))) { setMirrorShape(true); return; } // the whole icon is mirrored: a shape that was left out joins
+  else { const all = members && items ? [...members, ...items.filter(item => !members.includes(item))] : items; if (!all || all.length === members?.length) return; setMirror(S.glyph, sym.mirror, members ? all : mirrorGroup()); }
+  commit(); refresh(true);
+}
+/**
+ * What Mirror is about for the selection: 'none', there is no mirror; 'icon', the icon's mirror, with nothing or everything selected;
+ * 'member', the selected shapes are in the icon's mirror; 'copy', they have a mirror of their own; 'other', the icon's mirror is for other shapes.
+ */
+function mirrorFor() {
+  const sym = S.glyph.symmetry, items = pickedItems(); if (items.length && mirrorCopy()?.way) return 'copy'; if (!sym?.mirror) return 'none';
+  if (!items.length || !sym.only && !mirrorChoice()) return 'icon'; return items.every(item => !core.leftAlone(item, sym)) ? 'member' : 'other';
+}
+/** A tap on Mirror turns the mirror of the selection on or off, and never changes one that other shapes have. Returns which strip to open. */
+function tapMirror() {
+  const kind = mirrorFor(), sym = S.glyph.symmetry;
+  if (kind === 'none') { setIconMirror('x'); return 'icon'; } if (kind === 'icon') { setIconMirror(null); return false; }
+  if (kind === 'copy') { setMirrorCopy(null); return false; } if (kind === 'other') { setMirrorCopy('x'); return mirrorCopy()?.way ? 'copy' : false; }
+  const items = pickedItems(), members = core.mirrorMembers(S.glyph), rest = members?.filter(item => !items.includes(item));
+  if (!members) setMirrorShape(false); else if (rest.length) { setMirror(S.glyph, sym.mirror, rest); commit(); refresh(true); } else setIconMirror(null);
+  return false;
 }
 const mirrorJoints = () => mirrorLine.joints(S.glyph, mirrorReach);
 function mergeAtMirror(on) {
@@ -5202,7 +5222,7 @@ function editPicture(reference) {
 const layerActions = {
   chip: chipState, setChip: changeChip,
   array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, mirrorCopy, setMirrorCopy, detach: detachCopies,
-  setIconMirror, mirrorJoints, mergeAtMirror, mirrorAxis, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
+  setIconMirror, mirrorFor, tapMirror, selectionKey: () => JSON.stringify(S.sel), mirrorJoints, mergeAtMirror, mirrorAxis, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
   mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
   rounding, mirrorShape, setMirrorShape, mirrorScope: () => ({ only: core.mirrorMembers(S.glyph), chosen: !!mirrorChoice() }), setMirrorScope, mirrorReachFirst: () => { const layer = S.glyph.layers.find(layer => layer.symmetry !== false); return (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2; },
   mirrorNote: row => !S.glyph.symmetry?.mirror ? '' : S.glyph.symmetry.only ? leafRows(row).length && leafRows(row).every(({ node }) => node.mirrored) && !(row.list && !row.id && groupNodes(row.list).every(node => node.mirrored)) ? 'Mirrored' : '' : row.id ? '' : row.node.unmirrored ? 'Not mirrored' : hiddenByMirror(row.node) && core.oneSide(S.glyph.symmetry) ? 'Hidden: the mirror replaces it' : '',

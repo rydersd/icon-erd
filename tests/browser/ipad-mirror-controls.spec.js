@@ -62,3 +62,24 @@ test('Flatten turns the mirror, a copy and a Boolean into plain shapes that look
 test('every control fits and is large enough for a finger, also upright', async ({ page }) => {
   await boot(page, icon([pen('a', [[12, 5], [6, 9], [11.5, 14]])])); for (const width of [1194, 834, 744]) { await page.setViewportSize({ width, height: width === 1194 ? 750 : 1050 }); if (await strip(page).isHidden()) await button(page, 'Mirror').tap(); const bad = await strip(page).evaluate(el => [...el.querySelectorAll('button')].filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(), room = el.getBoundingClientRect(); return [b.textContent, r.width >= 44 && r.height >= 44 && r.left >= room.left && r.right <= room.right + .5 && b.scrollWidth <= b.clientWidth + 1]; }).filter(([, ok]) => !ok)); expect(bad, String(width)).toEqual([]); }
 });
+
+// Mirror acts on what is selected and leaves the mirror of other shapes alone.
+const BODY = pen('body', [[4, 4], [10, 4], [10, 10]]), HANDLE = pen('handle', [[6, 14], [8, 20]]);
+const pick = (page, i) => page.evaluate(i => { const w = window.__gw; w.S.sel = i == null ? [] : [{ l: 0, p: [i] }]; w.S.anchor = null; w.S.selectedAnchors = []; w.refresh(true); }, i);
+const mirrors = page => page.evaluate(() => { const { S } = window.__gw, [body, handle] = S.glyph.layers[0].node.children; return { way: S.glyph.symmetry?.mirror ?? null, only: !!S.glyph.symmetry?.only, body: !!body.mirrored, handle: !!handle.mirrored, copy: handle.array?.kind === 'mirror' ? handle.array.axis : null, bodyCopy: body.array?.axis ?? null }; });
+test('Mirror on another shape gives that shape its own mirror; the first one keeps its', async ({ page }) => {
+  await boot(page, icon([BODY, HANDLE])); await pick(page, 0); await button(page, 'Mirror').tap(); const first = { way: 'x', only: true, body: true, handle: false, copy: null, bodyCopy: null }; expect(await mirrors(page)).toEqual(first);
+  await pick(page, 1); await expect(button(page, 'Mirror')).toHaveAttribute('aria-pressed', 'false'); await button(page, 'Mirror').tap(); expect(await mirrors(page)).toEqual({ ...first, copy: 'x' }); await expect(button(page, 'Copy of shape')).toHaveAttribute('aria-pressed', 'true'); await expect(button(page, 'Mirror')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, Y).tap(); expect(await mirrors(page)).toEqual({ ...first, copy: 'y' }); await button(page, 'Mirror').tap(); expect(await mirrors(page)).toEqual(first); await expect(strip(page)).toBeHidden();
+  await pick(page, 0); await expect(button(page, 'Mirror')).toHaveAttribute('aria-pressed', 'true'); await button(page, 'Mirror').tap(); expect(await mirrors(page)).toMatchObject({ way: null, body: false, handle: false, copy: null });
+});
+test('Selected shapes adds to the mirror, and Mirror takes only the selected shape out again', async ({ page }) => {
+  await boot(page, icon([BODY, HANDLE])); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Done').tap(); await pick(page, 1); await holdMirror(page); await expect(button(page, 'Copy of shape')).toHaveAttribute('aria-pressed', 'true'); expect((await mirrors(page)).copy).toBe(null);
+  await page.locator('[data-mirror-of="some"]').tap(); expect(await mirrors(page)).toEqual({ way: 'x', only: true, body: true, handle: true, copy: null, bodyCopy: null }); await expect(button(page, '2 shapes')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Done').tap(); await button(page, 'Mirror').tap(); expect(await mirrors(page)).toEqual({ way: 'x', only: true, body: true, handle: false, copy: null, bodyCopy: null });
+});
+test('while the strip is open, selecting another shape makes the strip about that shape', async ({ page }) => {
+  await boot(page, icon([BODY, HANDLE])); await pick(page, 0); await button(page, 'Mirror').tap(); await expect(button(page, '1 shape')).toHaveAttribute('aria-pressed', 'true'); await pick(page, 1); await expect(button(page, 'Copy of shape')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, Y).tap(); expect(await mirrors(page)).toEqual({ way: 'x', only: true, body: true, handle: false, copy: 'y', bodyCopy: null }); await pick(page, 0); await expect(button(page, '1 shape')).toHaveAttribute('aria-pressed', 'true');
+  await pick(page, null); await button(page, 'Done').tap(); await button(page, 'Mirror').tap(); expect(await mirrors(page)).toMatchObject({ way: null, copy: 'y' }); // nothing selected: the mirror of the icon, and the copy is the handle's own
+});
