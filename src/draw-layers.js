@@ -198,6 +198,8 @@ export function createDrawLayers({ root, listen, api }) {
   listen(list, 'pointercancel', event => { endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
   listen(list, 'keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
+    const beside = { ArrowRight: 'nextElementSibling', ArrowLeft: 'previousElementSibling' }[event.key], action = event.target.closest('.draw-slide button');
+    if (action && beside) { event.preventDefault(); event.stopPropagation(); action[beside]?.focus({ preventScroll: true }); return; } // Safari's Tab passes buttons by
     const el = event.target.closest('.draw-row'), entry = shown.get(el), leave = opened && ['Escape', 'ArrowRight'].includes(event.key);
     if (entry && !slide && !dragging && event.target.tagName !== 'INPUT' && (leave || event.key === 'ArrowLeft')) {
       event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector('[data-layer="select"]').focus({ preventScroll: true }); return; }

@@ -13,7 +13,7 @@ export const SNAP_STEPS = [1, 0.5, 0.25];
 export const TENTH = 0.1;
 export const HOLD = 500;
 const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '.1' };
-const TOOLS = { object: 'select', element: 'direct', draw: 'pen', erase: 'erase' };
+const TOOLS = { object: 'select', edge: 'edge', anchor: 'direct', draw: 'pen', erase: 'erase' };
 /** the numbers of the Array strip: which arrangements have it, its step and its unit */
 const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, angle: { of: ['row'], step: ANGLE_STEP, unit: '°' }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
 
@@ -114,7 +114,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   const actions = {
     icons: () => list.toggle(button('icons')), title: () => list.toggle(button('title')),
     previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, corner: () => corners.show(corners.open === 'own' ? false : 'own'), corners: () => corners.show(corners.open ? false : 'icon'), mirrorShape: () => api.setMirrorShape(button('mirrorShape').getAttribute('aria-pressed') !== 'true'), full: () => choose('full'),
-    object: () => api.tool('select'), element: () => api.tool('direct'), draw: () => api.drafting() ? api.finish() : api.tool('pen'), erase: () => api.tool('erase'),
+    object: () => api.tool('select'), edge: () => api.tool('edge'), anchor: () => api.tool('direct'), parallel: api.edges.parallel, square: api.edges.square, draw: () => api.drafting() ? api.finish() : api.tool('pen'), erase: () => api.tool('erase'),
     mirrorDetach: () => api.detach(), mirrorDone: () => openMirror(false), mirrorMerge: () => api.mergeAtMirror(button('mirrorMerge').getAttribute('aria-pressed') !== 'true'), mirrorStraight: () => { api.straightenMirror(mirrorOpen); api.arrayView(); }, mirrorFlatten: () => { if (mirrorOpen === 'icon') api.flattenMirror(); else api.flatten(); openMirror(false); }, flatten: api.flatten,
     newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); },
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
@@ -166,9 +166,10 @@ export function createDrawLayout({ root, S, listen, api }) {
       view.setAttribute('aria-label', viewOpen ? 'Close the canvas options' : `Canvas options, ${names.length ? `on: ${names.join(', ')}` : 'nothing on'}`);
       const area = api.areaShape(); press('area', S.tool === 'area'); button('area').querySelector('span').textContent = area === 'lasso' ? 'Lasso' : 'Marquee'; button('area').dataset.shape = area;
       const picked = api.selection(); $('drawPaint').textContent = api.solid() ? 'Solid' : 'Outline'; button('paint').toggleAttribute('data-scoped', !!picked);
-      $('drawSelection').hidden = !picked;
+      const edges = api.edges.count(); $('drawSelection').hidden = !picked; $('drawSelection').toggleAttribute('data-edges', edges > 0); $('drawEdges').hidden = !edges; button('parallel').disabled = edges < 2;
+      button('delete').querySelector('span').textContent = edges ? edges > 1 ? 'Delete edges' : 'Delete edge' : 'Delete'; $('drawEdgeNote').textContent = !edges ? '' : api.edges.note() || (edges > 1 ? 'The ringed edge stays.' : 'Tap a second edge to compare them.');
       // Filled artwork has no line. The slider keeps the pointer while it is dragged.
-      $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 8 });
+      $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 4, limit: 8 });
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */

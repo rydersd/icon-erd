@@ -7,7 +7,10 @@ const PATHS = {
   undo: <path d="M9 4L4 9l5 5M4 9h10a5 5 0 0 1 0 10h-3" />,
   redo: <path d="M15 4l5 5-5 5M20 9H10a5 5 0 0 0 0 10h3" />,
   object: <path d="M6 3l12 9-5.4 1.3 3.2 6-2.6 1.4-3.2-6L6 18z" fill="currentColor" />,
-  element: <path d="M6 3l12 9-5.4 1.3 3.2 6-2.6 1.4-3.2-6L6 18z" />,
+  edge: <><path d="M7.500 16.500l9-9" strokeWidth="3" /><circle cx="5" cy="19" r="2.300" /><circle cx="19" cy="5" r="2.300" /></>,
+  anchor: <><path d="M3.500 19C4.500 11 8 7 12 7s7.500 4 8.500 12" /><rect x="9" y="4" width="6" height="6" fill="currentColor" /></>,
+  parallel: <path d="M8 20L12 4M13 20l4-16" />,
+  square: <path d="M5 4v15h15M5 13.500h5.500V19" />,
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
   erase: <path d="M8.500 19h11M4.500 14.500L14 5a1.800 1.800 0 0 1 2.500 0l3 3a1.800 1.800 0 0 1 0 2.500L11 19H8zM9 10l5.500 5.500" />,
   array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
@@ -75,7 +78,8 @@ export function DrawLayout() {
     </div>
     <div className="draw-rail" role="group" aria-label="Drawing">
       <Tool action="object" label="Object" />
-      <Tool action="element" label="Element" />
+      <Tool action="edge" label="Edge" />
+      <Tool action="anchor" label="Anchor" />
       <button type="button" data-draw="area" aria-pressed="false" title="Tap again to change between a box and a lasso"><Icon name="marquee" /><Icon name="lasso" /><span>Marquee</span></button>
       <hr />
       <Tool action="draw" label="Draw" />
@@ -101,6 +105,11 @@ export function DrawLayout() {
       </div>
       <div className="draw-selection" id="drawSelection" role="group" aria-label="Selection" hidden>
         <button type="button" data-draw="delete"><Icon name="delete" /><span>Delete</span></button>
+        <div className="draw-edges" id="drawEdges" role="group" aria-label="Edges" hidden>
+          <button type="button" data-draw="parallel"><Icon name="parallel" /><span>Parallel</span></button>
+          <button type="button" data-draw="square"><Icon name="square" /><span>Right angle</span></button>
+          <p id="drawEdgeNote" aria-live="polite" />
+        </div>
         <Slider name="weight" label="Thickness" />
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>

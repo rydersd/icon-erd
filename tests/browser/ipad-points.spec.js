@@ -31,8 +31,8 @@ test('dragging a curve handle shows its angle and length, also after it is let g
   await boot(page); await tap(page, [12, 12]); await fire(page, 'pointerdown', [15, 12]); await fire(page, 'pointermove', [15, 9]); await shows(page, '12 12 225 3 45 4.24'); await expect(page.locator('.draw-top [data-active]')).toHaveText('Out°');
   await fire(page, 'pointerup', [15, 9]); await shows(page, '12 12 225 3 45 4.24'); await tap(page, [20, 12]); await shows(page, '20 12    '); await expect(page.locator('.draw-top [data-active]')).toHaveCount(0);
 });
-test('Element shows several points as a count, and the numbers fit beside every control on an upright iPad', async ({ page }) => {
-  await page.setViewportSize({ width: 834, height: 1100 }); await boot(page, icon([LINE], { name: 'a very long icon name that needs a lot of room' }), 'Element'); await tap(page, [12, 12], { by: 'touch' }); await shows(page, '12 12 180 3 0 3');
+test('Anchor shows several points as a count, and the numbers fit beside every control on an upright iPad', async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1100 }); await boot(page, icon([LINE], { name: 'a very long icon name that needs a lot of room' }), 'Anchor'); await tap(page, [12, 12], { by: 'touch' }); await shows(page, '12 12 180 3 0 3');
   const fits = await page.evaluate(() => { const bar = document.querySelector('.draw-top'), boxes = [...bar.children].filter(e => e.offsetWidth && e.id !== 'drawPoint').map(e => e.getBoundingClientRect()); return bar.scrollWidth <= bar.clientWidth && boxes.every((b, i) => !i || b.left >= boxes[i - 1].right - 1) && boxes.at(-1).right <= innerWidth; }); expect(fits).toBe(true);
   await page.evaluate(() => { const { S, refresh } = window.__gw, selection = S.sel[0]; S.selectedAnchors = [{ selection, index: 0 }, { selection, index: 1 }]; refresh(true); }); await expect(readout(page)).toHaveText('2 points');
 });
@@ -51,9 +51,9 @@ test('holding a point marks it and the lift removes it; moving away moves it ins
   await hold(page, [12, 9]); await fire(page, 'pointerup', [12, 9]); expect(await points(page)).toEqual([[4, 12], [20, 12]]); expect(await steps(page)).toBe(n + 2);
   await hold(page, [4, 12]); await expect(mark).toHaveCount(0); await expect(page.locator('#status')).toHaveText('A path keeps at least 2 anchors.'); await fire(page, 'pointerup', [4, 12]); expect(await points(page)).toHaveLength(2);
 });
-test('a finger can hold too, with Draw and Element; Object, a cancelled press and a short press leave the shape alone', async ({ page }) => {
+test('a finger can hold too, with Draw and Anchor; Object, a cancelled press and a short press leave the shape alone', async ({ page }) => {
   await boot(page, icon([BOX])); const finger = { by: 'touch' }; await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(5);
-  await button(page, 'Element').tap(); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(4); await hold(page, [20, 12], finger); await shows(page, '20 12    '); await fire(page, 'pointercancel', [20, 12], finger); expect(await points(page)).toHaveLength(4);
+  await button(page, 'Anchor').tap(); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(4); await hold(page, [20, 12], finger); await shows(page, '20 12    '); await fire(page, 'pointercancel', [20, 12], finger); expect(await points(page)).toHaveLength(4);
   await button(page, 'Object').tap(); await hold(page, [12, 4], finger); await fire(page, 'pointerup', [12, 4], finger); expect(await points(page)).toHaveLength(4);
 });
 test('holding works on the reflected half of a mirrored icon', async ({ page }) => {

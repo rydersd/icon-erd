@@ -63,7 +63,7 @@ test('a tap on the operation steps it, and the drawing and previews follow at on
 
 test('the shapes of a selected Boolean group show as dashed outlines, and one can be picked and moved on its own', async ({ page }) => {
   await boolean(page); await button(page, 'Object').tap(); await page.touchscreen.tap(...await at(page, 4, 10)); await expect(page.locator('#gCut path')).toHaveCount(2); await expect(page.locator('#gCut [data-cutter]')).toHaveCount(1); await expect(button(page, 'Select Group')).toHaveAttribute('aria-pressed', 'true');
-  await page.touchscreen.tap(...await at(page, 1, 22)); await expect(page.locator('#gCut path')).toHaveCount(0); await button(page, 'Element').tap(); await page.touchscreen.tap(...await at(page, 7, 9)); await expect(button(page, 'Select hole')).toHaveAttribute('aria-pressed', 'true');
+  await page.touchscreen.tap(...await at(page, 1, 22)); await expect(page.locator('#gCut path')).toHaveCount(0); await button(page, 'Anchor').tap(); await page.touchscreen.tap(...await at(page, 7, 9)); await expect(button(page, 'Select hole')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Object draws a box over several shapes and selects every one it touches', async ({ page }) => {

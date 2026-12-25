@@ -39,7 +39,7 @@ test('a slide may start on the grip, which still reorders', async ({ page }) => 
 });
 test('with a keyboard: Left opens the buttons, Escape closes them, and the shapes stay where they are', async ({ page }) => {
   await boot(page); await pick(page, 1); const before = await page.evaluate(() => JSON.stringify(window.__gw.S.glyph.layers)); await button(page, 'Select b').focus(); await page.keyboard.press('ArrowLeft'); await expect(button(page, 'Duplicate b')).toBeFocused(); await page.keyboard.press('Escape'); await expect(actions(page)).toHaveCount(0); await expect(button(page, 'Select b')).toBeFocused(); expect(await page.evaluate(() => JSON.stringify(window.__gw.S.glyph.layers))).toBe(before);
-  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); expect(await rows(page)).toEqual(['c', 'a']);
+  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowRight'); await expect(button(page, 'Delete b')).toBeFocused(); await page.keyboard.press('Enter'); expect(await rows(page)).toEqual(['c', 'a']);
 });
 test('an icon without layers can be drawn in, also after a reload', async ({ page }) => {
   await boot(page, [NAMES[0]]); await slide(page, 'a', -260, { from: .95 }); expect(await rows(page)).toEqual([]); await page.waitForTimeout(900); await page.reload(); await page.waitForFunction(() => window.__gw?.ready); expect(await page.evaluate(() => [window.__gw.S.glyph.name, window.__gw.S.glyph.layers.length])).toEqual(['one', 1]);

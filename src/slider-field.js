@@ -5,14 +5,14 @@
  * by sliding.
  */
 export function createSlider(row, { listen, change, settle = () => {}, step = .1 }) {
-  const box = row.querySelector('input'), field = row.querySelector('.slider-field'), [low, high] = field.querySelectorAll('small'); let min = 0, max = 1, value = 0, base = null, pull = null, slid = -Infinity, tapped = -Infinity;
+  const box = row.querySelector('input'), field = row.querySelector('.slider-field'), [low, high] = field.querySelectorAll('small'); let min = 0, max = 1, most = 1, value = 0, base = null, pull = null, slid = -Infinity, tapped = -Infinity;
   const plain = v => String(+v.toFixed(2)), part = v => Math.max(0, Math.min(1, (v - min) / (max - min))), within = v => Math.max(min, Math.min(max, v));
   function show() {
     if (document.activeElement !== box || pull?.moved) box.value = plain(value); row.style.setProperty('--at', part(value)); row.style.setProperty('--from', base == null ? 0 : part(base)); row.toggleAttribute('data-base', base != null);
     low.textContent = plain(min); high.textContent = plain(max); for (const [key, v] of [['now', value], ['min', min], ['max', max]]) box.setAttribute(`aria-value${key}`, plain(v));
   }
   /** the value goes to the drawing at once; `done` ends the undo step */
-  function set(v, done) { const next = +within(v).toFixed(2); if (next !== value) { value = next; show(); change(value, !done); } else if (done) show(); }
+  function set(v, done) { const next = +Math.max(min, Math.min(done ? most : max, v)).toFixed(2); if (next > max) max = next; if (next !== value) { value = next; show(); change(value, !done); } else if (done) show(); }
   /** the next multiple of `by` in that direction */
   const next = (way, by) => (way > 0 ? Math.floor(value / by + 1e-6) + 1 : Math.ceil(value / by - 1e-6) - 1) * by;
   box.readOnly = true;
@@ -37,7 +37,7 @@ export function createSlider(row, { listen, change, settle = () => {}, step = .1
   });
   return {
     get sliding() { return !!pull?.moved; },
-    /** the value from the drawing, its starting value (or null), and whether it can be changed now */
-    put(next, { from = null, least = min, most = max, off = false } = {}) { min = least; max = Math.max(most, next); value = next; base = from; row.toggleAttribute('data-off', off); box.disabled = off; show(); },
+    /** the value from the drawing, its starting value (or null), the ends of the field, the most that can be typed, and whether it can be changed now */
+    put(next, { from = null, least = min, most: end = max, limit = end, off = false } = {}) { min = least; max = Math.max(end, next); most = Math.max(limit, max); value = next; base = from; row.toggleAttribute('data-off', off); box.disabled = off; show(); },
   };
 }

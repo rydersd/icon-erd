@@ -31,10 +31,10 @@ const undoSteps = page => page.evaluate(() => window.__gw.S.undo.length);
 const controls = page => page.evaluate(() => [...document.querySelectorAll('button,input,select,textarea,summary,a[href]')].filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.getBoundingClientRect().width).map(e => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label') || e.textContent, w: r.width, h: r.height, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }));
 
 for (const [name, viewport] of [['landscape', LANDSCAPE], ['portrait', PORTRAIT]]) {
-  test(`an iPad-size touch screen opens the draw layout with at most 19 controls, the variant tiles and the Animated switch, each at least 44 px (${name})`, async ({ page }) => {
+  test(`an iPad-size touch screen opens the draw layout with at most 20 controls, the variant tiles and the Animated switch, each at least 44 px (${name})`, async ({ page }) => {
     await page.setViewportSize(viewport); await boot(page);
     await expect(workbench(page)).toHaveAttribute('data-layout', 'draw');
-    const all = await controls(page), tiles = all.filter(c => /^(Now|Variant \d)/.test(c.name)).length; expect(tiles).toBe(8); expect(all.length - tiles).toBeGreaterThan(8); expect(all.length - tiles).toBeLessThanOrEqual(19 + 1);
+    const all = await controls(page), tiles = all.filter(c => /^(Now|Variant \d)/.test(c.name)).length; expect(tiles).toBe(8); expect(all.length - tiles).toBeGreaterThan(8); expect(all.length - tiles).toBeLessThanOrEqual(20 + 1);
     for (const c of all) { expect(c.w, c.name).toBeGreaterThanOrEqual(44); expect(c.h, c.name).toBeGreaterThanOrEqual(44); expect(c.inside, c.name).toBe(true); }
     const canvas = await page.locator('#canvas').boundingBox(); expect(canvas.width).toBeGreaterThan(640); expect(Math.abs(canvas.width - canvas.height)).toBeLessThan(2);
     expect(await page.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, document.documentElement.scrollHeight <= innerHeight])).toEqual([true, true]);
@@ -83,18 +83,18 @@ test('a finger never draws: it selects and moves, and does nothing to a path in 
   expect((await forms(page)).map(n => n.pts.length).sort()).toEqual([3, 3, 4]);
 });
 
-test('Object picks and moves a whole group, Element reaches one shape and its anchors', async ({ page }) => {
+test('Object picks and moves a whole group, Anchor reaches one shape and its anchors', async ({ page }) => {
   const group = { op: 'union', children: [BOX, pen([[8, 10], [16, 10]])] }, { at, pencil, finger } = await boot(page, [icon('one', [group, LINE])]);
   await button(page, 'Object').tap(); await finger.tap(await at(12, 10)); expect(await page.evaluate(() => window.__gw.S.sel)).toEqual([{ l: 0, p: [0] }]);
   await finger.drag(await at(10, 10), await at(10, 11)); let all = await forms(page); expect(xy(all[0])[0]).toEqual([5, 6]); expect(xy(all[1])).toEqual([[8, 11], [16, 11]]);
-  await button(page, 'Element').tap(); await pencil.tap(await at(12, 11)); expect(await page.evaluate(() => window.__gw.S.sel)).toEqual([{ l: 0, p: [0, 1] }]);
+  await button(page, 'Anchor').tap(); await pencil.tap(await at(12, 11)); expect(await page.evaluate(() => window.__gw.S.sel)).toEqual([{ l: 0, p: [0, 1] }]);
   await pencil.drag(await at(16, 11), await at(17, 13)); all = await forms(page); expect(xy(all[1])).toEqual([[8, 11], [17, 13]]); expect(xy(all[0])[0]).toEqual([5, 6]);
 });
 
 test('anchors and curve handles follow a finger that lands near them', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const curve = { shape: 'pen', closed: false, pts: [{ x: 5, y: 12, out: [3, -4] }, { x: 19, y: 12, in: [-3, -4] }] }, { at, finger } = await boot(page, [icon('one', [curve])]);
-  await button(page, 'Element').tap(); await finger.tap(await at(5, 12)); await button(page, 'Snap').tap(); const steps = await undoSteps(page);
+  await button(page, 'Anchor').tap(); await finger.tap(await at(5, 12)); await button(page, 'Snap').tap(); const steps = await undoSteps(page);
   await finger.drag(await at(8, 8, 15, 0), await at(8, 5)); const [first] = await forms(page);
   expect(first.pts[0].out[1]).toBeCloseTo(-7, 0); expect([first.pts[0].x, first.pts[0].y]).toEqual([5, 12]); expect(await undoSteps(page)).toBe(steps + 1);
   await finger.drag(await at(19, 12, -14, 8), await at(19, 15)); expect((await forms(page))[0].pts[1].y).toBeCloseTo(15, 0);

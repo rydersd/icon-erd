@@ -21,12 +21,12 @@ test('a second tap makes it a lasso, which is remembered; it takes what it goes 
   await boot(page); await area(page).tap(); await area(page).tap(); await expect(area(page)).toHaveText('Lasso'); await stroke(page, [[2, 6.5], [10, 6.5], [10, 20], [3, 20], [2, 16], [6, 13], [2, 7]]); expect((await state(page)).sel).toEqual(['b', 'c']);
   await area(page).tap(); await stroke(page, [[15, 4], [20, 4], [20, 9], [15, 9]]); const now = await state(page); expect(now.sel).toEqual([]); expect(now.tool).toBe('area'); await page.reload(); await page.waitForFunction(() => window.__gw?.ready); await expect(area(page)).toHaveText('Lasso');
 });
-test('after Element an area takes points, and Delete removes those', async ({ page }) => {
-  await boot(page); await button(page, 'Element').tap(); await area(page).tap(); await stroke(page, [[7, 7], [9, 12]]); const now = await state(page); expect(now.points).toBe(2); expect(now.tool).toBe('direct'); await pressed(button(page, 'Element'), true);
+test('after Anchor an area takes points, and Delete removes those', async ({ page }) => {
+  await boot(page); await button(page, 'Anchor').tap(); await area(page).tap(); await stroke(page, [[7, 7], [9, 12]]); const now = await state(page); expect(now.points).toBe(2); expect(now.tool).toBe('direct'); await pressed(button(page, 'Anchor'), true);
 });
 for (const [width, height] of [[1376, 1000], [1194, 750], [834, 1110], [1133, 640]]) test(`the rail has space between its three groups and fits at ${width} by ${height}`, async ({ page }) => {
   await page.setViewportSize({ width, height }); await boot(page); const all = await page.locator('.draw-rail button').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(); return { name: b.dataset.draw, top: r.top, bottom: r.bottom, h: r.height }; }));
-  expect(all.map(b => b.name)).toEqual(['object', 'element', 'area', 'draw', 'erase', 'paste', 'mirror', 'corners', 'paint']); const gaps = all.slice(1).map((b, i) => b.top - all[i].bottom), inner = Math.max(...gaps.filter((_, i) => i !== 2 && i !== 5)); for (const i of [2, 5]) expect(gaps[i] - inner).toBeGreaterThan(11);
+  expect(all.map(b => b.name)).toEqual(['object', 'edge', 'anchor', 'area', 'draw', 'erase', 'paste', 'mirror', 'corners', 'paint']); const gaps = all.slice(1).map((b, i) => b.top - all[i].bottom), inner = Math.max(...gaps.filter((_, i) => i !== 3 && i !== 6)); for (const i of [3, 6]) expect(gaps[i] - inner).toBeGreaterThan(11);
   expect(all[0].top).toBeGreaterThanOrEqual(52); expect(all.at(-1).bottom).toBeLessThanOrEqual(height); expect(all.every(b => b.h >= 44)).toBe(true);
 });
 test('Mirror with shapes selected mirrors only those, as a group; what is drawn later stays single', async ({ page }) => {

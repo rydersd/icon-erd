@@ -24,6 +24,8 @@ import { mountAppearance } from './appearance.js';
 import { createStorage } from './storage.js';
 import { TWIST_START, VIEW_MOVE_THRESHOLD, createTouchRules, pinchView, turned, twistOf } from './touch-gestures.js';
 import { HOLD, TENTH, createDrawLayout, snapDots } from './draw-layout.js';
+import { penPath } from './pen-slice.js';
+import { between, edgeCount, edgeEnds, edgeLine, makeParallel, makeSquare, withoutEdges } from './edges.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, turnArm } from './point-kind.js';
@@ -1499,7 +1501,7 @@ function applyAreaSelection(points, state) {
 let areaOf='objects'; const areaShape=()=>S.areaMode==='marquee'?'marquee':'lasso';
 function chooseArea() {
   if(S.tool==='area'){S.areaMode=areaShape()==='lasso'?'marquee':'lasso';try{localStorage.setItem('gw-area-mode',S.areaMode);}catch{}updateAreaTool();drawLayout.sync();return;}
-  areaOf=S.tool==='direct'?'anchors':'objects';setTool('area');
+  areaOf=S.tool==='direct'?'anchors':S.tool==='edge'?'edges':'objects';setTool('area');
 }
 function finishAreaPolygon() {
   if(!areaPolygon)return;
@@ -1514,8 +1516,8 @@ function pointMarker(point, size, kind, selected, parent, px, attrs = {}) {
   if (kind === 'diamond') return el('path', { ...common, d: `M${point.x} ${point.y-size*1.3}L${point.x+size*1.3} ${point.y}L${point.x} ${point.y+size*1.3}L${point.x-size*1.3} ${point.y}Z` }, parent);
   return el('rect', { ...common, x: point.x-size, y: point.y-size, width: size*2, height: size*2 }, parent);
 }
-function startAnchorDrag(position, pointerId) {
-  drag = { kind: 'anchors', from: position, starts: S.selectedAnchors.map(anchor => ({ ...clone(anchor), point: clone(getNode(anchor.selection).pts[anchor.index]), Mi: inv(fullMatrix(anchor.selection)) })), moved: false };
+function startAnchorDrag(position, pointerId, anchors = S.selectedAnchors) {
+  drag = { kind: 'anchors', from: position, starts: anchors.map(anchor => ({ ...clone(anchor), point: clone(getNode(anchor.selection).pts[anchor.index]), Mi: inv(fullMatrix(anchor.selection)) })), moved: false };
   cv.setPointerCapture(pointerId);
 }
 function renderSelection() {
@@ -1604,6 +1606,7 @@ function renderSelection() {
       if (penCloseHover) el('circle',Object.assign({cx:penCloseHover.x,cy:penCloseHover.y,r:sz*2.5,fill:'none',stroke:'var(--sel)','stroke-width':2,'data-close-preview':'true'},NS),gS);
     }
   }
+  renderEdges(gS, px);
   renderExceptions(gS, px);
   if (drag?.kind === 'handle' && drag.h.kind === 'ctrl' && !getNodeOrNull(drag.s)?.pts?.[drag.h.of]?.[drag.h.side]) { // the handle is about to go
     const at = ap(drag.h.M, drag.start.pts[drag.h.of]); el('circle', { cx: at.x, cy: at.y, r: sz * 2.5, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2, 'data-snap-in': 'true', ...NS }, gS);
@@ -1652,9 +1655,9 @@ function readoutState() {
   if (kind === 'pen' && penDraft) { const point = world(last()); return { points: point ? [point] : [], side: point?.out ? 'out' : null, chosen: point ? [last()] : [] }; }
   const chosen = kind === 'anchor' ? [{ s: drag.s, i: drag.i }] : kind === 'continue' && drag.moved && penDraft ? [last()] : h?.ai != null ? [{ s: drag.s, i: h.ai }]
     : S.selectedAnchors.length ? S.selectedAnchors.map(({ selection, index }) => ({ s: selection, i: index })) : S.anchor != null && primarySel()?.p ? [{ s: primarySel(), i: S.anchor }] : penDraft && getNodeOrNull(penDraft.s)?.pts?.length ? [last()] : [];
-  const points = chosen.map(world).filter(Boolean); if (!points.length) return {};
+  const points = chosen.map(world).filter(Boolean); if (!points.length) return {}; const edges = chosenEdges().map(edgeNow);
   const pulled = ['anchor', 'anchors'].includes(kind) || h; if (pulled && !drag.began) drag.began = points[0];
-  return { points, chosen, moved: pulled && drag.moved ? { x: points[0].x - drag.began.x, y: points[0].y - drag.began.y } : null };
+  return { points, chosen, ...(edges.length ? { edges: { count: edges.length, ...(edges.length === 1 ? edgeLine(edges[0]) : edges.length === 2 ? { between: between(...edges) } : {}) } } : {}), moved: pulled && drag.moved ? { x: points[0].x - drag.began.x, y: points[0].y - drag.began.y } : null };
 }
 function renderReadout() {
   const state = readoutState(); if (drawLayout?.on) { drawLayout.point(state); return; }
@@ -1697,6 +1700,74 @@ const pointActions = {
 };
 const pointAnchors = () => chosenPoints().map(({ s, i }) => ({ selection: s, index: i }));
 
+// ---------- edges: the lines between two points ----------
+S.edges = []; let edgeHover = null, edgesDone = false, edgeNote = ''; // edgesDone: they were just aligned, so the next tap starts a new selection
+const sameEdge = (a, b) => a.index === b.index && same(a.selection, b.selection);
+/** the selected edges; they count only while their points are selected, so whatever changes the selection lets go of them too */
+const chosenEdges = () => S.tool !== 'edge' ? [] : S.edges.filter(({ selection, index }) => { const node = getNodeOrNull(selection); return node?.shape === 'pen' && index < edgeCount(node) && edgeEnds(node, index).every(i => anchorSelected(selection, i)); });
+const edgeNow = ({ selection, index }) => ({ node: getNode(selection), index, M: fullMatrix(selection) });
+const endsOf = edges => edges.flatMap(({ selection, index }) => edgeEnds(getNode(selection), index).map(i => ({ selection: clone(selection), index: i }))).filter((a, i, all) => all.findIndex(b => sameEdge(a, b)) === i);
+function pickEdges(edges) {
+  S.edges = edges; S.selectedAnchors = endsOf(edges); S.sel = edges.map(edge => clone(edge.selection)).filter((s, i, all) => all.findIndex(other => same(other, s)) === i);
+  S.anchor = null; S.sourceAnchor = null; S.iso = null; edgesDone = false; edgeNote = ''; edgeHover = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
+}
+/** the edge under the pointer, as { l, p, index }; index is null for a shape that is not a path yet */
+function edgeAt(pos, reach) {
+  const pt = new paper.Point(pos.x, pos.y); let best = null;
+  for (const f of formCache) {
+    if (!f.fm || !f.n.shape || f.n.hidden || S.glyph.layers[f.l].visible === false || !inIso(f.l, f.p)) continue;
+    const pen = f.n.shape === 'pen' && !f.n.deform?.length, path = pen && f.n.pts.length > 1 ? penPath(paper, f.n) : null; if (path) path.transform(new paper.Matrix(...fullMatrix(f))); if (pen && !path) continue;
+    for (const it of path ? [path] : [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]) {
+      const near = it.getNearestLocation(pt); if (!near || near.distance > reach || best && near.distance >= best.distance - (isSel(f) ? 1e-6 : 0) || cutOf(f)?.(near.point) > 1e-3) continue;
+      best = { l: f.l, p: f.p, index: path ? near.curve.index : null, distance: near.distance };
+    }
+  }
+  return best;
+}
+/** a tap adds an edge or takes it back, a drag moves it */
+function pressEdge(pos, ev) {
+  const reach = grabReach(ev); let hit = edgeAt(pos, reach);
+  if (hit && hit.index == null) { const pen = penAt({ l: hit.l, p: hit.p }, pos); if (pen) { commit(); refresh(true); hit = edgeAt(pos, reach); } else hit = null; }
+  if (!hit || hit.index == null) { if (!ev.shiftKey) pickEdges([]); drag = { kind: 'area-selection', mode: 'marquee', edges: true, from: pos, to: pos }; cv.setPointerCapture(ev.pointerId); return; }
+  const edge = { selection: { l: hit.l, p: clone(hit.p) }, index: hit.index }, before = edgesDone ? [] : chosenEdges(), was = before.some(other => sameEdge(other, edge));
+  if (!was) pickEdges([...before, edge]);
+  startAnchorDrag(pos, ev.pointerId, was ? S.selectedAnchors : endsOf([edge])); Object.assign(drag, { edge, was, rest: { x: ev.clientX, y: ev.clientY } });
+}
+function touchEdges(points) {
+  $('anchorMarquee')?.remove(); const box = new paper.Path({ segments: points.map(p => [p.x, p.y]), closed: true, insert: false }), found = [];
+  if (Math.hypot(box.bounds.width, box.bounds.height) * pxPerUnit() > 6) for (const f of formCache) {
+    if (!f.fm || f.n.shape !== 'pen' || f.n.deform?.length || f.n.hidden || f.cut && !cutterVisible(f.l, f.cut) || S.glyph.layers[f.l].visible === false || f.n.pts.length < 2) continue;
+    const path = penPath(paper, f.n); path.transform(new paper.Matrix(...fullMatrix(f)));
+    for (const curve of path.curves) { const line = new paper.Path({ insert: false, segments: [new paper.Segment(curve.point1, null, curve.handle1), new paper.Segment(curve.point2, curve.handle2, null)] }); if (box.contains(curve.point1) || line.intersects(box)) found.push({ selection: { l: f.l, p: clone(f.p) }, index: curve.index }); }
+  }
+  if (S.tool === 'area') { if (!found.length) return; setTool('edge'); } pickEdges(found);
+}
+function alignEdges(align) {
+  const edges = chosenEdges(); if (!edges.length) return;
+  for (const { selection } of edges) for (const own of [...ancestorsOf(selection), getNode(selection)]) pinOrigin(own, core.rawBounds);
+  const result = align(edges.map(edgeNow)), { changed, ends, of } = align === makeParallel ? { changed: result } : result;
+  edgesDone = true; edgeNote = ends === 0 ? 'There is no line beside this edge. Select a second one.' : ends < of ? 'Square at one end: the sides are not parallel.' : changed ? '' : align === makeParallel ? 'They were parallel already.' : 'It was square already.';
+  if (changed) commit(); refresh(true); renderTree(); syncToggles();
+}
+function deleteEdges() {
+  const paths = new Map(); for (const { selection, index } of chosenEdges()) { const key = treeKey(selection); if (!paths.has(key)) paths.set(key, { selection, indexes: [] }); paths.get(key).indexes.push(index); }
+  const own = [...paths.values()].map(({ selection, indexes }) => ({ node: getNode(selection), parent: selection.p.length ? getParent(selection) : null, layer: layerOf(selection), indexes }));
+  if (own.some(({ node, layer }) => node.closed && (layer.paint || 'stroke') !== 'stroke')) { edgeNote = 'A solid needs all its edges. Make it an outline first.'; syncToggles(); return; }
+  if (own.some(({ parent }) => parent && (parent.boolean || parent.op && parent.op !== 'union'))) { edgeNote = 'Turn Boolean off for this group first.'; syncToggles(); return; }
+  for (const { node, parent, layer, indexes } of own) {
+    pinOrigin(node, core.rawBounds); const left = withoutEdges(node, indexes);
+    if (parent) { pinOrigin(parent, core.rawBounds); parent.children.splice(parent.children.indexOf(node), 1, ...left); } else layer.node = left.length === 1 ? left[0] : { op: 'union', children: left };
+  }
+  pickEdges([]); commit(); refresh(true);
+}
+/** the edge under the Pencil, and the selected ones; a ring at both ends marks the one that stays while others turn */
+function renderEdges(gS, px) {
+  if (S.tool !== 'edge') return; const edges = chosenEdges(), draw = (edge, look) => { const { a, b, out, in: into } = edgeLine(edgeNow(edge)); el('path', { d: `M${a.x} ${a.y}C${out.x} ${out.y} ${into.x} ${into.y} ${b.x} ${b.y}`, fill: 'none', stroke: 'var(--sel)', 'stroke-linecap': 'round', ...look, ...NS }, gS); return [a, b]; };
+  for (const selection of S.sel) { const node = selection.p && getNodeOrNull(selection); if (node?.shape === 'pen') for (const point of node.pts) { const { x, y } = ap(fullMatrix(selection), point); el('circle', { cx: x, cy: y, r: 3 * px, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.2, ...NS }, gS); } }
+  if (edgeHover?.index != null && getNodeOrNull(edgeHover)?.pts && !drag) draw({ selection: { l: edgeHover.l, p: edgeHover.p }, index: edgeHover.index }, { 'stroke-width': 5, 'stroke-opacity': .35, 'data-edge-hover': 'true' });
+  edges.forEach((edge, i) => { const ends = draw(edge, { 'stroke-width': 5, 'data-edge': edge.index }); if (!i && edges.length > 1) for (const { x, y } of ends) el('circle', { cx: x, cy: y, r: 6 * px, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 3, 'data-edge-stays': 'true', ...NS }, gS); });
+}
+
 /** a curve handle follows the pointer; close to its point it goes, and that side becomes a corner */
 const SNAP_IN = 12;
 function pullArm(node, { h, start }, pos, ev) {
@@ -1730,7 +1801,7 @@ function hitForm(pos, tol = 6 / pxPerUnit()) {
     const f = formCache[i]; if (!f.fm || f.n.hidden || S.glyph.layers[f.l].visible === false) continue;
     if (!inIso(f.l, f.p)) continue; // isolation: the rest of the glyph does not take clicks
     // a cutter is only grabbable while it is drawn (show-cutters on, or its group selected)
-    const edgeOnly = f.cut && !cutterVisible(f.l, f.cut); if (edgeOnly && !(drawLayout?.on && S.tool === 'direct')) continue; // Element takes the edge a cut leaves
+    const edgeOnly = f.cut && !cutterVisible(f.l, f.cut); if (edgeOnly && !(drawLayout?.on && ['direct', 'edge'].includes(S.tool))) continue; // Edge and Anchor take the edge a cut leaves
     for (const it of [].concat(f.fm.closed ? [f.fm.closed] : [], f.fm.open)) {
       const near = it.getNearestPoint(pt); const dist = near ? near.getDistance(pt) : Infinity;
       if (dist <= tol) return f;
@@ -2028,7 +2099,7 @@ listen(cv, 'pointerdown', ev => {
   }
   cv.focus({ preventScroll: true });
   if(S.tool==='area' && drawLayout?.on) {
-    drag={kind:'area-selection',mode:areaShape(),...areaBase(ev,areaOf),touched:areaOf!=='anchors',from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return;
+    drag={kind:'area-selection',mode:areaShape(),...areaBase(ev,areaOf),touched:areaOf!=='anchors',edges:areaOf==='edges',from:pos,to:pos,points:[pos]};cv.setPointerCapture(ev.pointerId);return;
   }
   if(S.tool==='area') {
     if(S.areaMode==='polygon') {
@@ -2078,6 +2149,7 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: hit.kind.startsWith('t') ? hit.kind : 'handle', h: hit, s, start: clone(n), from: pos, Mp: parentMatrix(s), index: activeHandles.indexOf(hit), moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
+  if (tool === 'edge') { pressEdge(pos, ev); return; }
   if (S.tool === 'direct') {
     const point = sourceAnchorPoints().map(point => ({...point, distance:Math.hypot(point.x-pos.x,point.y-pos.y)})).filter(point => point.distance <= reach).sort((a,b)=>a.distance-b.distance)[0];
     if (point) {
@@ -2144,6 +2216,7 @@ listen(cv, 'pointermove', ev => {
   if (drag?.kind === 'stroke') { strokeMove(ev); return; }
   if (drag?.kind === 'erase') { for (const each of ev.getCoalescedEvents?.() || []) drag.eraser.add(toUnits(each)); eraseTo(pos, ev); return; }
   if (!drag) {
+    if (S.tool === 'edge') { const lit = ev.pointerType === 'touch' ? null : edgeAt(pos, grabReach(ev)), key = lit && JSON.stringify([lit.l, lit.p, lit.index]); if (key !== (edgeHover && edgeHover.key)) { edgeHover = lit && { ...lit, key }; renderSelection(); } return; }
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
     if (S.tool === 'pen') {
       const lit = penGrab(pos, ev), changed = lit?.x !== grabHover?.x || lit?.y !== grabHover?.y;
@@ -2293,6 +2366,7 @@ function endDrag(ev) {
     if(ev?.type!=='pointercancel') {
       const {from,to}=drag;
       const points=drag.mode==='lasso'?drag.points:[from,{x:to.x,y:from.y},to,{x:from.x,y:to.y}],state=drag;
+      if(drag.edges){drag=null;touchEdges(points);return;}
       if(drag.touched){drag=null;selectTouched(points);if(S.tool==='area'&&S.sel.length)setTool('select');return;}
       applyAreaSelection(points,drag);
       if(drawLayout?.on&&S.tool==='area'&&state.scope==='anchors'&&S.selectedAnchors.length){drag=null;setTool('direct');return;}
@@ -2308,6 +2382,7 @@ function endDrag(ev) {
     if (!S.glyph.guides.length) delete S.glyph.guides;
     commit(); renderGuides(); renderRulers(); drag = null; return;
   }
+  if (drag.edge) { const { edge, was, moved } = drag; if (moved ? !was : was && ev?.type !== 'pointercancel') pickEdges(moved ? [edge] : chosenEdges().filter(other => !sameEdge(other, edge))); }
   if (drag.moved && (drag.kind === 'anchor' || drag.kind === 'anchors' || drag.kind === 'handle' && drag.h.ai != null)) for (const s of drag.kind === 'anchors' ? drag.starts.map(a => a.selection).filter((s, i, all) => all.findIndex(other => same(other, s)) === i) : [drag.s]) if (!S.proximityMerge) trimAtMirror(s);
   if (drag.moved || drag.kind === 'anchor') { const merged = mergeDraggedAnchors(); commit(); refresh(true); if (merged) status(`Merged ${merged} neighboring anchor pair${merged === 1 ? '' : 's'} at their average position.`); }
   drag = null; renderMergePreview();
@@ -3178,6 +3253,7 @@ function duplicate() {
   commit(); refresh(true); status('Duplicated in place as an instance. Geometry edits update linked instances; movement and transforms stay local.');
 }
 function del() {
+  if (chosenEdges().length) { deleteEdges(); return; }
   if (!S.sel.length) return;
   const list = S.sel.slice().sort((a, b) => (b.l - a.l) || ((b.p || []).length - (a.p || []).length) || ((b.p?.at(-1) ?? 0) - (a.p?.at(-1) ?? 0)));
   for (const s of list) {
@@ -3189,7 +3265,7 @@ function del() {
 }
 function nudge(dx, dy) {
   const selected = primarySel(), node = selected?.p !== null && selected && getNode(selected);
-  if ((S.tool === 'direct' || S.tool==='area' && S.areaScope==='anchors') && S.selectedAnchors.length) {
+  if ((S.tool === 'direct' || S.tool === 'edge' || S.tool==='area' && S.areaScope==='anchors') && S.selectedAnchors.length) {
     for (const anchor of S.selectedAnchors) { const point = getNode(anchor.selection)?.pts?.[anchor.index]; if (!point) continue; const delta = apv(inv(fullMatrix(anchor.selection)), { x: dx, y: dy }); point.x = r4(point.x+delta.x); point.y = r4(point.y+delta.y); }
     commit(); refresh(true); return true;
   }
@@ -3209,6 +3285,7 @@ function setTool(t) {
   if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
+  if (t === 'edge') { S.anchor = null; S.selectedAnchors = []; } S.edges = []; edgeHover = null;
   S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; } else if (drawLayout?.on) S.hmode = 'shape';
   cv.classList.toggle('direct', t === 'direct'); cv.classList.toggle('pen', t === 'pen');cv.classList.toggle('area',t==='area'); syncToggles(); renderSelection();
   if (t === 'pen') status('Pen: click to place anchors, drag for curves, click the first anchor to close, Enter or Esc to finish.');
@@ -4769,14 +4846,14 @@ function targetObjects() {
 /** changes layers through change(layer, items) => true, giving objects their own layer where needed; the selection follows them */
 function changeObjects(change, live = false) {
   const targets = targetObjects(), before = clone(S.glyph);
-  const picked = S.sel.map(s => ({ s, layer: S.glyph.layers[s.l], node: getNode(s), items: s.p?.length ? null : itemsOf(S.glyph.layers[s.l]) })), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index }));
+  const picked = S.sel.map(s => ({ s, layer: S.glyph.layers[s.l], node: getNode(s), items: s.p?.length ? null : itemsOf(S.glyph.layers[s.l]) })), anchors = S.selectedAnchors.map(a => ({ node: getNode(a.selection), index: a.index })), edges = chosenEdges().map(a => ({ node: getNode(a.selection), index: a.index }));
   let changed = false;
   for (const [layer, items] of targets) if (items.length && change(layer, items)) changed = true;
   if (!changed) return false;
   if (S.glyph.layers.length > 128) { S.glyph = before; refresh(true); status('This icon has too many layers to give a shape its own.', true); return true; }
   // A whole layer that was divided stays selected as the items it had.
   S.sel = picked.flatMap(({ s, layer, node, items }) => !items ? locate(S.glyph, node) : items.every(item => itemsOf(layer).includes(item)) ? { ...s, l: S.glyph.layers.indexOf(layer) } : items.map(item => locate(S.glyph, item))).filter(Boolean);
-  S.selectedAnchors = anchors.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection);
+  [S.selectedAnchors, S.edges] = [anchors, edges].map(list => list.map(({ node, index }) => ({ selection: locate(S.glyph, node), index })).filter(a => a.selection));
   if (live) refresh(false); else { commit(); refresh(true); } return true;
 }
 /** true when an object encloses an area, on its own or together with its mirrored half */
@@ -5194,7 +5271,7 @@ iconSheet = createIconSheet({ root, listen, api: {
 } });
 drawLayout = createDrawLayout({ root, S, listen, api: {
   holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
-  ...layerActions, points: pointActions,
+  ...layerActions, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();
@@ -5202,7 +5279,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
     if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
     if (!S.glyph) return;
     finishPen(); if (on) S.iso = null;
-    setTool(on && S.tool === 'area' ? 'select' : S.tool); renderGrid(); refresh(true);
+    setTool(on && S.tool === 'area' ? 'select' : !on && S.tool === 'edge' ? 'direct' : S.tool); renderGrid(); refresh(true);
   },
   icons() {
     const icons = new Map(S.lib.map(glyph => [glyph.name, glyph])); icons.set(S.glyph.name, S.glyph);

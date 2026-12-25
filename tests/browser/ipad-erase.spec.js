@@ -60,7 +60,7 @@ test('Array repeats the selection; the strip changes it, Off removes it', async 
 test('a copy is tapped and dragged like the original, and Erase on it changes them all', async ({ page }) => {
   await boot(page, icon([{ ...DOT, cx: 12, cy: 4, array: { kind: 'around', count: 4, rows: 2, spacing: 4, angle: 0, sweep: 360, x: 12, y: 12 } }])); await button(page, 'Object').tap(); await tap(page, 20, 12); expect((await state(page)).sel).toEqual([{ l: 0, p: [0] }]);
   await stroke(page, 'touch', [[20, 12], [18, 12]]); let now = await state(page); expect([now.first.cx, now.first.cy]).toEqual([12, 6]); // the copy at the right moved in, so the original at the top moved down
-  await button(page, 'Element').tap(); await tap(page, 12, 18); expect((await state(page)).sel).toEqual([{ l: 0, p: [0] }]);
+  await button(page, 'Anchor').tap(); await tap(page, 12, 18); expect((await state(page)).sel).toEqual([{ l: 0, p: [0] }]);
   await button(page, 'Erase').tap(); await stroke(page, 'pen', [[18, 13.5]]); now = await state(page); expect(now.first.shape).toBe('pen'); expect(now.d[0].match(/M/g).length).toBe(4); expect(now.d[0]).not.toContain('Z');
 });
 

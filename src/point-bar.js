@@ -18,9 +18,9 @@ export function createPointBar({ root, listen, api }) {
 
   function show(next) {
     state = next; const list = next.chosen || [], one = list.length === 1 && !next.note, info = list.length ? api.kind(list) : null, line = one ? [] : pointReadout(next);
-    const now = JSON.stringify([line, next.points, next.side, info, api.tenths()]); if (sheet.hidden === false) syncOptions(list, info); if (now === key) return; key = now;
+    const now = JSON.stringify([line, !!next.edges, next.points, next.side, info, api.tenths()]); if (sheet.hidden === false) syncOptions(list, info); if (now === key) return; key = now;
     text.hidden = !line.length; text.replaceChildren(...line.map(([name, value]) => { const part = document.createElement('span'), label = document.createElement('small'); label.textContent = name; part.append(label, value && ` ${value}`); return part; }));
-    const picked = list.length > 0 && !next.note; bar.toggleAttribute('data-empty', !picked && !line.length); numbers.hidden = !one; for (const part of bar.querySelectorAll('.draw-corner-kind, .draw-tenth')) part.hidden = !picked;
+    const picked = list.length > 0 && !next.note && !next.edges; bar.toggleAttribute('data-empty', !picked && !line.length); numbers.hidden = !one; for (const part of bar.querySelectorAll('.draw-corner-kind, .draw-tenth')) part.hidden = !picked;
     if (one) for (const field of fields) { const side = field.dataset.point.split('.')[1] && field.dataset.point.split('.')[0]; field.disabled = !!side && !info.sides.includes(side); if (field !== document.activeElement) field.value = shown(FIELDS[field.dataset.point](next.points[0])); }
     for (const arm of bar.querySelectorAll('[data-side]')) arm.toggleAttribute('data-active', one && arm.dataset.side === next.side);
     for (const choice of kinds) choice.setAttribute('aria-pressed', String(!!info && (choice.dataset.pointKindOf === 'smooth' ? info.smooth : info.corner)));
