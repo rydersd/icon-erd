@@ -32,19 +32,19 @@ export function createDrawLayers({ root, listen, api }) {
     if (row.rows) el.append(make('open', `${isOpen(row) ? 'Close' : 'Open'} ${row.name}`, svg('open'), { 'aria-expanded': isOpen(row) }));
     const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i>`, { 'aria-pressed': api.isSelected(row) }), name = make('rename', several ? `Select ${row.name} by name` : `Rename ${row.name}`, '<span></span>');
     name.lastElementChild.textContent = row.name;
-    if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : `${row.rows.length} shapes`; name.lastElementChild.append(note); }
+    if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : !row.rows.length ? 'Empty: drag layers here' : `${row.rows.length} ${row.rows.length === 1 ? 'shape' : 'shapes'}`; name.lastElementChild.append(note); }
     const mirror = api.mirrorNote(row); if (mirror) { const note = document.createElement('small'); note.textContent = mirror; name.lastElementChild.append(note); }
     el.append(main, name);
     if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
     el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));
     if (row.rows && api.canChange(row)) el.append(make('more', `More for ${row.name}`, svg('more'), { 'aria-expanded': more === identity(row) }));
-    if (siblings.length > 1) el.append(make('grip', `Move ${row.name}`, svg('grip')));
+    if (siblings.length > 1 || row.list) el.append(make('grip', `Move ${row.name}`, svg('grip')));
     return el;
   }
   function options(row, depth) {
     const el = document.createElement('div'); el.className = 'draw-more'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', `Options for ${row.name}`); el.style.setProperty('--depth', depth);
     const boolean = make('boolean', 'Boolean', '<span>Boolean</span><i></i>', { role: 'switch', 'aria-checked': row.boolean }), ungroup = make('ungroup', 'Ungroup', '<span>Ungroup</span>');
-    el.append(boolean, ungroup); if (api.canFlattenRow(row)) el.append(make('flatten', 'Flatten', '<span>Flatten</span>')); return el;
+    if (row.rows.length) el.append(boolean); el.append(ungroup); if (api.canFlattenRow(row)) el.append(make('flatten', 'Flatten', '<span>Flatten</span>')); return el;
   }
   function render() {
     if (panel.hidden || dragging || naming) return;
@@ -104,8 +104,9 @@ export function createDrawLayers({ root, listen, api }) {
     endNaming(true); const now = entry.menu ? null : find(identity(entry.row)); if (now) act[action]?.(now[1]);
   });
 
-  // Reorder by the grip: the row follows, a line shows where it lands.
+  // Drag by the grip: the row follows. A line shows between which rows it lands, a frame which row or group it goes into.
   const spans = siblings => siblings.map(row => { const own = [...shown].filter(([, entry]) => entry.row === row || contains(row, entry.row)).map(([el]) => el.getBoundingClientRect()); return { row, top: Math.min(...own.map(r => r.top)), bottom: Math.max(...own.map(r => r.bottom)) }; });
+  const outermost = row => [...shown].map(([, entry]) => entry).find(({ row: other, depth }) => !depth && (other === row || contains(other, row))).row;
   const contains = (row, other) => (row.rows || []).some(child => child === other || contains(child, other));
   function follow() {
     const { entry, el, y } = dragging, all = spans(entry.siblings), from = entry.siblings.indexOf(entry.row);
@@ -113,7 +114,17 @@ export function createDrawLayers({ root, listen, api }) {
     let to = all.filter((span, i) => i !== from && y < (span.top + span.bottom) / 2).length;
     dragging.to = to;
     for (const row of list.children) row.removeAttribute('data-drop');
-    el.style.translate = `0 ${y - dragging.from + list.scrollTop - dragging.scroll}px`;
+    el.style.translate = `0 ${y - dragging.from + list.scrollTop - dragging.scroll}px`; dragging.into = dragging.beside = null;
+    const over = [...shown].find(([other, { row, menu }]) => { if (menu || row === entry.row || contains(entry.row, row)) return false; const { top, bottom } = other.getBoundingClientRect(); return y >= top && y < bottom; });
+    if (over) {
+      const { top, height } = over[0].getBoundingClientRect(), place = (y - top) / height, { row, siblings } = over[1];
+      if (place > .25 && place < .75 && api.canDropInto(entry.row, row)) { dragging.into = row; over[0].dataset.drop = 'into'; return; }
+      // Out of its group: beside the row of the outer list that is under it.
+      if (entry.row.list && siblings !== entry.siblings && !(row.list && place > .25 && place < .75)) {
+        const outer = outermost(row), rowsOf = [...shown].filter(([, other]) => other.row === outer || contains(outer, other.row)).map(([node]) => node), above = outer === row ? place < .5 : false;
+        dragging.beside = { row: outer, above }; if (above) rowsOf[0].dataset.drop = 'before'; else rowsOf.at(-1).dataset.drop = 'after'; return;
+      }
+    }
     if (to === from) return;
     const others = all.filter((span, i) => i !== from), above = others[to], target = above || others.at(-1);
     const rowOf = span => [...shown].filter(([, entry]) => entry.row === span.row || contains(span.row, entry.row)).map(([node]) => node);
@@ -127,9 +138,10 @@ export function createDrawLayers({ root, listen, api }) {
   }
   function drop(commit) {
     if (!dragging) return;
-    const { entry, to, moved, frame } = dragging; cancelAnimationFrame(frame); dragging = null;
+    const { entry, to, moved, frame, into, beside } = dragging; cancelAnimationFrame(frame); dragging = null;
     const from = entry.siblings.indexOf(entry.row);
-    if (commit && moved && to !== from) { focus = { key: identity(entry.row), action: 'grip' }; api.move(entry.siblings, from, to); }
+    if (commit && moved && (into || beside)) { focus = { key: identity(entry.row), action: 'grip' }; if (into) api.dropInto(entry.row, into); else api.dropOut(entry.row, beside.row, beside.above); }
+    else if (commit && moved && to !== from) { focus = { key: identity(entry.row), action: 'grip' }; api.move(entry.siblings, from, to); }
     render();
   }
   listen(list, 'pointerdown', event => {

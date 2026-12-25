@@ -7,6 +7,7 @@ const icon = (more = {}) => ({ name: 'one', group: 'Shapes', weight: 1.6, layers
 const SVG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 125" onload="window.__bad = 1"><style>.body{fill:#111} .edge{fill:none;stroke:#000;stroke-width:5} @import url(/bad.css);</style><script>window.__bad = 1</script>
   <g transform="translate(10 0)"><rect class="body" x="0" y="10" width="80" height="50" onclick="window.__bad = 1"/><circle cx="40" cy="35" r="10" fill="#fff"/></g><path class="edge" d="M10 80H90"/><image href="/bad.png" width="10" height="10"/><text x="0" y="117">Created by Somebody</text><text y="122">from a library</text></svg>`;
 async function boot(page, source = icon(), more = []) {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready);
   await page.evaluate(async icons => { await window.__gw.importLibraryText(JSON.stringify(icons), 'c.json', 'replace'); window.__gw.loadGlyph(0); }, [source, ...more]);
 }

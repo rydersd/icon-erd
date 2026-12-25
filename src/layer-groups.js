@@ -40,7 +40,7 @@ export function layerRows(glyph) {
     if (!groups.has(list)) { const group = { id: list, name: layer.group.name || 'Group', boolean: false, list: null, rows: [] }; groups.set(list, group); rows.push(group); }
     groups.get(list).rows.push(...own);
   }
-  for (const group of groups.values()) group.hidden = group.rows.every(row => row.hidden);
+  for (const group of groups.values()) group.hidden = group.rows.length > 0 && group.rows.every(row => row.hidden);
   return rows;
 }
 /** gives a row the name a person chose, also where the editor would otherwise prefer the name of its layer */
@@ -52,7 +52,7 @@ export function renameRow(glyph, row, name) {
 export const leafRows = row => row.id ? row.rows : [row];
 
 /** marks these objects as one group, directly above each other where the topmost one was; returns its id, or null for fewer than two */
-export function groupObjects(glyph, nodes, boundsOf) {
+export function groupObjects(glyph, nodes, boundsOf, stem) {
   const chosen = new Set(nodes); let found = 0; const layers = [];
   for (const layer of glyph.layers.slice()) {
     const items = itemsOf(layer).filter(item => chosen.has(item)); if (!items.length) continue;
@@ -60,7 +60,7 @@ export function groupObjects(glyph, nodes, boundsOf) {
   }
   if (found < 2) return null;
   const ids = new Set(glyph.layers.map(layer => layer.group?.id)), id = newId(ids, 'group'), top = glyph.layers.indexOf(layers.at(-1)), above = glyph.layers.slice(top + 1);
-  const names = new Set(glyph.layers.map(layer => layer.group?.name)); let name = 'Group', n = 2; while (names.has(name)) name = `Group ${n++}`;
+  const name = groupName(glyph, stem);
   const rest = glyph.layers.slice(0, top + 1).filter(layer => !layers.includes(layer));
   // The topmost layer may have been inside another group; the new group goes above all of that one.
   while (above.length && rest.at(-1)?.group && above[0].group?.id === rest.at(-1).group.id) rest.push(above.shift());
@@ -70,13 +70,23 @@ export function groupObjects(glyph, nodes, boundsOf) {
 }
 export function ungroupLayers(glyph, id) {
   for (const layer of glyph.layers) if (layer.group?.id === id) { delete layer.group; delete layer.combine; }
+  glyph.layers = glyph.layers.filter(layer => !isPlaceholder(layer) || layer.group);
+}
+/** an empty group is kept by a layer without shapes */
+const isPlaceholder = layer => listsItems(layer) && !layer.node.children.length;
+const groupName = (glyph, stem = 'Group') => { const names = new Set(glyph.layers.map(layer => layer.group?.name)); let name = stem, n = 2; while (names.has(name)) name = `${stem} ${n++}`; return name; };
+/** a group without shapes, on top; returns its id */
+export function addEmptyGroup(glyph) {
+  const id = newId(new Set(glyph.layers.map(layer => layer.group?.id)), 'group'), name = groupName(glyph);
+  glyph.layers.push({ id: newId(layerIds(glyph), 'group-layer'), name, role: 'primary', paint: 'stroke', node: { op: 'union', children: [] }, group: { id, name } }); return id;
 }
 
+const MARKS = ['mirrored', 'unmirrored'];
 /** why these layers cannot become one Boolean group, or null */
 const mirrorsDiffer = layers => layers.some(layer => !same(layer.symmetry, layers[0].symmetry));
 /** plain group → Boolean group. A shape without an operation yet cuts when `inside(node, below)`, otherwise it joins. Returns its node, or null */
 export function booleanOn(glyph, id, inside) {
-  const layers = glyph.layers.filter(layer => layer.group?.id === id && layer.node); if (!layers.length || mirrorsDiffer(layers)) return null;
+  const layers = glyph.layers.filter(layer => layer.group?.id === id && layer.node); if (!layers.some(layer => itemsOf(layer).length) || mirrorsDiffer(layers)) return null;
   const base = layers[0], style = styleOf(base), name = base.group.name, children = [], at = glyph.layers.indexOf(layers.at(-1)) + 1 - layers.length;
   // Hidden as a group: the result is hidden, and only what was hidden by itself is marked on its shape.
   const whole = layers.every(isOff) && layers.some(layer => layer.group.hidden);
@@ -91,7 +101,9 @@ export function booleanOn(glyph, id, inside) {
       children.push(node);
     }
   }
-  const node = { op: 'union', boolean: true, name, children }, visible = !whole && children.some(child => !child.hidden);
+  // the mirror of the icon is for whole objects, so the group takes over what its shapes were marked with
+  const marks = MARKS.filter(mark => children.every(child => child[mark])); for (const child of children) for (const mark of MARKS) delete child[mark];
+  const node = { op: 'union', boolean: true, name, children, ...Object.fromEntries(marks.map(mark => [mark, true])) }, visible = !whole && children.some(child => !child.hidden);
   if (!whole && !visible) for (const child of children) delete child.hidden;
   const layer = { ...style, id: base.id, name, node }; if (!visible) layer.visible = false;
   glyph.layers = glyph.layers.filter(other => !layers.includes(other)); glyph.layers.splice(at, 0, layer);
@@ -110,12 +122,13 @@ export function booleanOff(glyph, node, boundsOf) {
   const layer = glyph.layers[l], root = p.length ? layer.node : null;
   pinOrigin(node, boundsOf); if (root) pinOrigin(root, boundsOf);
   const ids = layerIds(glyph), id = newId(new Set(glyph.layers.map(other => other.group?.id)), 'group'), name = node.name || layer.name || 'Group', style = styleOf(layer);
-  const { children, op, boolean, combine, ownStyle, ownLayer, name: _, fillet, ...effects } = node;
+  const { children, op, boolean, combine, ownStyle, ownLayer, name: _, fillet, mirrored, unmirrored, ...effects } = node;
   const wrapped = effects.transform || effects.symmetry || effects.array;
   const operations = children.map((child, i) => operationOf(node, i));
   ids.delete(layer.id);
   const layers = children.map((child, i) => {
     let content = wrapped ? { op: 'union', name: child.name, ...structuredClone(effects), children: [child] } : child;
+    if (mirrored) content.mirrored = true; if (unmirrored) content.unmirrored = true;
     content = root ? { ...structuredClone({ ...root, children: [] }), children: [content] } : { op: 'union', children: [content] };
     const next = { ...structuredClone(child.ownStyle || style), id: newId(ids, child.ownLayer?.id || layer.id), name: child.ownLayer?.name || child.name || `${name} ${i + 1}`, node: content, group: { id, name } };
     if (operations[i]) next.combine = operations[i];
@@ -165,4 +178,44 @@ export function moveRow(glyph, siblings, from, to, boundsOf) {
   const at = below ? glyph.layers.indexOf(layersOf(below).at(-1)) + 1 : glyph.layers.indexOf(layersOf(above)[0]);
   glyph.layers.splice(at, 0, ...moved);
   return true;
+}
+
+// ---------- dropping a layer into a group, and taking it out ----------
+const holderOf = (glyph, node) => { const at = locate(glyph, node); if (!at?.p.length) return null; let parent = glyph.layers[at.l].node; for (const i of at.p.slice(0, -1)) parent = parent.children[i]; return parent === glyph.layers[at.l].node && listsItems(glyph.layers[at.l]) ? null : parent; };
+const targetOf = row => row.id ? { id: row.id } : row.boolean ? { holder: row.node } : row.list && typeof row.list === 'object' ? { holder: row.list } : row.list ? { id: row.list } : {};
+/** true when a row, always a single object, can go into the group of `target`, or form one with it */
+export function canDropInto(glyph, row, target) {
+  if (row.id || row === target || row.node === target.node) return false; const { id, holder } = targetOf(target), from = holderOf(glyph, row.node);
+  if (from && (from === holder || !canSeparate(glyph, from)) || holder && (row.boolean || !canSeparate(glyph, holder))) return false;
+  return !id || row.list !== id;
+}
+/** a layer with only this object, above the group it was in; `home` is what that group is now */
+function takeOut(glyph, node, boundsOf, inside) {
+  const holder = holderOf(glyph, node); let id = null;
+  if (holder && !(id = booleanOff(glyph, holder, boundsOf))) return null;
+  const [layer] = ownLayers(glyph, glyph.layers[locate(glyph, node).l], [node], boundsOf); id ||= layer.group?.id; delete layer.group; delete layer.combine; delete node.combine; let home = id ? { id } : null;
+  if (id) {
+    const rest = glyph.layers.filter(other => other.group?.id === id); if (!rest.length) return { layer, home: null };
+    if (rest.every(other => itemsOf(other).every(item => item.mirrored))) delete node.mirrored;
+    glyph.layers.splice(glyph.layers.indexOf(layer), 1); glyph.layers.splice(glyph.layers.indexOf(rest.at(-1)) + 1, 0, layer);
+    if (holder && rest.length > 1) { const made = booleanOn(glyph, id, inside); if (made) home = { node: made }; }
+  }
+  return { layer, home };
+}
+/** puts an object into the group of `target`, right above it, or makes a group of the two; returns the object, or null */
+export function dropInto(glyph, node, target, boundsOf, inside) {
+  const row = { node, list: glyph.layers[locate(glyph, node)?.l]?.group?.id, boolean: isOperandGroup(node) }; if (!canDropInto(glyph, row, target)) return null;
+  const { id: own, holder } = targetOf(target), taken = takeOut(glyph, node, boundsOf, inside); if (!taken) return null; const { layer } = taken, id = holder ? booleanOff(glyph, holder, boundsOf) : own;
+  const place = below => { glyph.layers.splice(glyph.layers.indexOf(layer), 1); glyph.layers.splice(glyph.layers.indexOf(below) + 1, 0, layer); };
+  if (!id) { place(ownLayers(glyph, glyph.layers[locate(glyph, target.node).l], [target.node], boundsOf)[0]); return groupObjects(glyph, [target.node, node], boundsOf) && node; }
+  const members = glyph.layers.filter(other => other.group?.id === id), at = target.id || target.node === holder ? members.at(-1) : glyph.layers[locate(glyph, target.node).l], filled = members.filter(other => itemsOf(other).length);
+  if (filled.length && filled.every(other => itemsOf(other).every(item => item.mirrored))) node.mirrored = true;
+  place(at); layer.group = { id, name: members[0].group.name }; glyph.layers = glyph.layers.filter(other => !(other.group?.id === id && isPlaceholder(other)));
+  if (holder) booleanOn(glyph, id, inside); return node;
+}
+/** takes an object out of its group, to just above or below the row `beside`, which is not inside a group; returns the object, or null */
+export function dropOut(glyph, node, beside, above, boundsOf, inside) {
+  const held = holderOf(glyph, node), taken = takeOut(glyph, node, boundsOf, inside); if (!taken) return null;
+  const mine = held && beside.node === held || beside.id && taken.home?.id === beside.id, wanted = mine ? taken.home : beside, rows = layerRows(glyph), from = rows.findIndex(row => row.node === node), at = wanted ? rows.findIndex(row => wanted.id ? row.id === wanted.id : row.node === wanted.node) : -1; if (at < 0) return node;
+  moveRow(glyph, rows, from, at + (above ? 1 : 0) - (from < at + (above ? 1 : 0) ? 1 : 0), boundsOf); return node;
 }

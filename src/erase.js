@@ -100,7 +100,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   }
   /** with a one-sided mirror: the part of a shape beyond the middle does not show, so a piece of it must not either */
   function settle(unit) {
-    const sym = glyph.symmetry, side = unit.layer.symmetry === false || unit.node.array || unit.node.unmirrored ? null : core.oneSide(sym); if (!side) return () => {};
+    const sym = glyph.symmetry, side = unit.layer.symmetry === false || unit.node.array || core.leftAlone(unit.node, sym) ? null : core.oneSide(sym); if (!side) return () => {};
     const axis = core.axisOf(sym), place = unit.places[0];
     const middle = pen => { const path = pathOf(pen); path.transform(place); path.rotate(-(axis.angle || 0), [axis.x, axis.y]); return core.pastMirror({ ...sym, axis: { ...axis, angle: 0 } }, path.bounds.center); };
     if (!unit.node.beforeMirror && middle(unit.pen) > 1e-3) {

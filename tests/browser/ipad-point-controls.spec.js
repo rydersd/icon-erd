@@ -7,6 +7,7 @@ const BOX = { shape: 'pen', name: 'box', closed: true, pts: [[4, 4], [20, 4], [2
 const icon = (children, more = {}) => ({ name: 'one', group: 'Shapes', weight: 1.6, layers: children.map((node, i) => ({ id: `l${i}`, name: node.name, paint: 'stroke', node: { op: 'union', children: [node] } })), ...more });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function boot(page, source = icon([LINE]), tool = 'Draw') {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready);
   await page.evaluate(async source => { await window.__gw.importLibraryText(JSON.stringify([source]), 'p.json', 'replace'); window.__gw.loadGlyph(0); }, source); if (tool) await button(page, tool).tap();
 }

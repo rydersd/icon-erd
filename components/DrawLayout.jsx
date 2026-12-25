@@ -14,7 +14,12 @@ const PATHS = {
   snap: <><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /><circle cx="12" cy="12" r="2.6" /></>,
   mirror: <><path d="M12 3v18" strokeDasharray="2 3" /><path d="M9 7L3 18h6zM15 7l6 11h-6z" /></>,
   paint: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" /></>,
-  original: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>,
+  view: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>,
+  original: <><rect x="3.5" y="3.5" width="12" height="12" rx="2" strokeDasharray="2.4 2.4" /><rect x="8.500" y="8.500" width="12" height="12" rx="2" /></>,
+  marquee: <rect x="4" y="5" width="16" height="14" rx="1.5" strokeDasharray="3 2.4" />,
+  lasso: <path d="M8.500 16.500C2.500 14.500 2 5 12 4.500s11.500 11 1.500 12.200c-3 .4-6-.6-6 1.300 0 1.700 3 1.500 2.500 3.500" />,
+  folder: <path d="M3 7.500a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.500 13.500h5" />,
+  fold: <path d="M15 6l-6 6 6 6" />,
   guides: <><rect x="4" y="4" width="16" height="16" rx="1.5" /><circle cx="12" cy="12" r="8" /><path d="M4 4l16 16M20 4L4 20" /></>,
   paste: <><rect x="5" y="5" width="14" height="16" rx="2" /><path d="M9 5V4h6v1M9 11h6M9 15h4" /></>,
   up: <path d="M6 14l6-6 6 6" />, down: <path d="M6 10l6 6 6-6" />, left: <path d="M14 6l-6 6 6 6" />, right: <path d="M10 6l6 6-6 6" />,
@@ -49,7 +54,7 @@ export function DrawLayout() {
     <div className="draw-top" role="group" aria-label="Icon">
       <button type="button" data-draw="icons" aria-label="Icon list" aria-haspopup="dialog"><Icon name="icons" /></button>
       <Bar action="previous" label="Previous icon" />
-      <button type="button" className="draw-title" data-draw="title" aria-haspopup="dialog"><b id="drawName" /><small id="drawCount" /></button>
+      <button type="button" className="draw-title" data-draw="title" aria-haspopup="dialog"><b id="drawName" /><small id="drawCount" /><i id="drawQuarters" aria-hidden="true" /></button>
       <Bar action="next" label="Next icon" />
       <span id="drawSave" role="alert" hidden />
       <span className="spacer" />
@@ -71,17 +76,23 @@ export function DrawLayout() {
     <div className="draw-rail" role="group" aria-label="Drawing">
       <Tool action="object" label="Object" />
       <Tool action="element" label="Element" />
+      <button type="button" data-draw="area" aria-pressed="false" title="Tap again to change between a box and a lasso"><Icon name="marquee" /><Icon name="lasso" /><span>Marquee</span></button>
+      <hr />
       <Tool action="draw" label="Draw" />
       <Tool action="erase" label="Erase" />
+      <Tool action="paste" label="Paste" />
       <hr />
-      <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
       <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for its options"><Icon name="mirror" /><span>Mirror</span><small id="drawMirrorShown" aria-hidden="true">…</small></button>
       <button type="button" data-draw="corners" aria-label="Corners" aria-expanded="false" aria-controls="drawCorners"><Icon name="corner" /><span>Corners</span><small id="drawExceptions" aria-hidden="true" /></button>
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
-      <Tool action="original" label="Original" />
-      <Tool action="guides" label="Guides" />
-      <hr />
-      <Tool action="paste" label="Paste" />
+    </div>
+    <div className="draw-view" id="drawView" role="group" aria-label="Canvas">
+      <button type="button" data-draw="view" aria-expanded="false" aria-controls="drawViewOptions">{['guides', 'original', 'snap', 'view', 'fold'].map(name => <span key={name} data-on={name}><Icon name={name} /></span>)}</button>
+      <div id="drawViewOptions" hidden>
+        <Tool action="guides" label="Guides" />
+        <Tool action="original" label="Original" />
+        <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false" title="Hold to change the step"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
+      </div>
     </div>
     <div className="draw-dock">
       <div className="draw-previews" id="drawPreviews">
@@ -89,7 +100,7 @@ export function DrawLayout() {
         <div className="draw-sizes light" id="drawLight" /><div className="draw-sizes dark" id="drawDark" />
       </div>
       <div className="draw-selection" id="drawSelection" role="group" aria-label="Selection" hidden>
-        <Bar action="delete" label="Delete" />
+        <button type="button" data-draw="delete"><Icon name="delete" /><span>Delete</span></button>
         <Bar action="thinner" label="Thinner" />
         <output id="drawWeight" />
         <Bar action="thicker" label="Thicker" />
@@ -127,6 +138,7 @@ export function DrawLayout() {
     <div className="draw-array" id="drawMirror" role="group" aria-label="Mirror options" hidden>
       <div className="draw-kinds" role="group" aria-label="What to mirror">
         <button type="button" data-mirror-of="icon" aria-pressed="false">Whole icon</button>
+        <button type="button" data-mirror-of="some" aria-pressed="false">Selected shapes</button>
         <button type="button" data-mirror-of="copy" aria-pressed="false">Copy of shape</button>
       </div>
       <div className="draw-kinds draw-two" role="group" aria-label="Direction">
@@ -135,7 +147,7 @@ export function DrawLayout() {
       </div>
       <div className="draw-kinds draw-two"><button type="button" data-draw="mirrorMerge" aria-label="Merge points" aria-describedby="drawMirrorCount" aria-pressed="false"><b>Merge points</b><small id="drawMirrorCount" /></button></div>
       <Slider name="mirrorSnap" label="Snap distance" />
-      <button type="button" data-draw="mirrorShape" aria-pressed="true" hidden>Mirror this shape</button>
+      <div className="draw-kinds"><button type="button" data-draw="mirrorShape" aria-pressed="true" hidden>Mirror this shape</button></div>
       <span id="drawMirrorHint" />
       <span className="spacer" />
       <button type="button" data-draw="mirrorStraight">Straighten</button>
@@ -157,7 +169,7 @@ export function DrawLayout() {
       <button type="button" data-draw="cornersDone">Done</button>
     </div>
     <section className="draw-layers" id="drawLayers" aria-label="Layers" hidden>
-      <header><h2>Layers</h2><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>
+      <header><h2>Layers</h2><button type="button" data-draw="newGroup" aria-label="New group"><Icon name="folder" /></button><span className="spacer" /><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>
       <div className="draw-rows" id="drawRows" />
     </section>
     <div className="draw-scrim" id="drawScrim" hidden />

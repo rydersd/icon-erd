@@ -6,6 +6,7 @@ const pen = (name, pts) => ({ shape: 'pen', name, closed: false, pts: pts.map(([
 const icon = (children, more = {}) => ({ name: 'one', group: 'Shapes', weight: 1.6, layers: [{ id: 'a', name: 'a', paint: 'stroke', node: { op: 'union', children } }], ...more });
 const button = (page, name) => page.getByRole('button', { name, exact: true }), strip = page => page.getByRole('group', { name: 'Mirror options' }), says = page => page.locator('#drawMirrorCount'), X = 'X: left and right', Y = 'Y: top and bottom';
 async function boot(page, source) {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready);
   await page.evaluate(async source => { await window.__gw.importLibraryText(JSON.stringify([source]), 'm.json', 'replace'); window.__gw.loadGlyph(0); }, source);
 }

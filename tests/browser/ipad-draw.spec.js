@@ -53,6 +53,7 @@ test('All tools opens the full editor on the same icon and selection, and the ch
 });
 
 test('snap puts new points on the visible grid and can be turned off', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const { at, pencil } = await boot(page, [icon('one', [])]);
   const dots = page.locator('#gGrid [data-snap-dots]'); await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '1');
   await pencil.tap(await at(5.3, 6.4)); await pencil.tap(await at(11.7, 6.2)); await button(page, 'Finish').tap();
@@ -63,6 +64,7 @@ test('snap puts new points on the visible grid and can be turned off', async ({ 
 });
 
 test('holding Snap changes its step, and the full editor keeps its own snap', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   await boot(page); const box = await button(page, 'Snap').boundingBox(), dots = page.locator('#gGrid [data-snap-dots]');
   await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await expect(dots).toHaveAttribute('data-snap-dots', '0.5'); await page.mouse.up();
   await expect(button(page, 'Snap')).toHaveAttribute('aria-pressed', 'true'); await expect(dots).toHaveAttribute('data-snap-dots', '0.5');
@@ -89,6 +91,7 @@ test('Object picks and moves a whole group, Element reaches one shape and its an
 });
 
 test('anchors and curve handles follow a finger that lands near them', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const curve = { shape: 'pen', closed: false, pts: [{ x: 5, y: 12, out: [3, -4] }, { x: 19, y: 12, in: [-3, -4] }] }, { at, finger } = await boot(page, [icon('one', [curve])]);
   await button(page, 'Element').tap(); await finger.tap(await at(5, 12)); await button(page, 'Snap').tap(); const steps = await undoSteps(page);
   await finger.drag(await at(8, 8, 15, 0), await at(8, 5)); const [first] = await forms(page);
@@ -104,6 +107,7 @@ test('the previews show four real sizes, light and dark, and follow the drawing'
 });
 
 test('Guides switches the icon guides and leaves the previews alone', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   await boot(page); const guides = page.locator('#gKey circle'), previews = page.locator('.draw-previews'), before = await previews.innerHTML();
   await expect(guides).toHaveCount(1); await button(page, 'Guides').tap(); await expect(guides).toHaveCount(0); await expect(button(page, 'Guides')).toHaveAttribute('aria-pressed', 'false');
   await button(page, 'Guides').tap(); await expect(guides).toHaveCount(1); expect(await previews.innerHTML()).toBe(before);
@@ -189,9 +193,10 @@ test('Mirror draws one side, and tapping the reflected half selects and moves th
 });
 
 test('Previous and Next go through the library in order, and Original shows what is being redrawn', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gw-draw-view', 'true')); // the canvas toolbar is open
   const reference = { layers: [{ id: 'r', paint: 'stroke', node: BOX }] }, name = page.locator('#drawName');
   await boot(page, [icon('one', [BOX]), icon('two', [], { redrawReference: reference })]);
-  await expect(name).toHaveText('one'); await expect(page.locator('#drawCount')).toHaveText('1 / 2'); await expect(button(page, 'Previous icon')).toBeDisabled(); await expect(button(page, 'Original')).toBeDisabled();
+  await expect(name).toHaveText('one'); await expect(page.locator('#drawCount')).toHaveText('1 done · 1 to go'); await expect(button(page, 'Previous icon')).toBeDisabled(); await expect(button(page, 'Original')).toBeDisabled();
   await button(page, 'Next icon').tap(); await expect(name).toHaveText('two'); await expect(button(page, 'Next icon')).toBeDisabled();
   const shown = page.locator('#gReference path').first(); await expect(shown).toBeAttached(); await button(page, 'Original').tap(); await expect(shown).toHaveCount(0); await button(page, 'Original').tap(); await expect(shown).toBeAttached();
   await button(page, 'Previous icon').tap(); await expect(name).toHaveText('one');

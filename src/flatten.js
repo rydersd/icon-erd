@@ -50,7 +50,7 @@ export function createFlattener(core, paper) {
     for (const layer of layers) {
       const list = listsItems(layer), items = list ? layer.node.children : [layer.node], made = items.map(item => {
         if (item.hidden) return { nodes: [], loops: [] };
-        if (item.unmirrored) { const { unmirrored, ...same } = item; return { nodes: [same], loops: [] }; }
+        if (core.leftAlone(item, sym)) { const { unmirrored, mirrored, ...same } = item; return { nodes: [same], loops: [] }; }
         const own = { ...layer, rounding: 0, node: list ? { ...layer.node, children: [item] } : item }; return pieces(core.evalLayer(own, plain), cornersOf(core.foldNode(own.node, sym), images), { name: item.name, apart: true, meets });
       });
       layer.node = { op: 'union', ...(list && layer.node.name ? { name: layer.node.name } : {}), children: made.flatMap(each => each.nodes) }; separate(glyph, layer, made.flatMap(each => each.loops));

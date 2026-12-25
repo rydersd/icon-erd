@@ -578,11 +578,11 @@ export function createGlyphCore(paper) {
   function startOneSided(glyph) {
     const sym = glyph.symmetry, layers = glyph.layers.filter(layer => layer.symmetry !== false);
     const shown = side => layers.reduce((total, layer) => {
-      const { closed, open } = evalNode(layer.node), region = sideRegion(sym, side);
+      const { closed, open } = evalNode(mirroredPart(layer, glyph)), region = sideRegion(sym, side);
       return total + (closed ? Math.abs(closed.intersect(region).area || 0) : 0) + open.flatMap(o => clipOpen(o, region)).reduce((t, o) => t + o.length, 0);
     }, 0);
     const [first, second] = SIDES[sym.mirror]; sym.oneSided = shown(second) > shown(first) + 1e-6 ? second : first;
-    for (const layer of layers) eachFold(layer.node, new paper.Matrix(), (n, space) => {
+    for (const layer of layers) eachFold(mirroredPart(layer, glyph), new paper.Matrix(), (n, space) => {
       if (middlePast(sym, n, space) > 1e-3) n.beforeMirror = true;
       return n;
     });
@@ -599,7 +599,7 @@ export function createGlyphCore(paper) {
     for (const layer of glyph.layers) if (layer.symmetry !== false && layer.node) {
       const list = listsItems(layer), space = list ? new paper.Matrix(...nodeMatrix(layer.node)) : new paper.Matrix();
       for (const item of list ? layer.node.children : [layer.node]) {
-        const forms = []; eachFold(item, space, (n, at) => { forms.push({ n, at }); return n; }); if (!forms.length) continue;
+        if (leftAlone(item, sym)) continue; const forms = []; eachFold(item, space, (n, at) => { forms.push({ n, at }); return n; }); if (!forms.length) continue;
         const paths = forms.flatMap(({ n, at }) => drawn(n, at, new paper.Matrix())), past = forms.every(({ n }) => n.beforeMirror) && paths.every(path => path.segments.every(({ point }) => pastMirror(sym, point) >= -1e-3));
         if (past) found.push({ item, paths }); else near.push(...forms.flatMap(({ n, at }) => drawn(n, at, flip)));
       }
@@ -611,9 +611,9 @@ export function createGlyphCore(paper) {
   /** For drawings from before shapes could be left out of the mirror. True when that brought something back. */
   function settleMirror(glyph) { return !!oneSide(glyph.symmetry) && !glyph.symmetry.settled && keepWhatIsAlone(glyph); }
   function stopOneSided(glyph) {
-    delete glyph.symmetry.oneSided; delete glyph.symmetry.settled;
+    for (const key of ['oneSided', 'settled', 'only']) delete glyph.symmetry[key];
     // a component made from the mirrored drawing keeps its own side and marks
-    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; delete n.unmirrored; (n.children || []).forEach(clear); };
+    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; delete n.unmirrored; delete n.mirrored; (n.children || []).forEach(clear); };
     glyph.layers.forEach(layer => clear(layer.node));
   }
   function clipOpen(o, region) {
@@ -775,14 +775,26 @@ export function createGlyphCore(paper) {
   const withOwn = (own, rest) => own.length ? point => { const here = own.find(({ point: other }) => other.isClose(point, 1e-4)); return here ? { style: here.value.style, size: cutBack(here.value), own: here.spot } : rest(point); } : rest;
   const spotted = marks => marks.map(mark => ({ ...mark, spot: { cut: 0 } }));
 
+  /** the shapes that the icon's mirror can repeat */
+  const mirrorItems = glyph => glyph.layers.filter(layer => layer.symmetry !== false && layer.node).flatMap(layer => listsItems(layer) ? layer.node.children : [layer.node]);
+  /** a shape that a mirror does not repeat: taken out by itself, or not one of those that it is for */
+  const leftAlone = (item, sym) => !!item && (!!item.unmirrored || !!sym?.only && !item.mirrored);
+  /** the shapes that the mirror is for, or null when it is for the whole icon */
+  const mirrorMembers = glyph => glyph.symmetry?.only ? mirrorItems(glyph).filter(item => item.mirrored) : null;
+  /** makes the mirror of the icon about these shapes; with null about all of them */
+  function mirrorOnly(glyph, items) {
+    delete glyph.symmetry.only; for (const item of mirrorItems(glyph)) { delete item.mirrored; if (items) delete item.unmirrored; }
+    if (items) { glyph.symmetry.only = true; for (const item of items) item.mirrored = true; }
+  }
+
   /** the layer without the shapes that its mirror leaves alone, and those shapes; null when there are none */
   function leftOut(layer, glyph) {
     // a component made from a mirrored drawing holds that drawing, and mirrors it itself
     const made = layer.node?.symmetryStage === 'layer' && layer.node.children?.length === 1 ? layer.node : null, sym = made ? made.symmetry : layer.symmetry === false ? null : glyph.symmetry;
     if (!layer.node || !sym || symmetryGroup(sym).length < 2) return null;
-    const node = made ? made.children[0] : layer.node, list = listsItems({ node }), items = list ? node.children : [node]; if (!items.some(item => item.unmirrored)) return null;
+    const node = made ? made.children[0] : layer.node, list = listsItems({ node }), items = list ? node.children : [node]; if (!items.some(item => leftAlone(item, sym))) return null;
     const part = children => list ? { ...node, children } : children[0] || { op: 'union', children: [] };
-    return { made, sym, mirrored: part(items.filter(item => !item.unmirrored)), alone: items.filter(item => item.unmirrored).map(item => part([item])) };
+    return { made, sym, mirrored: part(items.filter(item => !leftAlone(item, sym))), alone: items.filter(item => leftAlone(item, sym)).map(item => part([item])) };
   }
   /** the shapes of a layer that its mirror repeats */
   const mirroredPart = (layer, glyph) => { const apart = leftOut(layer, glyph); return !apart || apart.made ? layer.node : apart.mirrored; };
@@ -995,5 +1007,5 @@ export function createGlyphCore(paper) {
   function scaleD(d, scale) { const cp = new paper.CompoundPath(d); cp.scale(scale, P(0,0)); return itemD(cp); }
   function translateD(d, dx, dy) { const cp = new paper.CompoundPath(d); cp.translate(P(dx, dy)); return itemD(cp); }
 
-  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, settleMirror, mirroredPart, ownPoints, pastMirror, middlePast, eachFold, foldNode, halfOf, evalLayer, cornerPoints, symMatrices, spaceOf: node => new paper.Matrix(...nodeMatrix(node)), toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
+  return { resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, settleMirror, mirroredPart, mirrorItems, mirrorMembers, mirrorOnly, leftAlone, ownPoints, pastMirror, middlePast, eachFold, foldNode, halfOf, evalLayer, cornerPoints, symMatrices, spaceOf: node => new paper.Matrix(...nodeMatrix(node)), toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
 }

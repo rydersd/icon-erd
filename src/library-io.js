@@ -21,6 +21,7 @@ function validateSymmetry(sym) {
   if (typeof sym !== 'object' || Array.isArray(sym)) throw new Error('Invalid symmetry');
   if (sym.axis) for (const key of ['x','y','angle']) if (sym.axis[key] != null && !Number.isFinite(sym.axis[key])) throw new Error('Invalid symmetry axis');
   if (sym.mirror != null && !['x', 'y', 'xy'].includes(sym.mirror)) throw new Error('Invalid mirror axis');
+  if (sym.only != null && sym.only !== true) throw new Error('Invalid mirror choice');
   if (sym.oneSided != null && !['left', 'right', 'top', 'bottom'].includes(sym.oneSided)) throw new Error('Invalid mirror drawing side');
   if (sym.join != null && typeof sym.join !== 'boolean') throw new Error('Invalid mirror merge setting');
   if (sym.rotate != null && (!Number.isInteger(sym.rotate) || sym.rotate < 1 || sym.rotate > 32)) throw new Error('Radial copies must be an integer from 1 to 32');
@@ -91,7 +92,7 @@ export function normalizeGlyph(input) {
       validateStyle(node.ownStyle); validateSymmetry(node.ownStyle.symmetry);
     }
     if (node.ownLayer != null && (typeof node.ownLayer !== 'object' || !['id', 'name'].every(key => node.ownLayer[key] == null || typeof node.ownLayer[key] === 'string' && node.ownLayer[key].length <= 256))) throw new Error(`${glyph.name}: invalid shape layer`);
-    if ([node.beforeMirror, node.unmirrored].some(value => value != null && value !== true)) throw new Error(`${glyph.name}: invalid mirror mark`);
+    if ([node.beforeMirror, node.unmirrored, node.mirrored].some(value => value != null && value !== true)) throw new Error(`${glyph.name}: invalid mirror mark`);
     if (node.cap != null && !['', 'round', 'butt', 'square'].includes(node.cap)) throw new Error(`${glyph.name}: invalid line cap`);
     if (node.deform != null) {
       if (!Array.isArray(node.deform)) throw new Error(`${glyph.name}: invalid deformers`);
