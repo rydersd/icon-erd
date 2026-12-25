@@ -1,4 +1,5 @@
 /** The mirror line of an icon: what crosses it, which points are merged on it, and which ends are close to it. */
+import { carryLooks } from './corner-treatment.js';
 import { penPath, slicePen } from './pen-slice.js';
 
 const ON = 1e-3, r4 = v => Math.round(v * 1e4) / 1e4;
@@ -21,7 +22,7 @@ export function createMirrorLine(core, paper) {
   /** For a shape under one-sided mirroring: how far a point is into the part that is cut away. Null when nothing of it is cut. */
   function cutOff(glyph, layer, node) {
     const sym = glyph.symmetry; if (!mirrored(glyph, layer) || !core.oneSide(sym)) return null;
-    let found = null; core.eachFold(layer.node, new paper.Matrix(), (n, space) => { if (n === node) { const sign = !n.beforeMirror && core.middlePast(sym, n, space) > ON ? -1 : 1; found = p => core.pastMirror(sym, p) * sign; } return n; }); return found;
+    let found = null; core.eachFold(core.mirroredPart(layer, glyph), new paper.Matrix(), (n, space) => { if (n === node) { const sign = !n.beforeMirror && core.middlePast(sym, n, space) > ON ? -1 : 1; found = p => core.pastMirror(sym, p) * sign; } return n; }); return found;
   }
   /** Shortens an open path whose ends are past the line to where it meets the line. `matrix`: from the path to the icon. */
   function trim(node, cut, matrix) {
@@ -31,8 +32,7 @@ export function createMirrorLine(core, paper) {
     // The line is where the distance changes its sign; two points on either side of it show where it runs.
     const crossings = shown.curves.flatMap((curve, i) => roots(t => cut(curve.getPointAtTime(t))).map(t => i + t)); if (!crossings.length) return false;
     const from = past[0] ? crossings[0] : 0, to = past[1] ? crossings.at(-1) : path.curves.length, { pts, tags, length } = slicePen(paper, path, node.roundingAnchors, from, to); if (!(length > .05)) return false;
-    for (const p of pts) { const same = node.pts.find(q => Math.hypot(p.x - q.x, p.y - q.y) < ON); if (same?.r) p.r = same.r; }
-    node.pts = pts; if (Array.isArray(node.roundingAnchors)) node.roundingAnchors = tags; return true;
+    node.pts = carryLooks(node.pts, pts); if (Array.isArray(node.roundingAnchors)) node.roundingAnchors = tags; return true;
   }
   function roots(f) {
     const out = [], N = 32; let a = 0, fa = f(0);
@@ -51,12 +51,12 @@ export function createMirrorLine(core, paper) {
     const sym = glyph.symmetry, on = [], near = [];
     for (const layer of glyph.layers) {
       if (!mirrored(glyph, layer) || layer.visible === false) continue;
-      const lines = distances(sym), { open } = core.halfOf(core.evalNode(core.foldNode(layer.node, sym)), sym);
+      const lines = distances(sym), part = core.mirroredPart(layer, glyph), { open } = core.halfOf(core.evalNode(core.foldNode(part, sym)), sym);
       for (const path of open) {
         if (path.closed || lines.some(({ of }) => path.segments.every(({ point }) => Math.abs(of(point)) <= ON))) continue;
         for (const { point } of [path.firstSegment, path.lastSegment]) if (lines.some(({ of }) => Math.abs(of(point)) <= ON) && !on.some(p => Math.hypot(p.x - point.x, p.y - point.y) <= ON)) on.push({ x: point.x, y: point.y });
       }
-      core.eachFold(layer.node, new paper.Matrix(), (n, space) => {
+      core.eachFold(part, new paper.Matrix(), (n, space) => {
         if (n.shape !== 'pen' || n.closed || n.array || n.beforeMirror || n.pts.length < 2) return n;
         const cut = cutOff(glyph, layer, n), M = space.clone().append(core.spaceOf(n));
         for (const index of [0, n.pts.length - 1]) {

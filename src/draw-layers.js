@@ -33,6 +33,7 @@ export function createDrawLayers({ root, listen, api }) {
     const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i>`, { 'aria-pressed': api.isSelected(row) }), name = make('rename', several ? `Select ${row.name} by name` : `Rename ${row.name}`, '<span></span>');
     name.lastElementChild.textContent = row.name;
     if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : `${row.rows.length} shapes`; name.lastElementChild.append(note); }
+    const mirror = api.mirrorNote(row); if (mirror) { const note = document.createElement('small'); note.textContent = mirror; name.lastElementChild.append(note); }
     el.append(main, name);
     if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
     el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));

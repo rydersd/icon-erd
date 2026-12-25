@@ -24,7 +24,7 @@ export function turnArm(start, side, v, near = 0, at = v) {
 
 const neighbour = (node, i, side) => node.pts[(i + (side === 'in' ? -1 : 1) + node.pts.length) % node.pts.length];
 const toward = (node, i, side) => { const next = neighbour(node, i, side), at = node.pts[i]; return [next.x - at.x, next.y - at.y]; };
-function untag(node, i) { delete node.pts[i].r; if (!Array.isArray(node.roundingAnchors)) return; node.roundingAnchors = node.roundingAnchors.filter(index => index !== i); }
+function untag(node, i) { delete node.pts[i].r; delete node.pts[i].corner; if (!Array.isArray(node.roundingAnchors)) return; node.roundingAnchors = node.roundingAnchors.filter(index => index !== i); }
 
 export function makeCorner(node, i) { const point = node.pts[i]; delete point.in; delete point.out; delete point.broken; }
 /** handles in line: the ones there keep their length, a missing one gets a third of its line */

@@ -28,6 +28,7 @@ export function mergeNearbyAnchors(node, movedIndices, matrix, tolerance, minimu
     for (const [source, side] of [[a,'in'],[b,'out']]) {
       if (source[side]) point[side] = [...source[side]];
     }
+    for (const key of ['corner', 'end']) if (!point[key] && b[key]) point[key] = structuredClone(b[key]);
     if (a.r != null || b.r != null) point.r = ((a.r || 0)+(b.r || 0))/2;
     // Keep a closed path's starting point in slot zero when merging its seam.
     const keep = Math.min(first,second), remove = Math.max(first,second);

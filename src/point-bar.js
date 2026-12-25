@@ -1,5 +1,7 @@
 /** The info bar of the draw layout: the numbers of the selected point as fields, corner or smooth, and the options of a point. */
+import { MOST_ROUND } from './corner-strip.js';
 import { angleOf, pointReadout } from './point-readout.js';
+import { createSlider } from './slider-field.js';
 
 const shown = value => value == null ? '' : String(+value.toFixed(2));
 const FIELDS = {
@@ -11,6 +13,7 @@ const FIELDS = {
 export function createPointBar({ root, listen, api }) {
   const bar = root.querySelector('#drawPoint'), sheet = root.querySelector('#pointOptions'), text = bar.querySelector('.point-readout'), numbers = bar.querySelector('.draw-numbers'), kinds = [...root.querySelectorAll('[data-point-kind-of]')], tenth = bar.querySelector('[type="checkbox"]');
   const fields = [...bar.querySelectorAll('[data-point]')], option = name => sheet.querySelector(`[data-option="${name}"]`);
+  const size = createSlider(sheet.querySelector('[data-slider="point"]'), { listen, change: (value, live) => api.look({ size: value }, live), settle: api.settle });
   let state = {}, key = '', about = null; // about: the point whose options are open
 
   function show(next) {
@@ -43,12 +46,12 @@ export function createPointBar({ root, listen, api }) {
   function close() { sheet.hidden = true; about = null; }
   function syncOptions(list, info) {
     if (list.length !== 1 || !same(list[0], about)) { close(); return; }
-    const corner = api.corner(); sheet.querySelector('.point-shape').hidden = !corner; sheet.querySelector('.point-size').hidden = !corner?.on; option('handles').hidden = info.smooth || !info.handles;
-    if (!corner) return;
-    for (const shape of ['sharp', 'round', 'chamfer']) option(shape).setAttribute('aria-pressed', String(shape === (corner.on ? corner.style : 'sharp')));
-    sheet.querySelector('output').textContent = String(+corner.size.toFixed(2)); option('smaller').disabled = corner.size <= .25; option('larger').disabled = corner.size >= 6;
+    option('handles').hidden = info.smooth || !info.handles; if (size.sliding) return;
+    const { icon, own } = api.looks(), corner = own?.corner, end = own?.end; sheet.querySelector('.point-shape').hidden = sheet.querySelector('[data-slider]').hidden = !corner; sheet.querySelector('.point-ends').hidden = !end; option('same').hidden = !corner?.own && !end?.own;
+    if (corner) { for (const style of ['sharp', 'round', 'chamfer']) option(style).setAttribute('aria-pressed', String(style === corner.style)); size.put(corner.size, { from: icon.corner.size, least: 0, most: MOST_ROUND, off: corner.style === 'sharp' }); }
+    if (end) for (const look of ['butt', 'square', 'round']) option(`end-${look}`).setAttribute('aria-pressed', String(look === end.look));
   }
-  const run = { sharp: () => api.shape('sharp'), round: () => api.shape('round'), chamfer: () => api.shape('chamfer'), smaller: () => api.size(-.25), larger: () => api.size(.25), handles: api.dropHandles, delete: () => { close(); api.remove(); } };
+  const run = { ...Object.fromEntries(['sharp', 'round', 'chamfer'].map(style => [style, () => api.look({ style })])), ...Object.fromEntries(['butt', 'square', 'round'].map(end => [`end-${end}`, () => api.look({ end })])), same: api.same, handles: api.dropHandles, delete: () => { close(); api.remove(); } };
   for (const [name, action] of Object.entries(run)) listen(option(name), 'click', action);
   // A press elsewhere applies a number that is being typed, closes the options, and still does what it is for.
   listen(document, 'pointerdown', event => { const typing = document.activeElement; if (fields.includes(typing) && event.target !== typing) typing.blur(); if (!sheet.hidden && !sheet.contains(event.target) && !bar.contains(event.target)) close(); }, { capture: true });

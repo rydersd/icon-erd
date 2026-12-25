@@ -1,6 +1,7 @@
 import {validateSolidConstruction} from './solid-construction.js';
 import {fuseArea,strokeArea} from './proximity-fusion.js';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
+import {joinOf} from './corner-treatment.js';
 import paper from 'paper';
 import {offset} from 'paperjs-offset';
 
@@ -38,7 +39,7 @@ export function generateSolid(glyph,core,{edge='outside',holes='preserve'}={}) {
       layers.splice(0,layers.length,{id:'solid-backplate',name:'Rounded box with bar cutouts',role:'primary',paint:'fill',symmetry:false,node:{shape:'path',d:result.pathData}});
     }finally{ink?.remove();box?.remove();result?.remove();}
   }
-  const candidate={...structuredClone(glyph),name:solidName(glyph.name),layers,symmetry:{rotate:1},setStyle:{...glyph.setStyle,rounding:0,endRounding:0},generatedFrom:glyph.name};delete candidate.solidConstruction;return candidate;
+  const candidate={...structuredClone(glyph),name:solidName(glyph.name),layers,symmetry:{rotate:1},setStyle:{...glyph.setStyle,rounding:0,endRounding:0},generatedFrom:glyph.name};delete candidate.solidConstruction;delete candidate.corner;delete candidate.ends;return candidate;
 }
 function silhouette(glyph,core) {
   let result=null;
@@ -77,14 +78,14 @@ function solidArea(parts,layer,styled,width,distance,holes,core,fused=false,laye
         if(hole && holes==='fill')continue;
         const path=contour.clone({insert:false});path.clockwise=true;
         const shift=layer.paint==='fill' ? 0 : (hole ? -distance : distance);
-        const boundary=shift ? offset(path,shift,{join:'round',insert:false}) : path.clone({insert:false});path.remove();
+        const boundary=shift ? offset(path,shift,{join:styled.corner?.all&&!hole?joinOf(styled.corner):'round',insert:false}) : path.clone({insert:false});path.remove();
         if(!boundary || !Number.isFinite(boundary.area) || Math.abs(boundary.area)<1e-8){boundary?.remove();source.remove();result?.remove();throw new Error('An offset boundary collapsed');}
         result=combine(result,boundary,hole?'subtract':'unite');
       }
       for(const contour of contours.filter(path=>!path.closed)) {
         if(contour.length<1e-8)continue;
-        if(core.strokeStyle(styled,{},part.cap).cap==='square'&&contour.curves.some(curve=>!curve.isStraight()))throw new Error('Curved square-ended strokes require manual solid review');
-        const area=strokeArea([{d:contour.pathData,cap:part.cap}],width,p=>core.strokeStyle(styled,{},p.cap),p=>core.strokeTipsSVG(styled,p.d,{mode:'baked',weight:width,layerIndex}));
+        if(core.strokeStyle(styled,{},part).cap==='square'&&contour.curves.some(curve=>!curve.isStraight()))throw new Error('Curved square-ended strokes require manual solid review');
+        const area=strokeArea([{...part,d:contour.pathData}],width,p=>core.strokeStyle(styled,{},p),p=>core.strokeTipsSVG(styled,p.d,{mode:'baked',weight:width,layerIndex,part:p}));
         result=combine(result,area);
       }
       source.remove();

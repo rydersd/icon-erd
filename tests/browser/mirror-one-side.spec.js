@@ -69,7 +69,7 @@ test('the drawing side is the side that shows more, whatever a cutter covers', a
 
 test('switching to another symmetry ends one-sided mirroring for good', async ({ page }) => {
   await boot(page, icon([pen([5, 6], [9, 6], [9, 12]), pen([19, 16], [17, 16])])); const start = await recipe(page);
-  const state = () => page.evaluate(() => ({ side: window.__gw.S.glyph.symmetry.oneSided, marks: JSON.stringify(window.__gw.S.glyph).split('beforeMirror').length - 1 }));
+  const state = () => page.evaluate(() => ({ side: window.__gw.S.glyph.symmetry.oneSided, marks: JSON.stringify(window.__gw.S.glyph).split(/beforeMirror|unmirrored/).length - 1 }));
   await mirror(page); expect(await state()).toEqual({ side: 'left', marks: 1 });
   await page.locator('[data-rot="2"]').click(); expect(await state()).toEqual({ side: undefined, marks: 0 }); expect(await recipe(page)).toEqual(start);
   await page.locator('[data-rot="1"]').click(); expect(await state()).toEqual({ side: undefined, marks: 0 });

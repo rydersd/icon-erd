@@ -1,4 +1,5 @@
 /** Drawing over a line: the part between where the stroke leaves the line and where it comes back takes the form that was drawn. */
+import { carryLooks } from './corner-treatment.js';
 import { fitStroke, smoothJoin } from './freehand.js';
 import { penPath, slicePen } from './pen-slice.js';
 
@@ -54,7 +55,7 @@ export function reshape(paper, node, points, { reach, snap = p => p, pts = null 
     if (keep(start.place)) kept.push(far0(start, out)); if (keep(end.place)) kept.push(far0(end, out));
   }
   if (out.length < 2) return false;
-  node.pts = out; if (Array.isArray(tags)) node.roundingAnchors = [...new Set(kept)].filter(i => i >= 0 && i < out.length).sort((a, b) => a - b);
+  node.pts = carryLooks(node.pts, out); if (Array.isArray(tags)) node.roundingAnchors = [...new Set(kept)].filter(i => i >= 0 && i < out.length).sort((a, b) => a - b);
   return true;
 }
 const far0 = (p, pts) => pts.findIndex(q => distance(p, q) < 1e-3);

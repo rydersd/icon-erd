@@ -34,6 +34,13 @@ const Step = ({ value, label }) => <div className="draw-step" data-step={value}>
   <button type="button" data-draw={`${value}More`} aria-label={`More: ${label}`}><Icon name="thicker" /></button>
 </div>;
 
+/** wired by src/slider-field.js */
+const Slider = ({ name, label }) => <div className="slider" data-slider={name}>
+  <div className="slider-top"><span className="slider-name">{label}</span><input type="text" inputMode="decimal" autoComplete="off" enterKeyHint="done" role="spinbutton" aria-label={label} readOnly /></div>
+  <div className="slider-field" aria-hidden="true"><small /><small /><i /></div>
+</div>;
+const STYLES = ['Sharp', 'Round', 'Chamfer'], ENDS = [['butt', 'Flat'], ['square', 'Square'], ['round', 'Round']];
+
 const Number = ({ name, label }) => <input type="text" inputMode="decimal" autoComplete="off" enterKeyHint="done" data-point={name} aria-label={label} />;
 const Kind = () => ['Corner', 'Smooth'].map(name => <button key={name} type="button" data-point-kind-of={name.toLowerCase()} aria-label={`${name} point`} aria-pressed="false">{name}</button>);
 
@@ -69,6 +76,7 @@ export function DrawLayout() {
       <hr />
       <button type="button" data-draw="snap" aria-label="Snap" aria-pressed="false"><Icon name="snap" /><span>Snap</span><small id="drawSnapStep" aria-hidden="true" /></button>
       <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for its options"><Icon name="mirror" /><span>Mirror</span><small id="drawMirrorShown" aria-hidden="true">…</small></button>
+      <button type="button" data-draw="corners" aria-label="Corners" aria-expanded="false" aria-controls="drawCorners"><Icon name="corner" /><span>Corners</span><small id="drawExceptions" aria-hidden="true" /></button>
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
       <Tool action="original" label="Original" />
       <Tool action="guides" label="Guides" />
@@ -85,11 +93,7 @@ export function DrawLayout() {
         <Bar action="thinner" label="Thinner" />
         <output id="drawWeight" />
         <Bar action="thicker" label="Thicker" />
-        <button type="button" data-draw="corner" aria-label="Corner" aria-pressed="false" hidden><Icon name="corner" /><span>Corner</span></button>
-        <button type="button" data-draw="cornerStyle" hidden />
-        <Bar action="cornerSmaller" label="Smaller corner" icon="thinner" />
-        <output id="drawCornerSize" />
-        <Bar action="cornerLarger" label="Larger corner" icon="thicker" />
+        <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>
         <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
@@ -97,8 +101,10 @@ export function DrawLayout() {
     </div>
     <div className="point-options" id="pointOptions" role="dialog" aria-label="Point options" hidden>
       <div className="point-choice"><Kind /></div>
-      <div className="point-choice point-shape">{['Sharp', 'Round', 'Chamfer'].map(name => <button key={name} type="button" data-option={name.toLowerCase()} aria-pressed="false">{name}</button>)}</div>
-      <div className="point-size"><small>Size, all corners</small><button type="button" data-option="smaller" aria-label="Smaller corners"><Icon name="thinner" /></button><output /><button type="button" data-option="larger" aria-label="Larger corners"><Icon name="thicker" /></button></div>
+      <div className="point-choice point-shape">{STYLES.map(name => <button key={name} type="button" data-option={name.toLowerCase()} aria-pressed="false">{name}</button>)}</div>
+      <Slider name="point" label="Corner size" />
+      <div className="point-choice point-ends" role="group" aria-label="Line end">{ENDS.map(([end, name]) => <button key={end} type="button" data-option={`end-${end}`} aria-label={`${name} end`} aria-pressed="false">{name}</button>)}</div>
+      <button type="button" data-option="same">Same as icon</button>
       <button type="button" data-option="handles">Remove handles</button>
       <button type="button" data-option="delete" className="danger">Delete point</button>
     </div>
@@ -128,13 +134,27 @@ export function DrawLayout() {
         <button type="button" data-mirror-way="y" aria-label="Y: top and bottom" aria-pressed="false"><b>Y</b><small>top, bottom</small></button>
       </div>
       <div className="draw-kinds draw-two"><button type="button" data-draw="mirrorMerge" aria-label="Merge points" aria-describedby="drawMirrorCount" aria-pressed="false"><b>Merge points</b><small id="drawMirrorCount" /></button></div>
-      <Step value="mirrorSnap" label="Snap distance" />
+      <Slider name="mirrorSnap" label="Snap distance" />
+      <button type="button" data-draw="mirrorShape" aria-pressed="true" hidden>Mirror this shape</button>
       <span id="drawMirrorHint" />
       <span className="spacer" />
       <button type="button" data-draw="mirrorStraight">Straighten</button>
       <button type="button" data-draw="mirrorFlatten">Flatten</button>
       <button type="button" data-draw="mirrorDetach">Detach</button>
       <button type="button" data-draw="mirrorDone">Done</button>
+    </div>
+    <div className="draw-array" id="drawCorners" role="group" aria-label="Corner options" hidden>
+      <div className="draw-kinds" role="group" aria-label="What to change">
+        <button type="button" data-corner-of="icon" aria-pressed="false">Whole icon</button>
+        <button type="button" data-corner-of="own" aria-pressed="false">Selected point</button>
+      </div>
+      <div className="draw-kinds corner-styles" role="group" aria-label="Corners">{STYLES.map(name => <button key={name} type="button" data-corner-style={name.toLowerCase()} aria-pressed="false">{name}</button>)}</div>
+      <Slider name="corner" label="Corner size" />
+      <div className="corner-ends"><small aria-hidden="true">Line ends</small><div className="draw-kinds" role="group" aria-label="Line ends">{ENDS.map(([end, name]) => <button key={end} type="button" data-corner-end={end} aria-label={`${name} ends`} aria-pressed="false">{name}</button>)}</div></div>
+      <span className="spacer" />
+      <output id="drawCornerNote" />
+      <button type="button" data-draw="cornersReset" hidden>Reset all</button>
+      <button type="button" data-draw="cornersDone">Done</button>
     </div>
     <section className="draw-layers" id="drawLayers" aria-label="Layers" hidden>
       <header><h2>Layers</h2><button type="button" id="drawSeveral" aria-pressed="false" title="Tap several layers to select them together">Select</button></header>

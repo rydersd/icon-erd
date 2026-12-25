@@ -96,7 +96,7 @@ export function resolveFusionLayer(layer,glyph,layerIndex,raw,core,opts={}) {
       let isolated=at(frozen,path);at(residual,path).hidden=true;
       for(let i=path.length-1;i>=0;i--){const ancestor=at(frozen,path.slice(0,i));isolated={...ancestor,op:'union',children:[isolated]};}
       const source=core.resolve({...glyph,layers:[{...layer,node:isolated}]},{...opts,skipFusion:true})[0];if(source.error)throw Error(source.error);
-      const area=strokeArea(source.parts,width,p=>core.strokeStyle(styled,opts,p.cap),p=>core.strokeTipsSVG(styled,p.d,{mode:'baked',weight:width,layerIndex}));
+      const area=strokeArea(source.parts,width,p=>core.strokeStyle(styled,opts,p),p=>core.strokeTipsSVG(styled,p.d,{mode:'baked',weight:width,layerIndex,part:p}));
       let fused;try{fused=fuseArea(area,node.fusion);}finally{area?.remove();}
       try{parts.push({d:core.itemD(fused.item),cap:null,fusion:{recipe:structuredClone(node.fusion),sourceParts:source.parts,width,path,style:{cap:styled.strokeCap||opts.cap||'round',join:styled.strokeJoin||opts.join||'round'},beforeCounters:fused.beforeCounters,afterCounters:fused.afterCounters,parts:fused.parts}});}finally{fused.item.remove();}
     }

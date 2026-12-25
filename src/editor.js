@@ -47,7 +47,7 @@ import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
 import { applyTokenColors, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
-import { cornerOf, cornerState, toggleCorners } from './corner-treatment.js';
+import { clearOwn, cornerLook, cutBack, endLook, exceptionsOf, iconCorner, iconEnds, joinOf, setIconCorner, setIconEnds, setOwn } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
@@ -485,7 +485,7 @@ async function restoreLibraryVersion(version, {checkpointName, message, retained
     snapshots.put({id:'edit-history',undo:[],redo:[]});snapshots.put({id:'component-definitions',components:[...archive.components.values()]});
     snapshots.put({id:'library-trash',entries:[]}); snapshots.delete('library-reset'); snapshots.delete('library-organization');
   },'edits',['snapshots']);
-  S.lib = archive.glyphs; ORIG.clear();for(const record of records)if(record.original)ORIG.set(record.name,clone(record.original));
+  S.lib = archive.glyphs; S.lib.forEach(core.settleMirror); ORIG.clear();for(const record of records)if(record.original)ORIG.set(record.name,clone(record.original));
   if(replacesLibrary)forgetExportSheetPreference();
   S.libraryProperties=archive.libraryProperties || null;saveLibraryProperties();
   EDITS.clear();records.forEach(record=>EDITS.set(record.name,record));deletedIcons.clear();records.filter(r=>r.deleted).forEach(r=>deletedIcons.add(r.name));
@@ -712,9 +712,11 @@ function snapPt(p) {
 /** snapPt for a point of form s: with one-sided mirroring, a point whose stroke would touch its reflection lands on the mirror line */
 function drawPt(p, s) {
   const out = snapPt(p), sym = S.glyph.symmetry, layer = S.glyph.layers[s ? s.l : S.glyph.layers.length - 1];
-  if (!core.oneSide(sym) || sym.join === false || layer?.symmetry === false) return out;
+  if (!core.oneSide(sym) || sym.join === false || layer?.symmetry === false || s && leftAlone(s.l, s.p)) return out;
   return mirrorLine.land(sym, out, mirrorReach(layer));
 }
+/** the shape that holds this one is left out of the icon's mirror */
+const leftAlone = (l, p) => { const layer = S.glyph.layers[l]; return !!(listsItems(layer) ? layer.node.children[p?.[0]] : layer?.node)?.unmirrored; };
 const mirrorLine = createMirrorLine(core, paper), flattener = createFlattener(core, paper);
 /** how close to the mirror line a point lands on it: as set, otherwise where the line's thickness would touch its reflection */
 let mirrorSnap = null; try { const kept = JSON.parse(localStorage.getItem('gw-mirror-snap')); if (kept >= 0 && kept <= 3 && typeof kept === 'number') mirrorSnap = kept; } catch {}
@@ -839,9 +841,10 @@ function handlesFor(n, px) {
           const geometry = roundableAnchor(n,i,core);
           if (geometry) {
             const b = geometry.bisector, k = geometry.k;
-            const d = Math.max((q.r || 0)*k,10*px);
-            H.push({x:q.x+b.x*d,y:q.y+b.y*d,kind:'radius',cornerIndex:i,corner:{x:q.x,y:q.y},rounded:(q.r || 0)>0,set:(m,st,p)=>{
+            const look = cornerLook(S.glyph,n,i), size = S.glyph.corner?.all ? cutBack(look) : q.r || 0, d = Math.max(size*k,10*px);
+            H.push({x:q.x+b.x*d,y:q.y+b.y*d,kind:'radius',cornerIndex:i,corner:{x:q.x,y:q.y},rounded:size>0,set:(m,st,p)=>{
               const r = Math.max(0,snapV(((p.x-q.x)*b.x+(p.y-q.y)*b.y)/k));
+              if(S.glyph.corner?.all){delete m.pts[i].r;m.pts[i].corner={style:look.style==='sharp'?'round':look.style,size:r4(Math.min(8,r))};return;}
               if(r>0)m.pts[i].r=r;else delete m.pts[i].r;
             }});
           }
@@ -916,7 +919,7 @@ function renderGrid() {
 const symOn = sym => !!(sym && (sym.mirror || (sym.rotate || 1) > 1));
 function symScopes() {
   const out = [];
-  if (symOn(S.glyph.symmetry)) out.push({ key: 'glyph', sym: S.glyph.symmetry, M: ID, covers: (l) => S.glyph.layers[l].symmetry !== false });
+  if (symOn(S.glyph.symmetry)) out.push({ key: 'glyph', sym: S.glyph.symmetry, M: ID, covers: (l, p) => S.glyph.layers[l].symmetry !== false && !leftAlone(l, p) });
   S.glyph.layers.forEach((L, l) => {
     const walk = (n, p) => {
       if (!n || !n.children) return;
@@ -1043,17 +1046,17 @@ function renderCanvas() {
     for (const part of L.parts) {
       const a = { d: part.d, fill: 'none', 'fill-rule': 'nonzero', opacity: L.opacity * dim };
       if (part.fusion || L.paint !== 'stroke') a.fill = part.fusion ? paint.stroke : paint.fill;
-      const style = core.strokeStyle(styled, S.rt, part.cap);
+      const style = core.strokeStyle(styled, S.rt, part);
       if (!part.fusion && L.paint !== 'fill') Object.assign(a, { stroke: paint.stroke, 'stroke-width': layerWidth, 'stroke-linecap': style.cap, 'stroke-linejoin': style.join });
       el('path', a, gL);
-      if (!part.fusion && L.paint !== 'fill') gL.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight: layerWidth, color: paint.stroke, opacity: L.opacity * dim, layerIndex: li }));
+      if (!part.fusion && L.paint !== 'fill') gL.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight: layerWidth, color: paint.stroke, opacity: L.opacity * dim, layerIndex: li, part }));
     }
   });
   // isolated object: drawn on its own at full strength over the dimmed glyph
   const gI = $('gIso'); gI.innerHTML = '';
   if (S.iso && S.iso.p !== null) {
     const L = S.glyph.layers[S.iso.l], styled=layerStyleGlyph(S.glyph,L), layerWidth=L.strokeWidth ?? W, n = getNode(S.iso); let fm = null;
-    try { fm = core.form(n, ancestorsOf(S.iso), styled.setStyle?.rounding || 0); } catch (e) {}
+    try { fm = core.form(n, ancestorsOf(S.iso), styled.setStyle?.rounding || 0, S.glyph.corner?.all ? S.glyph.corner : null); } catch (e) {}
     if (fm) {
       const col = L.color || ROLE_CANVAS[L.role || 'primary'] || 'var(--text)', paint = L.paint || 'stroke';
       const colors=paintColors(L,S.glyph,{colors:ROLE_CANVAS,fallback:col});
@@ -1063,7 +1066,7 @@ function renderCanvas() {
       if(fused.length)items=fused;
       for (const it of items) {
         const a = { d: it.d, fill: it.fusion ? colors.stroke : paint !== 'stroke' ? colors.fill : 'none', 'data-iso': '1' };
-        const style = core.strokeStyle(styled, S.rt, it.cap);
+        const style = core.strokeStyle(styled, S.rt, it);
         if (!it.fusion && paint !== 'fill') Object.assign(a, { stroke: colors.stroke, 'stroke-width': layerWidth, 'stroke-linecap': style.cap, 'stroke-linejoin': style.join });
         el('path', a, gI);
         if (!it.fusion && paint !== 'fill') gI.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, it.d, { mode: 'baked', weight: layerWidth, color: colors.stroke, layerIndex: S.iso.l }));
@@ -1100,11 +1103,11 @@ function drawRedrawReference(group, reference) {
       const stroke = !part.fusion && layer.paint !== 'fill', fill = !!part.fusion || layer.paint !== 'stroke';
       const attrs = { d: part.d, fill: fill ? 'var(--redraw-reference)' : 'none', opacity: layer.opacity ?? 1, 'pointer-events': 'none' };
       if (stroke) {
-        const style = core.strokeStyle(styled, REDRAW_REFERENCE_RUNTIME, part.cap);
+        const style = core.strokeStyle(styled, REDRAW_REFERENCE_RUNTIME, part);
         Object.assign(attrs, { stroke: 'var(--redraw-reference)', 'stroke-width': weight, 'stroke-linecap': style.cap, 'stroke-linejoin': style.join });
       }
       el('path', attrs, group);
-      if (stroke) group.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight, fixedWidth: true, color: 'var(--redraw-reference)', opacity: layer.opacity }));
+      if (stroke) group.insertAdjacentHTML('beforeend', core.strokeTipsSVG(styled, part.d, { mode: 'baked', weight, fixedWidth: true, color: 'var(--redraw-reference)', opacity: layer.opacity, part }));
     }
   }
 }
@@ -1312,13 +1315,14 @@ function renderGeometryInspection() {
     for (const value of [`${point.name} [${point.key}]`, point.index + 1, r4(point.x), r4(point.y)]) row.insertCell().textContent = String(value);
     const tag = document.createElement('input'); tag.type = 'checkbox';
     const node = point.converted ? null : getNode(point.selection);
-    tag.checked = !Array.isArray(node?.roundingAnchors) || node.roundingAnchors.includes(point.index);
+    const whole = !!S.glyph.corner?.all; tag.checked = whole ? node?.shape !== 'pen' || cutBack(cornerLook(S.glyph, node, point.index)) > 0 : !Array.isArray(node?.roundingAnchors) || node.roundingAnchors.includes(point.index);
     tag.setAttribute('aria-label', `Round ${point.name} anchor ${point.index + 1}`);
     tag.onclick = event => event.stopPropagation();
     tag.onkeydown = event => event.stopPropagation();
     tag.onchange = () => {
       materializeAnchorPoints([point]);
       const target = getNode(point.selection);
+      if (whole) { const at = [{ node: target, index: point.index }]; if (tag.checked) clearOwn(S.glyph, core, at); else setOwn(S.glyph, core, at, { style: 'sharp' }); commit(); refresh(true); return; }
       if (!Array.isArray(target.roundingAnchors)) target.roundingAnchors = points.filter(p => p.key === point.key).map(p => p.index);
       target.roundingAnchors = tag.checked ? [...new Set([...target.roundingAnchors, point.index])] : target.roundingAnchors.filter(i => i !== point.index);
       commit(); refresh(true);
@@ -1594,6 +1598,7 @@ function renderSelection() {
       if (penCloseHover) el('circle',Object.assign({cx:penCloseHover.x,cy:penCloseHover.y,r:sz*2.5,fill:'none',stroke:'var(--sel)','stroke-width':2,'data-close-preview':'true'},NS),gS);
     }
   }
+  renderExceptions(gS, px);
   if (drag?.kind === 'handle' && drag.h.kind === 'ctrl' && !getNodeOrNull(drag.s)?.pts?.[drag.h.of]?.[drag.h.side]) { // the handle is about to go
     const at = ap(drag.h.M, drag.start.pts[drag.h.of]); el('circle', { cx: at.x, cy: at.y, r: sz * 2.5, fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2, 'data-snap-in': 'true', ...NS }, gS);
   }
@@ -1603,6 +1608,19 @@ function renderSelection() {
     el('path', { d: `M${at.x - sz} ${at.y - sz}L${at.x + sz} ${at.y + sz}M${at.x + sz} ${at.y - sz}L${at.x - sz} ${at.y + sz}`, stroke: 'var(--danger)', 'stroke-width': 2, ...NS }, gS);
   }
   renderHandleHover(); renderMergePreview(); renderReadout();
+}
+/** a ring with a dot marks each point with a corner or line end of its own: on the selected shapes, or everywhere while the Corners strip is open */
+function renderExceptions(gS, px) {
+  if (!drawLayout?.on || ['stroke', 'erase'].includes(drag?.kind)) return;
+  const own = exceptionsOf(S.glyph, core); if (!own.length) return; const wide = drawLayout.cornersOpen, sz = 4.5 * px;
+  for (const { l, p, n } of leafList()) {
+    const mine = own.filter(({ node }) => node === n); if (!mine.length || S.glyph.layers[l].visible === false || !wide && !(S.tool !== 'select' && S.sel.some(s => s.l === l && s.p && same(s.p, p)))) continue;
+    const M = fullMatrix({ l, p }), cut = cutOf({ l, p });
+    for (const { index } of mine) {
+      const at = ap(M, n.pts[index]); if (cut?.(at) > 1e-3) continue;
+      el('circle', { cx: at.x, cy: at.y, r: sz * 2.2, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 1.8, 'data-exception': String(index), ...NS }, gS); el('circle', { cx: at.x, cy: at.y, r: 2 * px, fill: 'var(--accent)', stroke: 'var(--canvas-bg)', 'stroke-width': .8, ...NS }, gS);
+    }
+  }
 }
 // ---------- the numbers of the point or handle being adjusted, at the top of the view ----------
 let lastHandle = null; // { on, s, i, side }: the curve handle dragged last, shown until something else is selected
@@ -1623,7 +1641,7 @@ function readoutState() {
   if (h?.kind === 'ctrl') lastHandle = { on: selectionKey(), s: drag.s, i: h.of, side: h.side };
   else if (drag && kind !== 'move' || lastHandle && lastHandle.on !== selectionKey()) lastHandle = null;
   if (lastHandle) { const point = world(lastHandle); if (point) return { points: [point], side: lastHandle.side, chosen: [{ s: lastHandle.s, i: lastHandle.i }] }; }
-  if (h?.kind === 'radius' && h.cornerIndex != null) return { radius: getNode(drag.s).pts[h.cornerIndex].r || 0 };
+  if (h?.kind === 'radius' && h.cornerIndex != null) return { radius: cutBack(cornerLook(S.glyph, getNode(drag.s), h.cornerIndex)) };
   if (h?.kind === 'pt' && h.ai == null) { const at = activeHandles[drag.index]; return at ? { points: [{ x: at.x, y: at.y }] } : {}; }
   if (kind === 'pen' && penDraft) { const point = world(last()); return { points: point ? [point] : [], side: point?.out ? 'out' : null, chosen: point ? [last()] : [] }; }
   const chosen = kind === 'anchor' ? [{ s: drag.s, i: drag.i }] : kind === 'continue' && drag.moved && penDraft ? [last()] : h?.ai != null ? [{ s: drag.s, i: h.ai }]
@@ -1668,17 +1686,7 @@ const pointActions = {
   setKind: smooth => changePoints((node, i) => { if (isSmooth(node, i) !== smooth) (smooth ? makeSmooth : makeCorner)(node, i); }),
   dropHandles: () => changePoints(makeCorner),
   round: () => changePoints((node, i, to, back, at) => { const tenth = v => Math.round(v * 10) / 10; for (const side of ['in', 'out']) if (node.pts[i][side]) node.pts[i][side] = back(tenths(to(node.pts[i][side]))).map(r4); movePoint(node, i, at, p => ({ x: tenth(p.x), y: tenth(p.y) })); }),
-  corner() { const states = [...cornerTargets(pointAnchors())].map(([layer, targets]) => cornerState(S.glyph, layer, targets)); return states[0] || null; },
-  /** the style belongs to the icon, so choosing one changes its other rounded corners too */
-  shape(kind) {
-    const targets = cornerTargets(pointAnchors()); if (!targets.size) return;
-    for (const [layer, own] of targets) {
-      toggleCorners(S.glyph, layer, own, kind !== 'sharp'); for (const { node, indices } of own) for (const index of indices) delete node.pts[index].r;
-      if (kind !== 'sharp') S.glyph.corner = { ...cornerOf(S.glyph, layer), style: kind };
-    }
-    commit(); refresh(true);
-  },
-  size: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
+  looks: () => rounding.state(), look: (change, live) => rounding.change('own', change, live), same: () => rounding.reset('own'), settle: () => rounding.settle(),
   remove() { deleteAnchor(); },
 };
 const pointAnchors = () => chosenPoints().map(({ s, i }) => ({ selection: s, index: i }));
@@ -3694,9 +3702,9 @@ function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved) {
       let d = part.d, w = L.strokeWidth ?? W;
       if (S.rt.hint && size <= 20) { const h = core.hintD(d, size, w, part.fusion?'fill':L.paint); d = h.d; w = h.weight; }
       const stroke = !part.fusion && L.paint !== 'fill', fill = !!part.fusion || L.paint !== 'stroke';
-      const style = core.strokeStyle(styled, S.rt, part.cap);
+      const style = core.strokeStyle(styled, S.rt, part);
       parts.push(`<path d="${d}" fill="${fill ? (part.fusion ? colors.stroke : colors.fill) : 'none'}"${stroke ? ` stroke="${colors.stroke}" style="stroke-width:${S.rt.hint && size <= 20 || L.strokeWidth!=null || designspace ? w : 'var(--icon-stroke-width)'};stroke-linecap:${style.runtimeCap};stroke-linejoin:${style.runtimeJoin}"` : ''}${L.opacity !== 1 ? ` opacity="${L.opacity}"` : ''}/>`);
-      if (stroke) parts.push(core.strokeTipsSVG(styled, d, { mode: S.rt.hint && size <= 20 ? 'baked' : 'runtime', weight: w, fixedWidth:L.strokeWidth!=null || !!designspace, color: colors.stroke, opacity: L.opacity, layerIndex }));
+      if (stroke) parts.push(core.strokeTipsSVG(styled, d, { mode: S.rt.hint && size <= 20 ? 'baked' : 'runtime', weight: w, fixedWidth:L.strokeWidth!=null || !!designspace, color: colors.stroke, opacity: L.opacity, layerIndex, part }));
     }
   }
   return `<svg class="icon ${extraClass || ''}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${defs.length?`<defs>${defs.join('')}</defs>`:''}${parts.join('')}</svg>`;
@@ -3893,7 +3901,7 @@ $('clearIconSelectionBtn').onclick=()=>{librarySelection.clear();librarySelectio
 $('deleteIconsBtn').onclick=deleteLibraryIcons;
 $('restoreIconsBtn').onclick=openDeletedReview;
 // ---------- the app's files; see app-sync.js ----------
-const readFile = file => { const { glyphs: [glyph], originals } = parseLibraryArchive(JSON.stringify({ format: 'glyph-workbench-library', version: 1, glyphs: [file.glyph], ...(file.original ? { originals: [file.original] } : {}) })); return { glyph, original: originals.get(glyph.name) || null }; };
+const readFile = file => { const { glyphs: [glyph], originals } = parseLibraryArchive(JSON.stringify({ format: 'glyph-workbench-library', version: 1, glyphs: [file.glyph], ...(file.original ? { originals: [file.original] } : {}) })); core.settleMirror(glyph); return { glyph, original: originals.get(glyph.name) || null }; };
 const filedLibrary = {
   edits: EDITS, properties: () => S.libraryProperties || null,
   toFile: ({ glyph, original }) => ({ glyph: withDrawings(glyph), original: original ? withDrawings(original) : null }),
@@ -4109,7 +4117,7 @@ function renderIconSection(output) {
   }
 }
 function refresh(full) {
-  S.resolved = core.resolve(S.glyph,S.rt);
+  core.settleMirror(S.glyph); S.resolved = core.resolve(S.glyph,S.rt);
   const errs = S.resolved.filter(r => r.error);
   if (errs.length) status('Geometry error in ' + errs.map(e => e.id).join(', ') + ': ' + errs[0].error, true);
   renderCanvas(); renderPreviews();renderEndRoundingScope();variantStrip?.render();keyframeStrip?.render();if(keyframeStrip)runPreviews();
@@ -4218,8 +4226,8 @@ function syncToggles() {
   root.querySelectorAll('[data-rot]').forEach(b => b.setAttribute('aria-pressed', String((sym.rotate || 1) === +b.dataset.rot)));
   root.querySelectorAll('[data-show]').forEach(b => b.setAttribute('aria-pressed', String(!!S.show[b.dataset.show])));
   const selectedStyle=primarySel(),localStyle=selectedStyle&&layerOf(selectedStyle);
-  root.querySelectorAll('[data-cap]').forEach(b => b.setAttribute('aria-pressed', String((localStyle?.strokeCap??S.rt.cap) === b.dataset.cap)));
-  root.querySelectorAll('[data-join]').forEach(b => b.setAttribute('aria-pressed', String((localStyle?.strokeJoin??S.rt.join) === b.dataset.join)));
+  root.querySelectorAll('[data-cap]').forEach(b => b.setAttribute('aria-pressed', String((localStyle?.strokeCap??S.glyph.ends??S.rt.cap) === b.dataset.cap)));
+  root.querySelectorAll('[data-join]').forEach(b => b.setAttribute('aria-pressed', String((localStyle?.strokeJoin??(S.glyph.corner?.all?joinOf(S.glyph.corner):S.rt.join)) === b.dataset.join)));
   root.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(S.tool === b.dataset.tool)));
   root.querySelectorAll('[data-hmode]').forEach(b => b.setAttribute('aria-pressed', String(S.hmode === b.dataset.hmode)));
   root.querySelectorAll('[data-palette="pen"]').forEach(b => b.setAttribute('aria-pressed', String(S.tool === 'pen')));
@@ -4314,8 +4322,8 @@ $('iconThicknessOverride').onchange=()=>{
 $('iconThickness').oninput=()=>{const input=$('iconThickness');if(S.glyph.strokeOverride==null||!input.checkValidity()||!Number.isFinite(input.valueAsNumber))return;S.rt.weight=input.valueAsNumber;S.resolved=core.resolve(S.glyph,S.rt);renderCanvas();renderPreviews();};
 $('iconThickness').onchange=()=>{const input=$('iconThickness');if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)){S.rt.weight=strokeWeight(S.glyph);input.value=S.rt.weight;refresh(false);return;}setIconThickness(input.valueAsNumber);};
 $('wRange').onchange=()=>{if(S.glyph.strokeOverride!=null&&!guidedRepair?.active)setIconThickness(S.rt.weight);};
-root.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { const selected=primarySel(),layer=selected&&layerOf(selected);if(layer?.strokeWidth!=null&&layer.paint!=='fill'){layer.strokeCap=b.dataset.cap;layer.endRounding=0;commit();refresh(true);return;} S.rt.cap = b.dataset.cap;if(guidedRepair?.active||S.glyph.strokeCap!=null){S.glyph.strokeCap=S.rt.cap;commit();} refresh(false); });
-root.querySelectorAll('[data-join]').forEach(b => b.onclick = () => { const selected=primarySel(),layer=selected&&layerOf(selected);if(layer?.strokeWidth!=null&&layer.paint!=='fill'){layer.strokeJoin=b.dataset.join;layer.rounding=0;commit();refresh(true);return;} S.rt.join = b.dataset.join;if(guidedRepair?.active||S.glyph.strokeJoin!=null){S.glyph.strokeJoin=S.rt.join;commit();} refresh(false); });
+root.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { const selected=primarySel(),layer=selected&&layerOf(selected);if(layer?.strokeWidth!=null&&layer.paint!=='fill'){layer.strokeCap=b.dataset.cap;layer.endRounding=0;commit();refresh(true);return;} S.rt.cap = b.dataset.cap;if(S.glyph.ends){setIconEnds(S.glyph,S.rt.cap);commit();refresh(true);return;}if(guidedRepair?.active||S.glyph.strokeCap!=null){S.glyph.strokeCap=S.rt.cap;commit();} refresh(false); });
+root.querySelectorAll('[data-join]').forEach(b => b.onclick = () => { const selected=primarySel(),layer=selected&&layerOf(selected);if(layer?.strokeWidth!=null&&layer.paint!=='fill'){layer.strokeJoin=b.dataset.join;layer.rounding=0;commit();refresh(true);return;} S.rt.join = b.dataset.join;if(S.glyph.corner?.all){setIconCorner(S.glyph,core,{style:{miter:'sharp',round:'round',bevel:'chamfer'}[S.rt.join],size:S.glyph.corner.size});commit();refresh(true);return;}if(guidedRepair?.active||S.glyph.strokeJoin!=null){S.glyph.strokeJoin=S.rt.join;commit();} refresh(false); });
 $('hintBtn').onclick = () => { S.rt.hint = !S.rt.hint; refresh(false); };
 $('rtlBtn').onclick = () => { S.rt.rtl = !S.rt.rtl; refresh(false); };
 const sw = () => { const st = $('pvGrid').style; st.setProperty('--sw-secondary-light', $('swSecL').value); st.setProperty('--sw-secondary-dark', $('swSecD').value); st.setProperty('--sw-accent-light', $('swAccL').value); st.setProperty('--sw-accent-dark', $('swAccD').value); };
@@ -4617,7 +4625,7 @@ async function importLibraryText(text, fileName, mode = 'add', useTokens = false
   if (penDraft) finishPen();
   const current = S.glyph.name;
   try { await saveLibraryVersion(`Before importing ${fileName || 'icons'}`); } catch(error) { status(error.message,true); return null; }
-  S.lib = result.library;
+  S.lib = result.library; S.lib.forEach(core.settleMirror);
   if(useTokens && archive.libraryProperties){S.libraryProperties=archive.libraryProperties;saveLibraryProperties();}
   if(S.libraryProperties) {
     const style=tokenStyle(S.libraryProperties);
@@ -4925,34 +4933,53 @@ function rowPicture(row) {
   if (!pictures.has(key)) { if (pictures.size > 300) pictures.clear(); let picture = ''; try { picture = core.toSVG({ ...S.glyph, layers }, { size: 28 }); } catch {} pictures.set(key, picture); }
   return pictures.get(key);
 }
-/** the corners the selection is about, by layer: its selected anchors, or every sharp anchor of the selected shapes. A shape that is not a path yet comes as the path it would become */
-function cornerTargets(anchors = S.selectedAnchors) {
-  const out = new Map(), add = (s, picked) => {
-    const node = getNode(s), pen = node?.shape === 'pen' && !node.deform?.length ? node : node?.shape ? core.toPen(node) : null; if (pen?.shape !== 'pen') return;
-    const all = sharpAnchors(pen, core), indices = picked ? all.filter(index => picked.includes(index)) : all; if (!indices.length) return;
-    const layer = S.glyph.layers[s.l]; if (!out.has(layer)) out.set(layer, []);
-    out.get(layer).push({ s, node: pen, indices, all, converted: pen !== node });
+/**
+ * The corners and line ends the selection is about: its selected points, or those of the selected shapes. A shape that is not
+ * a path yet comes as the path it would become; see `materialize`.
+ */
+function lookTargets() {
+  const anchors = pointAnchors(), out = [], add = (s, picked) => {
+    const node = getNodeOrNull(s), pen = node?.shape === 'pen' && !node.deform?.length ? node : node?.shape ? core.toPen(node) : null; if (pen?.shape !== 'pen') return;
+    const corners = sharpAnchors(pen, core), ends = pen.closed ? [] : [0, pen.pts.length - 1];
+    for (const [kind, list] of [['corner', corners], ['end', ends]]) for (const index of list) if (!picked || picked.includes(index)) out.push({ s, node: pen, index, kind, converted: pen !== node });
   };
   if (anchors.length) for (const key of new Set(anchors.map(a => treeKey(a.selection)))) { const own = anchors.filter(a => treeKey(a.selection) === key); add(own[0].selection, own.map(a => a.index)); }
   else for (const leaf of leafList()) if (S.sel.some(s => s.l === leaf.l && (s.p === null || prefixOf(s.p, leaf.p)))) add({ l: leaf.l, p: leaf.p });
-  return out;
+  return { targets: out, points: anchors.length };
 }
-function corners() {
-  const states = [...cornerTargets()].map(([layer, targets]) => cornerState(S.glyph, layer, targets)); if (!states.length) return null;
-  return { ...(states.find(state => state.some) || states[0]), on: states.every(state => state.on), some: states.some(state => state.some) };
+function materialize(targets) { for (const { s, node, converted } of targets) if (converted) { if (s.p.length) getParent(s).children[s.p.at(-1)] = node; else layerOf(s).node = node; } }
+/** what the Corners strip and a point's options show and change; `scope` is 'icon' or 'own', what is selected */
+const rounding = {
+  state() {
+    const icon = { corner: iconCorner(S.glyph), end: { look: iconEnds(S.glyph) } }, { targets, points } = lookTargets(), one = list => list.every(value => value === list[0]) ? list[0] : null;
+    const corners = targets.filter(({ kind }) => kind === 'corner').map(({ node, index }) => cornerLook(S.glyph, node, index)), ends = targets.filter(({ kind }) => kind === 'end').map(({ node, index }) => endLook(S.glyph, node, index));
+    const own = !points && !S.sel.length ? null : {
+      name: points > 1 ? `${points} points` : points ? 'This point' : S.sel.length > 1 ? 'These shapes' : 'This shape',
+      corner: corners.length ? { style: one(corners.map(look => look.style)), size: one(corners.map(look => look.size)) ?? corners[0].size, own: corners.some(look => look.own) } : null,
+      end: ends.length ? { look: one(ends.map(look => look.end)), own: ends.some(look => look.own) } : null,
+    };
+    return { icon, own, exceptions: exceptionsOf(S.glyph, core).length };
+  },
+  /** `live`: while a slider is dragged; settle() then ends the undo step */
+  change(scope, change, live = false) {
+    if (scope === 'own') {
+      const { targets } = lookTargets(), wanted = targets.filter(({ kind }) => kind === (change.end ? 'end' : 'corner')); if (!wanted.length) return;
+      materialize(wanted); setOwn(S.glyph, core, wanted, change);
+    } else if (change.end) setIconEnds(S.glyph, change.end); else setIconCorner(S.glyph, core, change);
+    if (live) { refresh(false); return; } commit(); refresh(true);
+  },
+  settle() { commit(); refresh(true); },
+  reset(scope) { if (scope === 'own') clearOwn(S.glyph, core, lookTargets().targets.filter(({ converted }) => !converted)); else clearOwn(S.glyph, core); commit(); refresh(true); },
+};
+/** whether the selected shapes are repeated by the icon's mirror; null when nothing that can be is selected */
+function mirrorShape() {
+  const items = pickedItems(); return items.length ? { mirrored: items.every(item => !item.unmirrored && !hiddenByMirror(item)) } : null;
 }
-function toggleCorner() {
-  const targets = cornerTargets(), tag = !corners()?.on; if (!targets.size) return;
-  for (const [layer, own] of targets) {
-    for (const { s, node, converted } of own) if (converted) { if (s.p.length) getParent(s).children[s.p.at(-1)] = node; else layer.node = node; }
-    toggleCorners(S.glyph, layer, own, tag);
-  }
-  commit(); refresh(true);
-}
-/** the style and size belong to the icon: all its tagged corners look alike */
-function changeCorner(change) {
-  const layer = pickedLayer(); if (!layer) return;
-  S.glyph.corner = { ...cornerOf(S.glyph, layer), ...change(cornerOf(S.glyph, layer)) }; commit(); refresh(true);
+const pickedItems = () => S.sel.flatMap(s => { const layer = S.glyph.layers[s.l]; return !layer || layer.symmetry === false ? [] : !listsItems(layer) ? [layer.node] : s.p?.length ? [layer.node.children[s.p[0]]] : layer.node.children; }).filter((item, i, all) => item && all.indexOf(item) === i);
+const hiddenByMirror = node => !!node && (node.beforeMirror === true || !!node.children?.length && node.children.every(hiddenByMirror));
+function setMirrorShape(on) {
+  const clear = node => { delete node.beforeMirror; (node.children || []).forEach(clear); };
+  for (const item of pickedItems()) { clear(item); if (on) delete item.unmirrored; else item.unmirrored = true; } commit(); refresh(true);
 }
 // ---------- what lies behind the drawing (draw layout) ----------
 /** a pasted picture and the original share the space behind the drawing, so one shows at a time */
@@ -4984,7 +5011,8 @@ const layerActions = {
   array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, mirrorCopy, setMirrorCopy, detach: detachCopies,
   setIconMirror, mirrorJoints, mergeAtMirror, mirrorAxis, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
   mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
-  corners, corner: toggleCorner, cornerStyle: () => changeCorner(({ style }) => ({ style: style === 'round' ? 'chamfer' : 'round' })), cornerSize: by => changeCorner(({ size }) => ({ size: Math.max(.25, Math.min(6, r4(size + by))) })),
+  rounding, mirrorShape, setMirrorShape, mirrorReachFirst: () => { const layer = S.glyph.layers.find(layer => layer.symmetry !== false); return (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2; },
+  mirrorNote: row => !S.glyph.symmetry?.mirror || row.id ? '' : row.node.unmirrored ? 'Not mirrored' : hiddenByMirror(row.node) && core.oneSide(S.glyph.symmetry) ? 'Hidden: the mirror replaces it' : '',
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),
   select(row, several) {
@@ -5018,7 +5046,7 @@ function variantPicture({ id, drawing }) {
   return { key, svg: variantPictures.get(key) };
 }
 /** a saved drawing with the token colors and components the library has now */
-function todaysDrawing(glyph) { const next = tokenColored(glyph); projectComponents([next], S.components, core); return next; }
+function todaysDrawing(glyph) { const next = tokenColored(glyph); projectComponents([next], S.components, core); core.settleMirror(next); return next; }
 const variantsReady = () => { if (guidedRepair?.active) return false; if (gesture) cancelGesture(); finishPen(); return true; };
 variantStrip = createVariantStrip({ root, listen, api: {
   state: () => ({ ...shownVariants(S.glyph), count: slotCount(S.glyph), drawn: isDrawn(S.glyph) }),
@@ -5201,7 +5229,7 @@ const ready = (async () => {
   } catch {}
   try { const journal = localStorage.getItem('gw-open-pending-set-style'); if (journal) { const style = JSON.parse(journal); S.lib = S.lib.map(glyph => ({ ...glyph, setStyle: clone(style) })); for (const glyph of S.lib) queueSave(glyph.name); } } catch {}
   // A fully deleted library stays empty; editing the blank canvas creates a new icon.
-  S.lib.forEach(ensureLayerNames);
+  S.lib.forEach(glyph => { ensureLayerNames(glyph); core.settleMirror(glyph); });
   renderLibraryTokens();
   renderLibrary();
   let last = null; try { last = localStorage.getItem('gw-current'); } catch (e) {}

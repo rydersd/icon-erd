@@ -36,7 +36,7 @@ export function cleanupDrawingAnchors(node,indices,matrix,core,tolerance=0.03) {
       const group=[];
       for(let length=1;length<=Math.min(12,count-minimum+1);length++) {
         const i=(start+length-1)%count;
-        if(!selected.has(i) || node.pts[i].r>0 || !node.closed && i===count-1)break;
+        if(!selected.has(i) || node.pts[i].r>0 || node.pts[i].corner || !node.closed && i===count-1)break;
         group.push(i);if(length<2)continue;
         const incoming=local.curves[(start-1+local.curves.length)%local.curves.length], outgoing=local.curves[i%local.curves.length];
         if(!incoming?.isStraight() || !outgoing?.isStraight())continue;

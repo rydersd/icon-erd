@@ -14,7 +14,8 @@ export function createFlattener(core, paper) {
   const idle = (path, segment) => { const { previous: a, next: b } = segment; return a && b && !segment.hasHandles() && a.handleOut.isZero() && b.handleIn.isZero() && Math.abs(b.point.subtract(a.point).normalize().cross(segment.point.subtract(a.point))) <= ON; };
   function pen(path, corners, meets) {
     if (meets) for (const segment of path.segments.slice()) if (path.segments.length > (path.closed ? 3 : 2) && meets(segment.point) && idle(path, segment)) segment.remove();
-    const node = { shape: 'pen', closed: path.closed, pts: toPts(path.segments), ...(path.data?.cap ? { cap: path.data.cap } : {}) };
+    const pts = toPts(path.segments); for (const { key, point, value } of corners.own) { const at = pts.find(p => close(p, point)); if (at) at[key] = structuredClone(value); }
+    const node = { shape: 'pen', closed: path.closed, pts, ...(path.data?.cap ? { cap: path.data.cap } : {}) };
     if (corners.used) node.roundingAnchors = path.segments.flatMap(({ point }, i) => corners.sharp.some(p => close(p, point)) ? [] : [i]);
     return node;
   }
@@ -28,7 +29,7 @@ export function createFlattener(core, paper) {
     const areasOf = areas(closed, apart), made = [...areasOf.map(paths => paths.length > 1 ? { op: 'compound', children: paths.map(path => pen(path, corners, meets)) } : pen(paths[0], corners, meets)), ...open.map(path => pen(path, corners, meets))];
     const nodes = made.map((node, i) => ({ ...node, ...(name ? { name: i ? `${name} ${i + 1}` : name } : {}), ...structuredClone(keep) })); return { nodes, loops: nodes.slice(areasOf.length).filter(node => node.closed) };
   }
-  const cornersOf = (node, images = [new paper.Matrix()]) => { const sharp = core.cornerPoints(node, false).flatMap(p => images.map(m => m.transform(p))); return { sharp, used: some(node, n => Array.isArray(n.roundingAnchors)) }; };
+  const cornersOf = (node, images = [new paper.Matrix()]) => { const sharp = core.cornerPoints(node, false).flatMap(p => images.map(m => m.transform(p))); const own = ['corner', 'end'].flatMap(key => core.ownPoints(node, key).flatMap(({ point, value }) => images.map(m => ({ key, value, point: m.transform(point) })))); return { sharp, own, used: some(node, n => Array.isArray(n.roundingAnchors)) }; };
   /** A line whose halves close it never joined other closed shapes of its layer. As a closed path it would, so it gets a layer of its own. */
   function separate(glyph, layer, loops) {
     if (!listsItems(layer)) return;
@@ -45,10 +46,11 @@ export function createFlattener(core, paper) {
   function flatIcon(glyph) {
     const sym = glyph.symmetry; if (!turns(sym)) return false;
     const layers = glyph.layers.filter(layer => layer.symmetry !== false && layer.node); if (layers.some(layer => joined(layer.node))) return false;
-    const plain = { ...glyph, setStyle: undefined, corner: undefined }, images = core.symMatrices(sym), lines = images.slice(1), meets = point => lines.some(m => m.transform(point).getDistance(point) <= ON);
+    const plain = { ...glyph, setStyle: undefined, corner: undefined, unrounded: true }, images = core.symMatrices(sym), lines = images.slice(1), meets = point => lines.some(m => m.transform(point).getDistance(point) <= ON);
     for (const layer of layers) {
       const list = listsItems(layer), items = list ? layer.node.children : [layer.node], made = items.map(item => {
         if (item.hidden) return { nodes: [], loops: [] };
+        if (item.unmirrored) { const { unmirrored, ...same } = item; return { nodes: [same], loops: [] }; }
         const own = { ...layer, rounding: 0, node: list ? { ...layer.node, children: [item] } : item }; return pieces(core.evalLayer(own, plain), cornersOf(core.foldNode(own.node, sym), images), { name: item.name, apart: true, meets });
       });
       layer.node = { op: 'union', ...(list && layer.node.name ? { name: layer.node.name } : {}), children: made.flatMap(each => each.nodes) }; separate(glyph, layer, made.flatMap(each => each.loops));

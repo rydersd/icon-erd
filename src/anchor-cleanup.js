@@ -21,7 +21,7 @@ export function cleanupAnchors(node, indices, matrix, tolerance = 0.03) {
   const protectedIndices = new Set(node.roundingAnchors || []);
   for (let i=0;i<points.length;i++) {
     const p=points[i], a=points[(i+points.length-1)%points.length], b=points[(i+1)%points.length];
-    if (p.r > 0 || !node.closed && (i===0 || i===points.length-1)) { protectedIndices.add(i);continue; }
+    if (p.r > 0 || p.corner || !node.closed && (i===0 || i===points.length-1)) { protectedIndices.add(i);continue; }
     const incoming=vector(matrix,p.in?.some(v=>v) ? p.in.map(v=>-v) : [p.x-a.x,p.y-a.y]);
     const outgoing=vector(matrix,p.out?.some(v=>v) ? p.out : [b.x-p.x,b.y-p.y]);
     const length=Math.hypot(incoming.x,incoming.y)*Math.hypot(outgoing.x,outgoing.y);

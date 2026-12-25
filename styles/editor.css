@@ -603,7 +603,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-numbers, .draw-numbers > *, .draw-tenth, .draw-corner-kind { display: flex; align-items: center; gap: 4px; }
 .draw-numbers { gap: 8px; }
 @media (max-width: 1299px) { .draw-point { gap: 8px; } .draw-numbers { gap: 6px; } .draw-numbers, .draw-numbers > *, .draw-tenth { gap: 3px; } }
-.draw-numbers input { width: 54px; height: 40px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; -webkit-user-select: text; user-select: text; }
+.draw-numbers input { width: 54px; height: 40px; padding: 0 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; -webkit-user-select: text; user-select: text; }
 .draw-numbers input:disabled { opacity: .35; }
 .draw-numbers [data-active] input { border-color: var(--sel); }
 .draw-corner-kind, .point-choice { gap: 0; border: 1px solid var(--border-strong); border-radius: 10px; }
@@ -625,9 +625,21 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .point-options .danger { color: var(--danger); }
 .point-choice { display: flex; }
 .point-choice button { flex: 1; }
-.point-size { display: flex; align-items: center; }
-.point-size small { flex: 1; padding-left: 10px; color: var(--text-2); font-size: 12px; }
-.point-size output { min-width: 32px; text-align: center; font-variant-numeric: tabular-nums; }
+.point-options .slider { width: auto; padding: 0 6px; }
+/* A number with its name above a field: the ends show the least and most, the bar the value, the tick where it started. */
+.slider { --at: 0; --from: 0; flex: none; display: grid; align-content: center; gap: 2px; width: 168px; height: 48px; cursor: ew-resize; touch-action: none; }
+.slider[hidden] { display: none; }
+.slider-top { display: flex; align-items: baseline; gap: 6px; height: 20px; }
+.slider-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 12px; }
+.slider input { flex: none; width: 52px; height: 20px; padding: 0 4px; border: 1px solid transparent; border-radius: 5px; background: none; color: inherit; text-align: right; font: 600 13px/18px var(--font-ui, inherit); font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.slider input:read-only { cursor: inherit; user-select: none; -webkit-user-select: none; }
+.slider input:not(:read-only):focus { border-color: var(--border-strong); background: var(--bg); }
+.slider-field { position: relative; display: flex; align-items: center; justify-content: space-between; height: 22px; padding: 0 7px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel-2); pointer-events: none; }
+.slider-field small { color: var(--text-2); font-size: 10px; line-height: 1; }
+.slider-field i { position: absolute; top: 0; bottom: 0; left: calc(var(--at) * (100% - 4px)); width: 4px; background: var(--accent); }
+.slider[data-base] .slider-field::before { content: ''; position: absolute; bottom: 0; left: calc(var(--from) * (100% - 4px) + 1px); width: 2px; height: 6px; background: var(--text-2); }
+.slider[data-sliding] .slider-field { border-color: var(--text); }
+.slider[data-off] { opacity: .35; cursor: default; }
 .point-options svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
 @media (min-width: 1180px) { .draw-point-hint { display: none; } }
 @media (max-width: 1179px) {
@@ -659,7 +671,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-selection :is([data-draw="group"], [data-draw="flatten"]) { flex: 1 0 100%; border-top: 1px solid var(--border); border-radius: 0; }
 .draw-selection :is(button, output)[hidden] { display: none; }
 .draw-selection [data-draw="corner"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
-.draw-selection [data-draw="corner"][aria-pressed="true"] { background: var(--panel-2); font-weight: 600; }
+.draw-selection [data-draw="corner"][aria-expanded="true"] { background: var(--panel-2); font-weight: 600; }
 .draw-dock [data-draw="corner"] svg { width: 20px; height: 20px; margin: 0; }
 .draw-selection [data-draw="array"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .draw-selection [data-draw="array"]:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--panel-2); font-weight: 600; }
@@ -691,8 +703,16 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-step output { grid-area: 1 / 2; align-self: end; font-variant-numeric: tabular-nums; }
 .draw-step small { grid-area: 2 / 2; align-self: start; color: var(--text-2); font-size: 10px; }
 .draw-step button:last-child { grid-column: 3; }
-.draw-selection [data-draw="cornerStyle"] { width: 62px; padding: 0; font-size: 12px; }
-#drawCornerSize { min-width: 24px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; text-align: center; }
+/* a ring with a dot is the sign of an exception, here as on the canvas */
+.draw-selection [data-draw="corner"][data-own]::after, #drawCornerNote[data-own]::before { content: ''; flex: none; display: inline-block; width: 4px; height: 4px; border: 3px solid var(--bg); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
+#drawCornerNote { display: flex; align-items: center; gap: 8px; color: var(--text-2); white-space: nowrap; }
+.corner-ends { display: flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
+.draw-kinds.corner-styles[hidden], .corner-ends[hidden] { display: none; }
+@media (max-width: 1299px) {
+  .workbench[data-layout="draw"][data-corner-strip] > .app { padding-bottom: 116px; }
+  .workbench[data-layout="draw"] > #drawCorners:not([hidden]) { flex-wrap: wrap; align-content: center; height: 116px; }
+  #drawCorners .slider { order: 1; width: 260px; } #drawCorners .corner-ends { flex: 1; } #drawCorners .spacer { display: none; } #drawCornerNote { order: 3; margin-left: auto; } #drawCorners > button { order: 4; }
+}
 .draw-selection[hidden], .draw-fit[hidden] { display: none !important; }
 .draw-selection [data-draw="delete"] { color: var(--danger); }
 #drawWeight { min-width: 28px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }

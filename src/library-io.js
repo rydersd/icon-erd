@@ -10,7 +10,7 @@ import {readAnimation} from './icon-animation.js';
 // Versioned JSON interchange; no dependency on the DOM, storage, or a particular icon vendor.
 import { ensureLayerNames } from './layer-tree.js';
 import { OPERATIONS, isUnion } from './boolean-ops.js';
-import { CORNER_STYLES } from './corner-treatment.js';
+import { CORNER_STYLES, LINE_ENDS } from './corner-treatment.js';
 const SHAPES = new Set(['rect', 'circle', 'triangle', 'pen', 'ellipse', 'line', 'polyline', 'polygon', 'arc', 'path']);
 const OPS = new Set(['union', 'subtract', 'intersect', 'exclude', 'compound']);
 const PROVENANCE = new Set(['hand-built', 'converted-stroke', 'imported-fill', 'imported-stroke']);
@@ -49,7 +49,9 @@ export function normalizeGlyph(input) {
   if (glyph.tags != null && (!Array.isArray(glyph.tags) || !glyph.tags.every(tag => typeof tag === 'string'))) throw new Error(`${glyph.name}: usage tags must be strings`);
   if (glyph.description != null && typeof glyph.description !== 'string') throw new Error(`${glyph.name}: description must be text`);
   if (glyph.exportSize != null && (!Number.isInteger(glyph.exportSize) || glyph.exportSize < 16 || glyph.exportSize > 4096)) throw new Error(`${glyph.name}: invalid export size`);
-  if (glyph.corner != null && (!CORNER_STYLES.includes(glyph.corner.style) || !Number.isFinite(glyph.corner.size) || glyph.corner.size < 0 || glyph.corner.size > 8)) throw new Error(`${glyph.name}: invalid corner treatment`);
+  const isCorner = corner => corner && CORNER_STYLES.includes(corner.style) && Number.isFinite(corner.size) && corner.size >= 0 && corner.size <= 8;
+  if (glyph.ends != null && !LINE_ENDS.includes(glyph.ends)) throw new Error(`${glyph.name}: invalid line ends`);
+  if (glyph.corner != null && (!isCorner(glyph.corner) || glyph.corner.all != null && glyph.corner.all !== true)) throw new Error(`${glyph.name}: invalid corner treatment`);
   if (glyph.setStyle != null) {
     if (glyph.setStyle.thickness != null && (!Number.isFinite(glyph.setStyle.thickness) || glyph.setStyle.thickness < 0.1 || glyph.setStyle.thickness > 8)) throw new Error(`${glyph.name}: invalid set thickness`);
     if (glyph.setStyle.rounding != null && (!Number.isFinite(glyph.setStyle.rounding) || glyph.setStyle.rounding < 0 || glyph.setStyle.rounding > 6)) throw new Error(`${glyph.name}: invalid rounding`);
@@ -89,6 +91,7 @@ export function normalizeGlyph(input) {
       validateStyle(node.ownStyle); validateSymmetry(node.ownStyle.symmetry);
     }
     if (node.ownLayer != null && (typeof node.ownLayer !== 'object' || !['id', 'name'].every(key => node.ownLayer[key] == null || typeof node.ownLayer[key] === 'string' && node.ownLayer[key].length <= 256))) throw new Error(`${glyph.name}: invalid shape layer`);
+    if ([node.beforeMirror, node.unmirrored].some(value => value != null && value !== true)) throw new Error(`${glyph.name}: invalid mirror mark`);
     if (node.cap != null && !['', 'round', 'butt', 'square'].includes(node.cap)) throw new Error(`${glyph.name}: invalid line cap`);
     if (node.deform != null) {
       if (!Array.isArray(node.deform)) throw new Error(`${glyph.name}: invalid deformers`);
@@ -117,6 +120,7 @@ export function normalizeGlyph(input) {
           if (node.shape === 'pen') for (const key of ['in', 'out']) {
             if (point[key] != null && (!Array.isArray(point[key]) || point[key].length !== 2 || !point[key].every(Number.isFinite))) throw new Error(`${glyph.name}: invalid curve handle`);
           }
+          if (node.shape === 'pen' && (point.corner != null && !isCorner(point.corner) || point.end != null && !LINE_ENDS.includes(point.end))) throw new Error(`${glyph.name}: invalid corner or line end`);
           if (node.shape === 'pen' && point.broken != null && point.broken !== true) throw new Error(`${glyph.name}: invalid curve handle`);
         }
       }
