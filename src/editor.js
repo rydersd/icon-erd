@@ -60,6 +60,7 @@ import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
 import { addFrame, inbetween, keyframes, moveFrame, removeFrame, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
+import { createAppSync } from './app-sync.js';
 import { createIconSheet } from './icon-sheet.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
 import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
@@ -163,6 +164,8 @@ let organizationBackup = null;
 const collapsedGroups = new Set();
 try { for (const group of JSON.parse(localStorage.getItem('gw-collapsed-groups') || '[]')) collapsedGroups.add(group); } catch {}
 let saveTimer = null;
+let appSync = null; // only inside the app; see app-sync.js
+if (globalThis.iconApp?.name) root.querySelector('h1').firstChild.data = `${globalThis.iconApp.name} `;
 let iconSheet = null; // what a hold on an icon offers; see icon-sheet.js
 let keyframeStrip = null, playing = null, moment = false; // the keyframes under the variants; see keyframe-strip.js
 let variantStrip = null; // the variants under the drawing; see variant-strip.js
@@ -170,6 +173,7 @@ let drawLayout = null; // the iPad draw layout; see draw-layout.js
 let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
 function setSaveState(state, detail) {
+  if (state === 'saved') appSync?.check();
   const el = $('saveState'); el.dataset.state = state;
   const n = S.lib.filter(isEdited).length, edited = n ? ` · ${n} edited` : '';
   if(guidedRepair?.active && state==='saved')state='draft';
@@ -3756,7 +3760,7 @@ async function deleteLibraryIcons() {
       tx.objectStore('snapshots').put({id:'library-trash',entries:trash});
       for(const {glyph} of entries)store.put({name:glyph.name,deleted:true,savedAt:Date.now()});
     },'edits',['snapshots']);
-    for(const {glyph} of entries){deletedIcons.add(glyph.name);EDITS.set(glyph.name,{name:glyph.name,deleted:true});pendingSave.delete(glyph.name);}
+    for(const {glyph} of entries){deletedIcons.add(glyph.name);EDITS.set(glyph.name,{name:glyph.name,deleted:true,savedAt:Date.now()});pendingSave.delete(glyph.name);}
     closeGroupReview();libraryTrash=trash;S.lib=S.lib.filter(glyph=>!names.has(glyph.name));librarySelection.clear();librarySelectionAnchor=null;
     renderLibrary();if(names.has(current))loadGlyph(Math.min(S.cur,Math.max(0,S.lib.length-1)));else S.cur=idx(current);
     setSaveState('saved');status(`Deleted ${entries.length} icon${entries.length===1?'':'s'}. Restore deleted brings them back, even after reload.`);
@@ -3785,6 +3789,39 @@ $('selectShownIconsBtn').onclick=()=>{for(const name of shownLibraryIcons())libr
 $('clearIconSelectionBtn').onclick=()=>{librarySelection.clear();librarySelectionAnchor=null;syncLibrarySelection();};
 $('deleteIconsBtn').onclick=deleteLibraryIcons;
 $('restoreIconsBtn').onclick=openDeletedReview;
+// ---------- the app's files; see app-sync.js ----------
+const readFile = file => { const { glyphs: [glyph], originals } = parseLibraryArchive(JSON.stringify({ format: 'glyph-workbench-library', version: 1, glyphs: [file.glyph], ...(file.original ? { originals: [file.original] } : {}) })); return { glyph, original: originals.get(glyph.name) || null }; };
+const filedLibrary = {
+  edits: EDITS, properties: () => S.libraryProperties || null,
+  toFile: ({ glyph, original }) => ({ glyph: withDrawings(glyph), original: original ? withDrawings(original) : null }),
+  recall: () => DB.run('readonly', store => store.get('app-sync'), 'snapshots'),
+  remember: state => DB.run('readwrite', store => store.put({ id: 'app-sync', ...clone(state) }), 'snapshots'),
+  failed(error) { if (!disposed) setSaveState('error', error); },
+  written() { if ($('saveState').dataset.state === 'error' && !pendingSave.size) setSaveState('saved'); },
+  /** never in the middle of a stroke, and with the last change saved */
+  async idle() { while (!disposed && (gesture || drag || penDraft || guidedRepair?.active || insetApplyActive || libraryDeleteBusy)) await new Promise(resolve => setTimeout(resolve, 100)); await flushSaves(); },
+  usable(file) {
+    if (!file.glyph) return true;
+    try { const { glyph } = readFile(file); if (glyph.name !== file.name || core.resolve(glyph).some(layer => layer.error)) throw new Error('invalid drawing'); return true; }
+    catch (error) { status(`${file.name} from the other device could not be read: ${error.message}`, true); return false; }
+  },
+  async apply(files) {
+    const records = files.filter(file => file.glyph).map(file => ({ name: file.name, ...readFile(file), savedAt: file.savedAt })), gone = files.filter(file => file.deleted), plain = files.filter(file => file.shipped);
+    const current = S.glyph.name, trash = [...libraryTrash]; for (const { name } of gone) if (idx(name) >= 0) trash.push({ glyph: clone(S.lib[idx(name)]), original: ORIG.has(name) ? clone(ORIG.get(name)) : null });
+    await DB.run('readwrite', (store, tx) => {
+      for (const record of records) store.put(record); for (const { name, savedAt } of gone) store.put({ name, deleted: true, savedAt }); for (const { name } of plain) store.delete(name);
+      if (gone.length) tx.objectStore('snapshots').put({ id: 'library-trash', entries: trash });
+    }, 'edits', ['snapshots']);
+    const slots = new Map(S.lib.map((glyph, index) => [glyph.name, index])), put = glyph => { const at = slots.get(glyph.name); if (at == null) { slots.set(glyph.name, S.lib.length); S.lib.push(glyph); } else S.lib[at] = glyph; };
+    for (const record of records) { put(record.glyph); EDITS.set(record.name, record); deletedIcons.delete(record.name); if (record.original) ORIG.set(record.name, record.original); else ORIG.delete(record.name); }
+    for (const { name } of plain) { EDITS.delete(name); deletedIcons.delete(name); if (SHIPPED.has(name)) { put(clone(SHIPPED.get(name))); ORIG.set(name, clone(SHIPPED.get(name))); } }
+    for (const { name, savedAt } of gone) { EDITS.set(name, { name, deleted: true, savedAt }); deletedIcons.add(name); }
+    const absent = new Set([...gone, ...plain.filter(({ name }) => !SHIPPED.has(name))].map(({ name }) => name)); if (absent.size) S.lib = S.lib.filter(({ name }) => !absent.has(name));
+    libraryTrash = trash; const settings = files.find(file => 'properties' in file); if (settings) { S.libraryProperties = validateLibraryProperties(settings.properties); saveLibraryProperties(); renderLibraryTokens(); }
+    renderLibrary(); const at = idx(current); if (files.some(({ name }) => name === current) || at < 0 || settings) loadGlyph(Math.max(0, at)); else S.cur = at;
+    drawLayout.listChanged(); drawLayout.sync(); setSaveState('saved');
+  },
+};
 let reviewingGroup = null;
 let insetReview=null,insetApplyActive=false;
 const groupReview = document.createElement('section');groupReview.id='groupReview';groupReview.className='group-review';groupReview.hidden=true;groupReview.setAttribute('aria-label','Group drawing review');
@@ -4143,7 +4180,7 @@ $('newBtn').onclick = () => {
   g.name = name; g.provenance = 'hand-built'; ensureLayerNames(g); ORIG.set(name, clone(g)); S.lib.push(g); renderLibrary(); loadGlyph(S.lib.length - 1); storeCurrent(); status(`New glyph from ${$('tplSel').value} template.`);
 };
 function saveLibraryProperties() {
-  try {localStorage.setItem('gw-library-properties',JSON.stringify(S.libraryProperties));}catch(error){status(`Library properties could not be saved: ${error.message}`,true);}
+  try {localStorage.setItem('gw-library-properties',JSON.stringify(S.libraryProperties));appSync?.check();}catch(error){status(`Library properties could not be saved: ${error.message}`,true);}
 }
 try {S.libraryProperties=validateLibraryProperties(JSON.parse(localStorage.getItem('gw-library-properties') || 'null'));}catch {}
 const tokenControls={thickness:['setThickness','setThicknessEnabled'],rounding:['setRounding','setRoundingEnabled'],endRounding:['setEndRounding','setEndRoundingEnabled']};
@@ -5017,6 +5054,7 @@ const ready = (async () => {
   if (DB.db) {
     try { const keys=await DB.run('readonly',store=>store.getAllKeys(),'snapshots'); if(!keys.some(id=>id.startsWith('version-')))await saveLibraryVersion('Initial library checkpoint'); }catch(error){status(error.message,true);}
   }
+  if (globalThis.iconApp && DB.db) { appSync = createAppSync({ app: globalThis.iconApp, library: filedLibrary }); window.__gw.appSync = appSync; await appSync.start(); }
   window.__gw.ready = true; window.__gw.readyAt = performance.now();
 })();
 return {
@@ -5027,7 +5065,7 @@ return {
     guidedRepair?.dispose();
     insetReview?.cancel();
     clearTimeout(previewTimer); abort.abort(); resizeObserver.disconnect(); thumbObserver?.disconnect();
-    clearTimeout(saveTimer);
+    clearTimeout(saveTimer); appSync?.stop();
     if (pendingSave.size && DB.db) flushSaves().finally(() => DB.db?.close());
     else DB.db?.close();
     project.remove();
