@@ -81,9 +81,11 @@ export function DrawLayout() {
       <button type="button" data-draw="layers" aria-label="Layers" aria-expanded="false" aria-controls="drawLayers"><Icon name="layers" /></button>
     </div>
     <div className="draw-rail" role="group" aria-label="Drawing">
-      <Tool action="object" label="Object" />
-      <Tool action="edge" label="Edge" />
-      <Tool action="anchor" label="Anchor" />
+      <div className="draw-level" id="drawLevel" role="group" aria-label="Select">
+        <Tool action="object" label="Object" />
+        <Tool action="edge" label="Edge" />
+        <Tool action="anchor" label="Anchor" />
+      </div>
       <button type="button" data-draw="area" aria-pressed="false" title="Tap again to change between a box and a lasso"><Icon name="marquee" /><Icon name="lasso" /><span>Marquee</span></button>
       <hr />
       <Tool action="draw" label="Draw" />

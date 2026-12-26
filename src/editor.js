@@ -1501,10 +1501,11 @@ function applyAreaSelection(points, state) {
   status(`Selected ${values.length} ${state.scope}. Shift adds; Option/Alt subtracts.`);
 }
 /** the area tool of the draw layout takes whole shapes, or points when it is chosen from Element; a second tap changes its shape */
-let areaOf='objects'; const areaShape=()=>S.areaMode==='marquee'?'marquee':'lasso';
+let areaOf='objects'; // what is selected, by the last of Object, Edge and Anchor: it stays while another tool is used
+const LEVELS={select:'objects',edge:'edges',direct:'anchors'},areaShape=()=>S.areaMode==='marquee'?'marquee':'lasso';
 function chooseArea() {
   if(S.tool==='area'){S.areaMode=areaShape()==='lasso'?'marquee':'lasso';try{localStorage.setItem('gw-area-mode',S.areaMode);}catch{}updateAreaTool();drawLayout.sync();return;}
-  areaOf=S.tool==='direct'?'anchors':S.tool==='edge'?'edges':'objects';setTool('area');
+  setTool('area');
 }
 function finishAreaPolygon() {
   if(!areaPolygon)return;
@@ -3375,6 +3376,7 @@ function renderToolHint() {
   $('toolHint').textContent = TOOL_HINTS[S.tool] || TOOL_HINTS.select;
 }
 function setTool(t) {
+  areaOf = LEVELS[t] || areaOf;
   if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
@@ -5409,7 +5411,7 @@ iconSheet = createIconSheet({ root, listen, api: {
 } });
 drawLayout = createDrawLayout({ root, S, listen, api: {
   holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
-  ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
+  level: () => ({ objects: 'object', edges: 'edge', anchors: 'anchor' })[areaOf], ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();

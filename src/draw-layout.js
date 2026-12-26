@@ -169,7 +169,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       $('drawName').textContent = S.glyph.name; $('drawCount').textContent = !icons.length ? '' : togo ? `${done} done · ${togo} to go` : `All ${done} done`; $('drawQuarters').style.setProperty('--done', icons.length ? done / icons.length : 0);
       button('previous').disabled = previousIcon(icons) == null; button('next').disabled = list.neighbour(icons, 1) == null;
       button('undo').disabled = !api.canUndo(); button('redo').disabled = !api.canRedo();
-      for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool);
+      for (const [action, tool] of Object.entries(TOOLS)) press(action, S.tool === tool); for (const level of ['object', 'edge', 'anchor']) button(level).toggleAttribute('data-level', api.level() === level);
       button('draw').querySelector('span').textContent = api.drafting() ? 'Finish' : 'Draw';
       press('snap', S.snap); press('lines', S.lines); pointBar.again(); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
       const mirrored = api.mirrorFor(), way = mirrored === 'copy' ? api.mirrorCopy().way : ['icon', 'member'].includes(mirrored) ? S.glyph.symmetry.mirror : null; press('mirror', way); $('drawMirrorShown').textContent = [...(way || '…')].join(' ').toUpperCase(); press('guides', S.show.keylines);
