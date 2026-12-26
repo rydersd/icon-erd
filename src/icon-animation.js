@@ -1,7 +1,6 @@
 // Animated icons. `glyph.animation` is { on, seconds, repeat, ease, frames: [id], at }: the drawing on the canvas is keyframe
 // `at`, and the others are in the drawing store. Keyframe 1 is the icon wherever it stands still.
 import { clone, drawingById, drawingOf, iconOf, keep, keepRead } from './drawing-store.js';
-import { itemsOf } from './layer-objects.js';
 import { between, EASES } from './tween.js';
 
 export const REPEATS = ['loop', 'back', 'once'];
@@ -50,14 +49,19 @@ export function moveFrame(glyph, from, to) {
 }
 export const setTiming = (glyph, { seconds = glyph.animation.seconds, repeat = glyph.animation.repeat, ease = glyph.animation.ease }) => ({ ...glyph, animation: { ...glyph.animation, seconds: within(seconds), repeat, ease } });
 
+/** the shapes that are in both of two drawings of a layer; where one has more than the other, only those with a name of their own count */
+function pairs(a, b) {
+  if (!a || !b || (a.shape || 'group') !== (b.shape || 'group')) return []; const from = a.children || [], to = b.children || [], only = (all, { name }) => name && all.filter(node => node.name === name).length === 1;
+  return [[a, b], ...from.flatMap((node, i) => pairs(node, from.length === to.length ? to[i] : only(from, node) && only(to, node) && to.find(other => other.name === node.name)))];
+}
 /** Pulses run through the whole loop, so a layer has those of the drawing on the canvas in every keyframe; the same glyph when it has them already */
 export function samePulses(glyph) {
   const { animation } = glyph; if (!(animation?.frames.length > 1)) return glyph;
   const frames = animation.frames.map((id, index) => {
     const drawing = index === animation.at ? null : drawingById(id); if (!drawing) return id; let copy = null;
     for (const layer of glyph.layers) {
-      const at = drawing.layers.findIndex(other => other.id === layer.id), items = itemsOf(layer), others = itemsOf(drawing.layers[at]);
-      items.forEach((node, i) => { if (!others[i] || same(node.pulses, others[i].pulses)) return; copy ||= clone(drawing); const own = itemsOf(copy.layers[at])[i]; if (node.pulses) own.pulses = clone(node.pulses); else delete own.pulses; });
+      const at = drawing.layers.findIndex(other => other.id === layer.id); if (at < 0 || pairs(layer.node, drawing.layers[at].node).every(([node, other]) => same(node.pulses, other.pulses))) continue;
+      copy ||= clone(drawing); for (const [node, own] of pairs(layer.node, copy.layers[at].node)) if (node.pulses) own.pulses = clone(node.pulses); else delete own.pulses;
     }
     return copy ? keep(copy) : id;
   });

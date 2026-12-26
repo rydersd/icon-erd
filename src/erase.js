@@ -116,6 +116,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
     pinOrigin(node, core.rawBounds);
     const base = (node.name || 'Line').replace(/ \d+$/, ''), rest = { ...omit(unit.pen, ['pts', 'closed', 'roundingAnchors', 'from']), ...Object.fromEntries(['transform', 'array', 'pulses'].filter(key => node[key]).map(key => [key, node[key]])) };
     const nodes = pieces.map(({ pts, tags }, i) => { const next = { ...structuredClone(rest), shape: 'pen', closed: false, pts, name: pieces.length > 1 ? `${base} ${i + 1}` : node.name }; if (Array.isArray(unit.pen.roundingAnchors) && (tags.length || !unit.pen.roundingAnchors.length)) next.roundingAnchors = tags; settled(next); return next; });
+    if (node.pulses && nodes.length > 1) { for (const next of nodes) delete next.pulses; nodes.splice(0, nodes.length, { op: 'union', name: node.name, children: nodes.slice(), pulses: node.pulses }); } // what pulses together stays one object
     replace(layer, parent, node, nodes);
   }
   const areas = new Map();

@@ -695,6 +695,9 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-selection :is([data-draw="array"], [data-draw="pulses"]):is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--panel-2); font-weight: 600; }
 .draw-dock :is([data-draw="array"], [data-draw="pulses"], [data-draw="align"]) svg { width: 20px; height: 20px; margin: 0; }
 .draw-selection :is([data-draw="color"], [data-draw="align"]) { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
+.draw-selection [data-draw="color"] { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+.draw-selection [data-draw="pulses"] { flex: 0 0 auto; padding: 0 10px; border-left: 1px solid var(--border); }
+.draw-selection [data-draw="color"] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draw-selection [data-draw="color"][aria-expanded="true"] { background: var(--panel-2); font-weight: 600; }
 .draw-selection [data-draw="color"] i { width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: 50%; background: currentColor; }
 .workbench[data-layout="draw"][data-array] > .app { padding-bottom: 64px; }
@@ -887,4 +890,5 @@ button.glyph-tag { background: transparent; cursor: pointer; }
   .draw-selection { justify-content: flex-start; } .draw-selection .slider { flex: 0 1 240px; height: 48px; }
   .draw-selection [data-draw="delete"] { flex: 0 0 auto; border-bottom: 0; border-radius: 10px; }
   .draw-selection :is([data-draw="align"], [data-draw="corner"], [data-draw="array"], [data-draw="pulses"], [data-draw="color"], [data-draw="group"]) { flex: 0 0 auto; padding: 0 12px; border-top: 0; border-radius: 10px; }
+  .draw-selection [data-draw="pulses"] { border-left: 0; }
 }

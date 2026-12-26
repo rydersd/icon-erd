@@ -3306,6 +3306,8 @@ function combineBlocker(nodes) {
   const l = nodes[0].l, parentKey = JSON.stringify(nodes[0].p.slice(0, -1));
   return nodes.some(s => s.l !== l || JSON.stringify(s.p.slice(0, -1)) !== parentKey || (s.p.length === 0 && nodes.length > 1)) ? 'Booleans need siblings in the same layer and group.' : null;
 }
+/** a group; a single shape with Pulses hands them to it, so that they still fade */
+function holding(op, children) { const node = { op, children }, [only] = children; if (children.length === 1 && only.pulses) { node.pulses = only.pulses; delete only.pulses; } return node; }
 function group(op) {
   const nodes = S.sel.filter(s => s.p !== null);
   if (!nodes.length) { status('Select one or more forms first (⇧-click to add to the selection).', true); return; }
@@ -3313,12 +3315,12 @@ function group(op) {
   const l = nodes[0].l, blocked = combineBlocker(nodes);
   if (blocked) { status(blocked, true); return; }
   if (nodes.length === 1 && nodes[0].p.length === 0) {
-    const L = S.glyph.layers[l]; L.node = { op, children: [L.node] }; S.sel = [{ l, p: [] }];
+    const L = S.glyph.layers[l]; L.node = holding(op, [L.node]); S.sel = [{ l, p: [] }];
   } else {
     const par = getParent(nodes[0]); const idxs = nodes.map(s => s.p[s.p.length - 1]).sort((a, b) => a - b);
     const kids = idxs.map(i => par.children[i]);
     for (let k = idxs.length - 1; k >= 0; k--) par.children.splice(idxs[k], 1);
-    par.children.splice(idxs[0], 0, { op, children: kids });
+    par.children.splice(idxs[0], 0, holding(op, kids));
     S.sel = [{ l, p: nodes[0].p.slice(0, -1).concat(idxs[0]) }];
   }
   commit(); refresh(true); status(`Grouped into ${op}.`);
@@ -3327,11 +3329,12 @@ function ungroup() {
   const s = primarySel(); const n = s && getNode(s);
   if (!n || !n.children) { status('Select a boolean group to ungroup.', true); return; }
   if (!s.p.length) {
-    if (n.children.length === 1) { layerOf(s).node = n.children[0]; commit(); refresh(true); return; }
+    if (n.children.length === 1) { if (n.pulses) n.children[0].pulses ||= n.pulses; layerOf(s).node = n.children[0]; commit(); refresh(true); return; }
     if (isUnion(n)) { status('This is already the layer root union.', true); return; }
     setGroupOperation(n, 'union'); commit(); refresh(true); status('Root changed to union (a layer keeps one root).'); return;
   }
   const par = getParent(s); const i = s.p[s.p.length - 1];
+  if (n.pulses) for (const child of n.children) child.pulses ||= clone(n.pulses);
   par.children.splice(i, 1, ...n.children);
   S.sel = n.children.map((c, k) => ({ l: s.l, p: s.p.slice(0, -1).concat(i + k) }));
   commit(); refresh(true);
@@ -5144,11 +5147,11 @@ function setArray(change) {
   }
   commit(); refresh(true);
 }
-/** Pulses belong to one selected, top-level shape, so their path stays in that shape's parent space. */
+/** Pulses belong to one selected shape or group; their path is in the space of its parent. */
 function pulseTarget() {
   const [s] = S.sel, layer = s && S.glyph.layers[s.l], items = itemsOf(layer), list = listsItems(layer); if (S.sel.length !== 1 || !items.length) return null;
   if (s.p === null) return items.length === 1 ? { l: s.l, p: list ? [0] : [] } : null;
-  return s.p.length === (list ? 1 : 0) ? s : null;
+  return list && !s.p.length ? null : s;
 }
 function pulsesState() {
   const s = pulseTarget(), node = s && getNode(s);

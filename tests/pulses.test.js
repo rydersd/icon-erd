@@ -64,9 +64,17 @@ test('solid pulses that overlap stay solid', () => {
 test('corner marks and outlines belong to the shape, not to its pulses', () => {
   const corner = { shape: 'pen', name: 'v', closed: false, pts: [{ x: 4, y: 10 }, { x: 6, y: 12 }, { x: 4, y: 14 }], roundingAnchors: [1], pulses: { ...PULSES, count: 2 } }; assert.deepEqual(core.cornerPoints(corner, true).map(p => [p.x, p.y]), [[6, 12], [10, 12]]); assert.equal((core.form(corner, []).d.match(/M/g) || []).length, 1);
 });
-test('Flatten and Erase leave Pulses on what remains', () => {
-  const mirrored = dash({ symmetry: { mirror: 'x', rotate: 1, half: true, axis: { x: 9, y: 12, angle: 0 } }, pulses: PULSES }), { nodes } = createFlattener(core, paper).flat(mirrored); assert.equal(nodes.length, 2); for (const node of nodes) assert.deepEqual(node.pulses, PULSES);
-  const glyph = icon(dash({ pts: [{ x: 4, y: 4 }, { x: 4, y: 20 }], pulses: { ...PULSES, count: 2 } })); glyph.layers.pop(); const eraser = createEraser(glyph, core, paper); eraser.add({ x: 8, y: 12 }); eraser.apply(); const left = glyph.layers.flatMap(layer => layer.node.children); assert.equal(left.length, 2); for (const node of left) assert.deepEqual(node.pulses, { ...PULSES, count: 2 });
+const places = layers => layers.flatMap(({ d }) => new paper.CompoundPath(d).children.map(({ bounds: b }) => [b.x, b.y, b.width, b.height].map(v => (Math.round(v * 100) / 100 || 0).toFixed(2)).join())).sort();
+test('Flatten and Erase leave the pieces one object with the same Pulses', () => {
+  const grow = { ...PULSES, count: 2, grow: 1 }, made = dash({ array: { kind: 'row', count: 2, rows: 1, spacing: 6, angle: 90, sweep: 360, x: 12, y: 12 }, pulses: grow }), { nodes } = createFlattener(core, paper).flat(made); assert.equal(nodes.length, 1); assert.deepEqual(nodes[0].pulses, grow); for (const p of [0, .3, .8]) assert.deepEqual(places(drawn(pulsesAt(icon(nodes[0]), p))), places(drawn(pulsesAt(icon(made), p))));
+  const glyph = icon(dash({ pts: [{ x: 4, y: 4 }, { x: 4, y: 20 }], pulses: { ...PULSES, count: 2 } })); glyph.layers.pop(); const eraser = createEraser(glyph, core, paper); eraser.add({ x: 8, y: 12 }); eraser.apply(); const left = glyph.layers.flatMap(layer => layer.node.children); assert.equal(left.length, 1); assert.equal(left[0].children.length, 2); assert.deepEqual(left[0].pulses, { ...PULSES, count: 2 }); assert.ok(left[0].children.every(node => !node.pulses)); assert.equal(places(drawn(glyph)).length, 4);
+});
+test('inside a group the pulses move with the time in the loop too, at full strength', () => {
+  const inside = icon({ op: 'union', name: 'both', children: [dash({ pulses: PULSES }), dash({ name: 'low', pts: [{ x: 4, y: 15 }, { x: 5, y: 17 }] })] }), copy = structuredClone(inside); assert.equal(hasPulses(inside), true); assert.deepEqual(places(drawn(pulsesAt(inside, 0))), places(drawn(inside))); const moment = drawn(pulsesAt(inside, .125)); assert.equal(moment.length, 2); assert.equal(moment[0].opacity, 1); assert.deepEqual(lefts([moment[0]]), [4, 5, 7, 9, 11]); assert.deepEqual(inside, copy);
+});
+test('in a keyframe with other shapes Pulses go to the same shape or to none', () => {
+  let glyph = icon(dash({ name: 'A' })); glyph.layers[0].node.children.push(dash({ name: 'B', pts: [{ x: 4, y: 15 }, { x: 5, y: 17 }] })); glyph = addFrame(setAnimated(glyph, true)); glyph.layers[0].node.children.shift(); glyph.layers[0].node.children[0].pulses = PULSES;
+  const other = keyframes(samePulses(glyph)).list[0].drawing.layers[0].node.children; assert.deepEqual(other.map(node => [node.name, !!node.pulses]), [['A', false], ['B', true]]);
 });
 test('a layer has the same Pulses in every keyframe, and nothing else of the other keyframes changes', () => {
   let glyph = addFrame(setAnimated(icon(dash()), true)); glyph.layers[0].node.children[0].pts[1].x = 7; glyph = addFrame(glyph); glyph.layers[0].node.children[0].pulses = PULSES; const before = keyframes(glyph).list.map(({ drawing }) => structuredClone(drawing)), next = samePulses(glyph), after = keyframes(next).list.map(({ drawing }) => drawing);

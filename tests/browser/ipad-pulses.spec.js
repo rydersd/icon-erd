@@ -56,3 +56,11 @@ test('the strip reads well, and near the edge the path is short enough to hold i
   const inside = () => page.evaluate(() => { const b = document.querySelector('[data-pulse-handle]').getBoundingClientRect(), c = document.querySelector('#canvas').getBoundingClientRect(); return b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom; }); expect(await inside()).toBe(true);
   await page.evaluate(() => { const w = window.__gw; w.S.glyph.layers[0].node.children[0].pulses.x = 30; w.refresh(true); }); expect(await inside()).toBe(true);
 });
+test('a shape that joins a group keeps its Pulses within reach', async ({ page }) => {
+  await boot(page, icon([{ ...AIR, pulses: PULSES }, BODY])); await pick(page, 0, 1); await button(page, 'Layers').tap(); await button(page, 'New group').tap(); await button(page, 'More for Group').tap(); await page.getByRole('switch', { name: 'Boolean' }).tap(); await button(page, 'Modifiers of air').tap(); await button(page, 'Pulses of air').tap(); await expect(strip(page)).toBeVisible();
+  await strip(page).getByRole('button', { name: 'Remove', exact: true }).tap(); expect((await state(page)).drawn).toEqual([2]);
+  await boot(page, icon([{ ...AIR, pulses: PULSES }])); await pick(page, 0); await page.evaluate(() => window.__gw.group('union')); const node = await page.evaluate(() => window.__gw.S.glyph.layers[0].node.children[0]); expect(node.pulses).toEqual(PULSES); expect(node.children[0].pulses).toBeUndefined();
+});
+test('Pulses takes no room from Layers: it shares a row with the color', async ({ page }) => {
+  await boot(page); await pick(page, 0); const [a, b] = await Promise.all(['color', 'pulses'].map(name => page.locator(`.draw-dock [data-draw="${name}"]`).boundingBox())); expect(Math.abs(a.y - b.y)).toBeLessThan(1); expect(Math.min(a.width, b.width)).toBeGreaterThanOrEqual(60); expect(await page.locator('#drawColorName').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+});

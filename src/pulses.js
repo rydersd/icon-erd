@@ -17,15 +17,14 @@ export function pulsePlaces(pulses, progress) {
   });
 }
 
-/** the places as matrices, growing about `middle`; null without pulses. A single moment has its own `place`. */
+/** the places as matrices, growing about `middle`; null without pulses. In a moment, `place` is that of one pulse and `at` the time for all of them. */
 export function pulseMatrices(pulses, middle) {
   if (!active(pulses)) return null;
-  return (pulses.place ? [pulses.place] : pulsePlaces(pulses, 0)).map(({ x, y, scale }) => [scale, 0, 0, scale, x + middle.x * (1 - scale), y + middle.y * (1 - scale)]);
+  return (pulses.place ? [pulses.place] : pulsePlaces(pulses, pulses.at ?? 0)).map(({ x, y, scale }) => [scale, 0, 0, scale, x + middle.x * (1 - scale), y + middle.y * (1 - scale)]);
 }
 
-export function hasPulses(glyph) {
-  return glyph?.layers?.some(layer => itemsOf(layer).some(pulsing)) || false;
-}
+const within = node => node ? [node, ...(node.children || []).flatMap(within)] : [];
+export const hasPulses = glyph => !!glyph?.layers?.some(layer => within(layer.node).some(pulsing));
 
 /** `room`: how far it is from the shape to the right edge */
 export const newPulses = (room = 10) => ({ count: 3, runs: 1, grow: 0, x: clamp(Math.floor(room), 3, 10), y: 0 });
@@ -49,14 +48,16 @@ export function validatePulses(pulses) {
     || pulses.off != null && typeof pulses.off !== 'boolean') throw Error('invalid pulses');
 }
 
-/** One moment: a layer of its own for each pulse, because each has its own opacity. Without pulses it is the glyph itself. */
+/** One moment: a layer of its own for each pulse, because each has its own opacity. Inside a group they move without fading, because the group is drawn as one. Without pulses it is the glyph itself. */
 export function pulsesAt(glyph, progress) {
   if (!hasPulses(glyph)) return glyph;
   const ids = new Set(glyph.layers.map(layer => layer.id)), idFor = (layer, name) => { let id = `${layer.id}-${name}`; while (ids.has(id)) id += '-'; ids.add(id); return id; };
+  const timed = node => pulsing(node) ? { ...inner(node), pulses: { ...node.pulses, at: progress } } : inner(node), inner = node => node.children ? { ...node, children: node.children.map(timed) } : node;
   return { ...glyph, layers: glyph.layers.flatMap(layer => {
-    const items = itemsOf(layer), list = listsItems(layer), still = items.filter(node => !pulsing(node)); if (still.length === items.length) return [layer];
+    if (!within(layer.node).some(pulsing)) return [layer];
+    const items = itemsOf(layer), list = listsItems(layer), still = items.filter(node => !pulsing(node)).map(inner);
     const holding = node => list ? { ...layer.node, children: [node] } : node;
-    const moving = items.flatMap((node, at) => !pulsing(node) ? [] : pulsePlaces(node.pulses, progress).map((place, i) => ({ ...layer, id: idFor(layer, `pulse-${at}-${i}`), opacity: (layer.opacity ?? 1) * place.opacity, node: holding({ ...node, pulses: { ...node.pulses, place } }) })));
-    return [...moving, ...(still.length ? [{ ...layer, node: { ...layer.node, children: still } }] : [])];
+    const moving = items.flatMap((node, at) => !pulsing(node) ? [] : pulsePlaces(node.pulses, progress).map((place, i) => ({ ...layer, id: idFor(layer, `pulse-${at}-${i}`), opacity: (layer.opacity ?? 1) * place.opacity, node: holding({ ...inner(node), pulses: { ...node.pulses, place } }) })));
+    return [...moving, ...(still.length ? [{ ...layer, node: list ? { ...layer.node, children: still } : still[0] }] : [])];
   }) };
 }
