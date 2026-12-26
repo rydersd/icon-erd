@@ -4,7 +4,7 @@ import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
 import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
 import {arrayMatrices, hasArray} from './array.js';
-import {pulseMatrices, pulsing} from './pulses.js';
+import {pulseMatrices, pulseSpans, pulsing} from './pulses.js';
 import {cornerOf,cutBack,joinOf} from './corner-treatment.js';
 import {listsItems} from './layer-objects.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
@@ -336,9 +336,41 @@ export function createGlyphCore(paper) {
   const pulsesOf = (node, r = null) => { const b = pulsing(node) && resultBounds(r || evalNode({ ...node, pulses: undefined })); return (pulseMatrices(node?.pulses, b ? b.center : { x: 0, y: 0 }) || [[1, 0, 0, 1, 0, 0]]).map(m => new paper.Matrix(...m)); };
   /** every place where pulses and an array show a node */
   const placesOf = node => pulsesOf(node).flatMap(pulse => arrayOf(node).map(place => pulse.clone().append(place)));
+  /** a fresh open piece of a path; the source can be an open or closed contour */
+  function pathPiece(path, from, to) {
+    const copy = path.clone({ insert: false }); copy.data = { ...path.data }; copy.closed = false;
+    const length = copy.length;
+    if (!(length > EPS) || !(to > from)) { copy.remove(); return null; }
+    if (to < 1) copy.splitAt(length * to)?.remove();
+    if (from > 0) { const piece = copy.splitAt(length * from); copy.remove(); if (!piece) return null; piece.data = { ...path.data }; return piece; }
+    return copy;
+  }
+  /** cuts every contour after it has been evaluated, without changing the cached source paths */
+  function cutTravel(r, travel) {
+    if (!travel) return r;
+    const open = [];
+    const cut = path => { const piece = pathPiece(path, travel.from, travel.to); if (piece) open.push(piece); };
+    const closed = r.closed ? r.closed.children || [r.closed] : [];
+    for (const path of closed) cut(path);
+    for (const path of r.open) cut(path);
+    r.closed?.remove(); r.open.forEach(path => path.remove());
+    return { ...r, closed: null, open, joins: [], ends: [] };
+  }
   /** pulses lie over each other: they are not united, and their lines are not joined */
   function applyPulses(r, node) {
     if (!pulsing(node)) return r;
+    if (node.pulses.along) {
+      const at = node.pulses.at;
+      if (!Number.isFinite(at)) return r;
+      const spans = pulseSpans(node.pulses, at);
+      if (!spans.length) return cutTravel(r, { from: 0, to: 0 });
+      const pieces = spans.flatMap(span => {
+        const copy = { closed: r.closed?.clone(), open: r.open.map(path => path.clone()) };
+        return cutTravel(copy, span).open;
+      });
+      r.closed?.remove(); r.open.forEach(path => path.remove());
+      return { closed: null, open: pieces, joins: [], ends: [] };
+    }
     const closed = [], open = [];
     for (const place of pulsesOf(node, r)) {
       if (r.closed) { const copy = r.closed.clone(); copy.transform(place); closed.push(copy); }
@@ -817,7 +849,7 @@ export function createGlyphCore(paper) {
   const mirroredPart = (layer, glyph) => { const apart = leftOut(layer, glyph); return !apart || apart.made ? layer.node : apart.mirrored; };
 
   function evalLayer(layer, glyph) {
-    const apart = leftOut(layer, glyph); if (!apart) return evalWhole(layer, glyph);
+    const apart = leftOut(layer, glyph); if (!apart) return cutTravel(evalWhole(layer, glyph), layer.travel);
     const { made, sym } = apart, holder = made && { ...made, transform: undefined };
     const kids = [evalWhole({ ...layer, node: made ? { ...holder, children: [apart.mirrored] } : apart.mirrored }, glyph), ...apart.alone.map(node => evalWhole({ ...layer, symmetry: false, node: made ? { ...holder, symmetry: false, symmetryStage: undefined, children: [node] } : node }, glyph))];
     const closed = uniteAll(kids.map(kid => kid.closed)), open = kids.flatMap(kid => kid.open), out = { closed: isEmpty(closed) ? null : closed, open: sym.join === false ? open : joinOpen(open), joins: kids.flatMap(kid => kid.joins), ends: kids.flatMap(kid => kid.ends) };
@@ -825,7 +857,7 @@ export function createGlyphCore(paper) {
       const bounds = made.transform.origin ? null : resultBounds(out), M = transformMatrix(made.transform, bounds ? bounds.center : null); applyMatrix(out, M);
       for (const mark of [...out.joins, ...out.ends]) { const { x, y } = M.transform(P(mark.x, mark.y)); mark.x = x; mark.y = y; }
     }
-    return out;
+    return cutTravel(out, layer.travel);
   }
   function evalWhole(layer, glyph) {
     // A promoted component retains the original layer-stage symmetry order:

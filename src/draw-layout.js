@@ -17,7 +17,7 @@ const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '.1' };
 const TOOLS = { object: 'select', edge: 'edge', anchor: 'direct', draw: 'pen', erase: 'erase' };
 /** the numbers of the Array strip: which arrangements have it, its step and its unit */
 const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
-const PULSE_STEPS = { pulseCount: { key: 'count', step: 1, unit: '' }, pulseRuns: { key: 'runs', step: 1, unit: '×' }, pulseGrow: { key: 'grow', step: .25, unit: '%' } };
+const PULSE_STEPS = { pulseCount: { key: 'count', step: 1, unit: '' }, pulseRuns: { key: 'runs', step: 1, unit: '×' }, pulseGrow: { key: 'grow', step: .25, unit: '%' }, pulseLength: { key: 'length', step: .1, unit: '%' } };
 
 /** on by itself for a touch screen of iPad size, off once the full editor was chosen; `choice` is what was remembered */
 export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? choice === 'draw' : coarse);
@@ -169,7 +169,10 @@ export function createDrawLayout({ root, S, listen, api }) {
     pulsesOpen = !!pulses; pulseStrip.hidden = !pulses; button('pulses').hidden = !state; button('pulses').disabled = !state; button('pulses').setAttribute('aria-expanded', String(pulsesOpen)); button('pulses').setAttribute('aria-pressed', String(!!state?.pulses && !state.pulses.off));
     if (!pulses) return;
     for (const [name, { key, step, unit }] of Object.entries(PULSE_STEPS)) {
-      const el = pulseStrip.querySelector(`[data-step="${name}"]`), value = pulses[key], shown = key === 'grow' ? Math.round(value * 100) : value;
+      const el = pulseStrip.querySelector(`[data-step="${name}"]`), hidden = pulses.along ? key === 'grow' : key === 'length';
+      el.hidden = hidden;
+      if (hidden) continue;
+      const value = pulses[key], shown = key === 'grow' || key === 'length' ? Math.round(value * 100) : value;
       el.querySelector('output').textContent = `${shown}${unit}`;
       const stays = by => changePulses(pulses, { [key]: value + by })[key] === value; button(`${name}Less`).disabled = stays(-step); button(`${name}More`).disabled = stays(step);
     }
@@ -188,7 +191,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); },
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; if (!api.array()?.array || api.array()?.array?.kind === 'mirror') api.startArray(); else if (api.array().array.off) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
-    pulses: () => { if (pulsesOpen) { closePulses(); return; } closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = alignOpen = false; const state = api.pulses(); if (!state?.pulses || state.pulses.off || !state.animated) api.setPulses({}); else api.arrayView(); syncArray(); }, pulsesOff: () => { closePulses(); api.setPulses(null); }, pulsesDone: () => closePulses(), pulsesPlay: () => { api.pulsePlay(); syncPulses(); },
+    pulses: () => { if (pulsesOpen) { closePulses(); return; } closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = alignOpen = false; const state = api.pulses(); if (!state?.pulses || state.pulses.off || !state.animated || state.line && !state.pulses.along) api.setPulses({}); else api.arrayView(); syncArray(); }, pulsesOff: () => { closePulses(); api.setPulses(null); }, pulsesDone: () => closePulses(), pulsesPlay: () => { api.pulsePlay(); syncPulses(); },
     color: () => { colorOpen = !colorOpen; if (colorOpen) { arrayOpen = mirrorOpen = alignOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, colorDone: () => { colorOpen = false; syncArray(); api.arrayView(); },
     delete: api.remove, align: () => { alignOpen = !alignOpen; if (alignOpen) { arrayOpen = mirrorOpen = colorOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, alignDone: () => { alignOpen = false; syncArray(); api.arrayView(); },
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },

@@ -59,7 +59,7 @@ import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOpe
 import { arrayMatrices, changeArray, hasArray, newArray, roomySpacing, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
 import { linkCopies } from './link-copies.js';
 import { evenWave, isWave } from './even-wave.js';
-import { changePulses, hasPulses, newPulses, pulsesAt, pulsing } from './pulses.js';
+import { changePulses, hasPulses, isLine, newPulses, pulsesAt, pulsing } from './pulses.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
@@ -1179,6 +1179,8 @@ function renderGuides() {
 let activeHandles = [];
 let handlePointer = null;
 function handleAt(pos, ev) {
+  const pulseWay = activeHandles.find(h => { const away = Math.hypot(h.x - pos.x, h.y - pos.y); return h.kind === 'pulse-way' && away <= 22 / pxPerUnit() && away <= Math.hypot(h.end.x - pos.x, h.end.y - pos.y); }); // nearer to the arrow than to the end of the line
+  if (pulseWay) return pulseWay;
   if (drawLayout?.on && ev && ev.pointerType !== 'mouse') return nearestTarget(axisHandles, pos, grabReach(ev)) || nearestTarget(activeHandles, pos, handleReach(ev));
   const tolerance = 8 / pxPerUnit();
   return activeHandles.find(h => Math.hypot(h.x-pos.x, h.y-pos.y) <= tolerance)
@@ -2241,6 +2243,11 @@ listen(cv, 'pointerdown', ev => {
   lastDown = { t: now, x: ev.clientX, y: ev.clientY };
   const candidate = handleAt(pos, ev);
   const hit = candidate && activeHandles.includes(candidate) ? candidate : null;
+  if (hit?.kind === 'pulse-way') {
+    const node = getNode(hit.s); if (!node?.pulses) return;
+    if (node.pulses.reverse) delete node.pulses.reverse; else node.pulses.reverse = true;
+    commit(); refresh(true); return;
+  }
   const axh = !hit && candidate;
   if (axh) {
     if (axh.kind === 'own-axis') {
@@ -5185,7 +5192,7 @@ function pulseTarget() {
 }
 function pulsesState() {
   const s = pulseTarget(), node = s && getNode(s);
-  return node ? { pulses: node.pulses, selection: s, animated: !!S.glyph.animation?.on } : null;
+  return node ? { pulses: node.pulses, selection: s, line: isLine(node), animated: !!S.glyph.animation?.on } : null;
 }
 function setPulses(change) {
   if (!pulseTarget()) return;
@@ -5195,9 +5202,10 @@ function setPulses(change) {
     delete node.pulses;
     if (!hasPulses(S.glyph) && S.glyph.animation && keyframes(S.glyph).list.length < 2) S.glyph = setAnimated(S.glyph, false);
   } else {
-    const { closed, open } = core.evalNode({ ...node, pulses: undefined }), M = parentMatrix(s), right = Math.max(...[...(closed ? [closed] : []), ...open].flatMap(({ bounds: b }) => [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]).map(corner => ap(M, corner).x)), pulses = node.pulses || newPulses(Number.isFinite(right) ? 24 - right : 10);
-    node.pulses = changePulses(pulses, typeof change === 'function' ? change(pulses) : change);
+    const fresh = !node.pulses, oldLine = !fresh && !node.pulses.along && isLine(node), { closed, open } = core.evalNode({ ...node, pulses: undefined }), M = parentMatrix(s), right = Math.max(...[...(closed ? [closed] : []), ...open].flatMap(({ bounds: b }) => [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]).map(corner => ap(M, corner).x)), pulses = node.pulses || newPulses(Number.isFinite(right) ? 24 - right : 10, isLine(node));
+    node.pulses = changePulses(pulses, { ...(oldLine ? { along: true, length: .3 } : {}), ...(typeof change === 'function' ? change(pulses) : change) });
     delete node.pulses.off; S.glyph = setAnimated(S.glyph, true);
+    if (fresh && node.pulses.along) notice('The pulse runs along the line. Play shows it here.');
   }
   commit(); refresh(true);
 }
@@ -5265,6 +5273,18 @@ function renderCopies(parent, px) {
   const pulse = pulsesState(), target = pulse?.selection, pulses = pulse?.pulses;
   if (!target || !pulses || pulses.off) return;
   const pulseNode = getNode(target), pulseBounds = core.rawBounds(pulseNode); if (!pulseBounds) return;
+  if (pulses.along) {
+    if (playing) return;
+    const form = core.form({ ...pulseNode, pulses: undefined }, ancestorsOf(target)), path = form.open[0]; if (!path?.length) return;
+    const reverse = !!pulses.reverse, end = reverse ? path.firstSegment.point : path.lastSegment.point, tangent = path.getTangentAt(reverse ? 0 : path.length); if (!tangent?.length) return;
+    const unit = tangent.normalize(), direction = reverse ? unit.multiply(-1) : unit, tip = end.add(direction.multiply(14 * px)), side = direction.rotate(90).normalize(6 * px);
+    const inset = Math.min(22 * px, S.view.s / 2), lo = S.view.x + inset, hi = S.view.x + S.view.s - inset;
+    tip.x = Math.min(hi, Math.max(lo, tip.x)); tip.y = Math.min(hi, Math.max(lo, tip.y));
+    const back = tip.subtract(direction.multiply(12 * px)), left = back.add(side), right = back.subtract(side);
+    el('path', { d: `M${tip.x} ${tip.y}L${left.x} ${left.y}L${right.x} ${right.y}Z`, fill: 'var(--sel)', stroke: 'var(--sel)', 'stroke-width': px, 'data-pulse-way': 'true', ...NS }, parent);
+    activeHandles.push({ x: tip.x, y: tip.y, kind: 'pulse-way', s: target, end: { x: end.x, y: end.y } });
+    return;
+  }
   const M = parentMatrix(target), from = ap(core.nodeMatrix(pulseNode), { x: pulseBounds[0] + pulseBounds[2] / 2, y: pulseBounds[1] + pulseBounds[3] / 2 }), a = ap(M, from), end = ap(M, { x: from.x + pulses.x, y: from.y + pulses.y });
   // an end beyond the canvas has its handle where the path leaves it
   const reach = Math.min(1, ...['x', 'y'].map(k => { const way = end[k] - a[k]; return way > 0 ? (23.5 - a[k]) / way : way < 0 ? (.5 - a[k]) / way : 1; })), part = reach > 0 ? reach : 1, z = { x: a.x + (end.x - a.x) * part, y: a.y + (end.y - a.y) * part };

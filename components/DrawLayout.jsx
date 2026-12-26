@@ -155,7 +155,7 @@ export function DrawLayout() {
       <button type="button" data-draw="arrayDone">Done</button>
     </div>
     <div className="draw-array" id="drawPulses" role="group" aria-label="Pulses" hidden>
-      <Step value="pulseCount" label="Count" /><Step value="pulseRuns" label="Speed" /><Step value="pulseGrow" label="Growth" />
+      <Step value="pulseCount" label="Count" /><Step value="pulseRuns" label="Speed" /><Step value="pulseGrow" label="Growth" /><Step value="pulseLength" label="Length" />
       <span className="spacer" />
       <button type="button" data-draw="pulsesPlay" id="drawPulsesPlay">Play</button>
       <button type="button" data-draw="pulsesOff">Remove</button>
