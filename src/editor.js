@@ -55,7 +55,7 @@ import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
-import { arrayMatrices, changeArray, newArray, ownCopy, placeArray } from './array.js';
+import { arrayMatrices, changeArray, newArray, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
@@ -735,21 +735,7 @@ function trimAtMirror(s) {
   if (!mirrorLine.trim(node, cut, M)) return false;
   S.anchor = null; S.selectedAnchors = []; return true;
 }
-function translateNode(n, dx, dy) {
-  if(n?.component) n.component.origin = [r4(n.component.origin[0]+dx),r4(n.component.origin[1]+dy)];
-  if (!n) return;
-  if (n.transform && Array.isArray(n.transform.origin)) n.transform.origin = [r4(n.transform.origin[0] + dx), r4(n.transform.origin[1] + dy)];
-  if (symOn(n.symmetry)) { const a = core.axisOf(n.symmetry); n.symmetry.axis = { x: r4(a.x + dx), y: r4(a.y + dy), angle: a.angle }; }
-  if (n.children) { n.children.forEach(c => { placeArray(c, { dx, dy }); translateNode(c, dx, dy); }); return; }
-  switch (n.shape) {
-    case 'rect': case 'triangle': n.x = r4(n.x + dx); n.y = r4(n.y + dy); break;
-    case 'ellipse': case 'circle': case 'polygon': case 'arc': n.cx = r4(n.cx + dx); n.cy = r4(n.cy + dy); break;
-    case 'line': n.x1 = r4(n.x1 + dx); n.y1 = r4(n.y1 + dy); n.x2 = r4(n.x2 + dx); n.y2 = r4(n.y2 + dy); break;
-    case 'polyline': n.pts = n.pts.map(p => [r4(p[0] + dx), r4(p[1] + dy)].concat(p.length > 2 ? [p[2]] : [])); break;
-    case 'pen': n.pts.forEach(q => { q.x = r4(q.x + dx); q.y = r4(q.y + dy); }); break;
-    case 'path': try { n.d = core.translateD(n.d, dx, dy); } catch (e) {} break;
-  }
-}
+const translateNode = (node, dx, dy) => translateRecipe(node, dx, dy, core.translateD, core.axisOf);
 /** move a node by a display-space delta, accounting for transformed ancestors; one shape moves toward or away from
     the middle of its own Around array, several shapes together take that middle along */
 function translateSel(s, dx, dy, together = false) {

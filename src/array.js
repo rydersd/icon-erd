@@ -6,6 +6,29 @@ export const ARRAY_KINDS = ['row', 'grid', 'around', 'mirror'];
 export const MOST = { count: 24, rows: 8, copies: 64 };
 export const ANGLE_STEP = 15, SPACING_STEP = .5;
 const round = v => Math.round(v * 1e4) / 1e4, clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+const number = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
+const box = (x0, y0, x1, y1) => ({ x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1) });
+const joined = (all, next) => !all ? next : !next ? all : box(Math.min(all.x0, next.x0), Math.min(all.y0, next.y0), Math.max(all.x1, next.x1), Math.max(all.y1, next.y1));
+function rawBounds(node) {
+  if (!node) return null;
+  if (node.children) return node.children.reduce((all, child) => joined(all, rawBounds(child)), null);
+  switch (node.shape) {
+    case 'rect': case 'triangle': return box(number(node.x), number(node.y), number(node.x) + number(node.w, 1), number(node.y) + number(node.h, 1));
+    case 'ellipse': return box(number(node.cx, 12) - Math.abs(number(node.rx, 1)), number(node.cy, 12) - Math.abs(number(node.ry, number(node.rx, 1))), number(node.cx, 12) + Math.abs(number(node.rx, 1)), number(node.cy, 12) + Math.abs(number(node.ry, number(node.rx, 1))));
+    case 'circle': case 'polygon': case 'arc': {
+      const radius = Math.abs(number(node.r, node.shape === 'circle' ? 1 : 6));
+      return box(number(node.cx, 12) - radius, number(node.cy, 12) - radius, number(node.cx, 12) + radius, number(node.cy, 12) + radius);
+    }
+    case 'line': return box(number(node.x1), number(node.y1), number(node.x2), number(node.y2));
+    case 'pen': return (node.pts || []).reduce((all, point) => Number.isFinite(point?.x) && Number.isFinite(point?.y) ? joined(all, box(point.x, point.y, point.x, point.y)) : all, null);
+    case 'polyline': return (node.pts || []).reduce((all, point) => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]) ? joined(all, box(point[0], point[1], point[0], point[1])) : all, null);
+    default: return null;
+  }
+}
+/** the middle needed to turn or flip a detached copy without a drawing library */
+export function middleOf(node) {
+  const bounds = rawBounds(node); return bounds && [round((bounds.x0 + bounds.x1) / 2), round((bounds.y0 + bounds.y1) / 2)];
+}
 
 /** one matrix [a, b, c, d, tx, ty] for each place, the original first; null when there is nothing to repeat */
 export function arrayMatrices(array) {
@@ -48,6 +71,24 @@ export function validateArray(array) {
 export function placeArray(node, { dx = 0, dy = 0, scale = 1 }) {
   const a = node?.array; if (!a) return;
   if (a.x != null) a.x = round(a.x * scale + dx); if (a.y != null) a.y = round(a.y * scale + dy); if (a.spacing != null) a.spacing = round(a.spacing * scale);
+}
+/** moves a recipe; only a shape made of SVG path text needs `translateD` */
+export function translateNode(n, dx, dy, translateD, axisOf = symmetry => {
+  const axis = symmetry?.axis || {}; return { x: number(axis.x, 12), y: number(axis.y, 12), angle: number(axis.angle) };
+}) {
+  if(n?.component) n.component.origin = [round(n.component.origin[0]+dx),round(n.component.origin[1]+dy)];
+  if (!n) return;
+  if (n.transform && Array.isArray(n.transform.origin)) n.transform.origin = [round(n.transform.origin[0] + dx), round(n.transform.origin[1] + dy)];
+  if (n.symmetry && (n.symmetry.mirror || (n.symmetry.rotate || 1) > 1)) { const a = axisOf(n.symmetry); n.symmetry.axis = { x: round(a.x + dx), y: round(a.y + dy), angle: a.angle }; }
+  if (n.children) { n.children.forEach(c => { placeArray(c, { dx, dy }); translateNode(c, dx, dy, translateD, axisOf); }); return; }
+  switch (n.shape) {
+    case 'rect': case 'triangle': n.x = round(n.x + dx); n.y = round(n.y + dy); break;
+    case 'ellipse': case 'circle': case 'polygon': case 'arc': n.cx = round(n.cx + dx); n.cy = round(n.cy + dy); break;
+    case 'line': n.x1 = round(n.x1 + dx); n.y1 = round(n.y1 + dy); n.x2 = round(n.x2 + dx); n.y2 = round(n.y2 + dy); break;
+    case 'polyline': n.pts = n.pts.map(p => [round(p[0] + dx), round(p[1] + dy)].concat(p.length > 2 ? [p[2]] : [])); break;
+    case 'pen': n.pts.forEach(q => { q.x = round(q.x + dx); q.y = round(q.y + dy); }); break;
+    case 'path': try { n.d = translateD(n.d, dx, dy); } catch (e) {} break;
+  }
 }
 /**
  * One copy as a shape of its own: the same recipe moved, turned or flipped to where the copy was. `middle` is what the node

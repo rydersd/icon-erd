@@ -1,6 +1,8 @@
 // The shapes between two keyframes. Parts are paired by layer id. A part whose two drawings have the same make-up moves;
 // any other part keeps its first drawing until the next keyframe.
-// Self-contained: the easing and the matching of points are here, with no library behind them.
+// The easing and point matching are here; Array copies reuse their recipe helpers.
+import { arrayMatrices, middleOf, ownCopy, translateNode } from './array.js';
+import { OPERAND_KEYS, isUnion } from './boolean-ops.js';
 
 /** how far along the way (0 to 1) at each moment between two keyframes */
 export const EASES = {
@@ -53,20 +55,52 @@ const MAKEUP = new Set(['shape', 'op', 'kind', 'axis', 'closed', 'paint', 'pts',
 const WHOLE = new Set(['count', 'rows', 'columns', 'sides', 'points']), FIXED = new Set(['roundingAnchors', 'component']);
 const START = { in: () => [0, 0], out: () => [0, 0], rotate: () => 0, scaleX: () => 1, scaleY: () => 1, opacity: () => 1, transform: ({ origin }) => ({ rotate: 0, scaleX: 1, scaleY: 1, ...(origin ? { origin } : {}) }) };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function needsPivot(node) {
+  const transform = node.transform;
+  return !transform?.origin && (!!transform?.rotate || transform?.scaleX != null && transform.scaleX !== 1 || transform?.scaleY != null && transform.scaleY !== 1);
+}
+/** SVG path text has no halfway, so its copies are not worth taking apart */
+const hasPathText = node => node.children ? node.children.some(hasPathText) : node.shape === 'path';
+/** a node with an Array as the shapes that Detach makes of it; null when that takes more than the recipe */
+function expandedNode(node, parent) {
+  const places = arrayMatrices(node?.array); if (!places) return [node]; if (hasPathText(node)) return null;
+  const turns = ['around', 'mirror'].includes(node.array.kind), middle = middleOf(node);
+  if (turns && (!middle || needsPivot(node))) return null;
+  const own = structuredClone(node); delete own.array;
+  const copies = places.slice(1).map(place => ownCopy(node, place, middle || [0, 0], translateNode));
+  if (parent && isUnion(parent)) return [own, ...copies];
+  const whole = { op: 'union', ...(node.name && parent ? { name: node.name } : {}), children: [own, ...copies] };
+  for (const key of OPERAND_KEYS) { if (node[key] != null) whole[key] = node[key]; for (const part of whole.children) delete part[key]; }
+  return [whole];
+}
+function expandedChildren(children, parent) {
+  let changed = false; const out = [];
+  for (const node of children) {
+    const parts = expandedNode(node, parent); if (!parts) return null;
+    changed ||= parts.length !== 1 || parts[0] !== node; out.push(...parts);
+  }
+  return changed ? out : null;
+}
 
-function blend(a, b, t, key) {
+function blend(a, b, t, key, parentA, parentB) {
   if (FIXED.has(key)) return a;
   if (a === undefined && b !== undefined && START[key]) a = START[key](b);
   if (b === undefined && a !== undefined && START[key]) b = START[key](a);
   if (typeof a === 'number' && typeof b === 'number') return WHOLE.has(key) ? Math.round(a + (b - a) * t) : a + (b - a) * t;
   if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return MAKEUP.has(key) ? NO : a;
-    const out = a.map((value, index) => blend(value, b[index], t)); return out.includes(NO) ? NO : out;
+    if (a.length === b.length) {
+      const out = a.map((value, index) => blend(value, b[index], t)); if (!out.includes(NO)) return out;
+    }
+    if (key === 'children') {
+      const from = expandedChildren(a, parentA), to = expandedChildren(b, parentB);
+      if (from || to) return blend(from || a, to || b, t, key, parentA, parentB);
+    }
+    return MAKEUP.has(key) ? NO : a;
   }
   if (plain(a) && plain(b)) {
     if (a.pts?.length && b.pts?.length && !a.closed === !b.closed) { if (a.pts.length < b.pts.length) a = filled(a, b.pts); else if (b.pts.length < a.pts.length) b = filled(b, a.pts); }
     const out = {};
-    for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) { const value = blend(a[name], b[name], t, name); if (value === NO) return NO; if (value !== undefined) out[name] = value; }
+    for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) { const value = blend(a[name], b[name], t, name, a, b); if (value === NO) return NO; if (value !== undefined) out[name] = value; }
     return out;
   }
   return MAKEUP.has(key) && (a || null) !== (b || null) ? NO : a;
