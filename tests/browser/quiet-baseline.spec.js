@@ -9,11 +9,11 @@ const REACHABLE = ['#drawingMode','#exportSize','#revertBtn','#undoBtn','#redoBt
   '[data-tool="select"]','[data-tool="direct"]','[data-tool="pen"]','[data-hmode="shape"]','[data-hmode="transform"]','[data-snap="0.1"]','[data-snap="0.3"]','[data-snap="0.5"]','[data-snap="0"]','[data-mirror="x"]','[data-mirror="y"]','[data-rot="1"]','[data-rot="2"]','[data-rot="4"]','[data-rot="6"]','[data-rot="8"]','[data-rot="12"]','[data-cap="round"]','[data-cap="butt"]','[data-cap="square"]','[data-join="round"]','[data-join="miter"]','[data-join="bevel"]','[data-cleanup-tolerance="0.03"]','[data-cleanup-tolerance="0.1"]','[data-cleanup-tolerance="0.25"]','[data-cleanup-tolerance="0.5"]','[data-cleanup-tolerance="1"]','[data-cleanup-tolerance="5"]','[data-theme-choice="light"]','[data-theme-choice="dark"]'];
 // Excluded on purpose: #useLibraryEndRounding (shown only for a layer with its own end radius), controls inside dialogs and floating menus, and rows generated into #lib, #tree, #insp, #appIconStudio.
 
-test('first screen shows 61 controls, the eight variant tiles and the Animated switch', async ({ page }) => {
+test('first screen shows 62 controls, the eight variant tiles and the Animated switch', async ({ page }) => {
   await boot(page);
   const count = await page.evaluate(`[...document.querySelectorAll('button,input,select,textarea')].filter(${strictVisible}).length`);
   console.log(`visible controls at load: ${count}`);
-  expect(count).toBe(61 + 8 + 1); // two of them put the sidebars away, one links a tokens file
+  expect(count).toBe(62 + 8 + 1); // two of them put the sidebars away, one links a tokens file, one opens the draw layout
 });
 
 test('canvas is at least 560 px wide', async ({ page }) => {
