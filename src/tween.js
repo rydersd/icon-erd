@@ -55,6 +55,8 @@ const MAKEUP = new Set(['shape', 'op', 'kind', 'axis', 'closed', 'paint', 'pts',
 const WHOLE = new Set(['count', 'rows', 'columns', 'sides', 'points']), FIXED = new Set(['roundingAnchors', 'component']);
 const START = { in: () => [0, 0], out: () => [0, 0], rotate: () => 0, scaleX: () => 1, scaleY: () => 1, opacity: () => 1, transform: ({ origin }) => ({ rotate: 0, scaleX: 1, scaleY: 1, ...(origin ? { origin } : {}) }) };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const hex = value => typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? `#${value.slice(1).split('').map((part, index, parts) => parts.length === 3 ? part + part : part).join('')}`.toLowerCase() : null;
+const mixHex = (a, b, t) => `#${[0, 2, 4].map(at => Math.round(parseInt(a.slice(at + 1, at + 3), 16) + (parseInt(b.slice(at + 1, at + 3), 16) - parseInt(a.slice(at + 1, at + 3), 16)) * t).toString(16).padStart(2, '0')).join('')}`;
 function needsPivot(node) {
   const transform = node.transform;
   return !transform?.origin && (!!transform?.rotate || transform?.scaleX != null && transform.scaleX !== 1 || transform?.scaleY != null && transform.scaleY !== 1);
@@ -84,6 +86,12 @@ function expandedChildren(children, parent) {
 
 function blend(a, b, t, key, parentA, parentB) {
   if (FIXED.has(key)) return a;
+  if (['color', 'strokeColor', 'fillColor'].includes(key)) {
+    const from = hex(a), to = hex(b);
+    if (from && to) return mixHex(from, to, t);
+  }
+  if (key === 'colorToken' && (a !== b || hex(parentA?.color) !== hex(parentB?.color))) return undefined;
+  if (key === 'fillToken' && (a !== b || hex(parentA?.fillColor) !== hex(parentB?.fillColor))) return undefined;
   if (a === undefined && b !== undefined && START[key]) a = START[key](b);
   if (b === undefined && a !== undefined && START[key]) b = START[key](a);
   if (typeof a === 'number' && typeof b === 'number') return WHOLE.has(key) ? Math.round(a + (b - a) * t) : a + (b - a) * t;

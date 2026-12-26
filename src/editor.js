@@ -49,7 +49,7 @@ import {generateSolid,reviewSolid,solidName,sourceSignature} from './solid-varia
 import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
-import { applyTokenColors, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
+import { applyTokenColors, colorTokenNames, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
 import { clearOwn, cornerLook, cutBack, endLook, exceptionsOf, iconCorner, iconEnds, joinOf, setIconCorner, setIconEnds, setOwn } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
@@ -5196,10 +5196,30 @@ function setThickness(weight, live) {
     return true;
   }, live);
 }
+/** the one color shown by the selected objects, or Mixed when they do not agree */
+function selectedColor() {
+  if (!pickedLayer()) return null;
+  const values = [...targetObjects().keys()].map(layer => ({ token: layer.colorToken, color: layer.color }));
+  const first = values[0], mixed = values.some(value => value.token !== first.token || value.color !== first.color);
+  return { ...first, mixed, names: colorTokenNames([...Object.keys(libraryColors().colors), ...values.map(value => value.token).filter(Boolean)]) };
+}
+/** one color for the selected objects; live picker updates wait for its change event to make one undo step */
+function setColor(choice, live = false) {
+  changeObjects((layer, items) => {
+    const same = layer.colorToken === choice.token && layer.color === choice.color;
+    if (same) return false;
+    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) {
+      if (choice.token) { own.colorToken = choice.token; own.color = choice.color; }
+      else if (choice.color) { delete own.colorToken; own.color = choice.color; }
+      else { delete own.colorToken; delete own.color; }
+    }
+    return true;
+  }, live);
+}
 /** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
   const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
-  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.color && !layer.colorToken && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
   addLayer(false); return S.glyph.layers.at(-1).id;
 }
 /** objects as selections; an object of a plain group brings the whole group */
@@ -5532,6 +5552,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
   fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
   remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: setThickness, thicknessSet: () => { commit(); refresh(true); },
+  color: selectedColor, colors: () => ({ colors: libraryColors().colors, names: colorTokenNames(Object.keys(libraryColors().colors)) }), setColor, colorSet: () => { commit(); refresh(true); },
   selection: () => pickedLayer() ? { weight: [...targetObjects().keys()].map(layerWeight).find(weight => weight != null) ?? null, icon: strokeWeight(S.glyph) } : null,
   preview: size => previewSVG(size, 'draw'),
 } });

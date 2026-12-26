@@ -147,3 +147,10 @@ test('an Array and a different number of shapes still switch, and two Arrays sti
   const uneven = pair(shapes(dash(4, { array: row })), shapes(dash(8), dash(11))); assert.deepEqual(switches(uneven), [true, true]); assert.equal(kids(inbetween(uneven, .25)).length, 1);
   const arrays = pair(shapes(dash(4, { array: row })), shapes(dash(8, { array: { ...row, spacing: 5 } }))); assert.deepEqual(switches(arrays), [false, false]); assert.equal(kids(inbetween(arrays, .25))[0].array.spacing, 4);
 });
+
+test('a color moves between keyframes, and a token gives way to the color in between', () => {
+  const tinted = (color, more = {}) => icon({ layers: [{ ...layer('wave', line(10)), color, ...more }] }), glyph = pair(tinted('#000000', { colorToken: 'icon.dark' }), tinted('#ffffff')), half = inbetween(glyph, .25).layers[0];
+  assert.equal(half.color, '#808080'); assert.equal(half.colorToken, undefined); assert.equal(inbetween(glyph, 0).layers[0].colorToken, 'icon.dark'); assert.deepEqual(switches(glyph), [false, false]);
+  const same = pair(tinted('#336699', { colorToken: 'icon.a' }), tinted('#336699', { colorToken: 'icon.a' })); assert.equal(inbetween(same, .25).layers[0].colorToken, 'icon.a'); const short = pair(tinted('#000'), tinted('#fff')); assert.equal(inbetween(short, .25).layers[0].color, '#808080');
+  const from = pair(tinted(undefined), tinted('#ff0000')); assert.equal(inbetween(from, .25).layers[0].color, undefined, 'the default color has no value to start from, so it changes at the keyframe');
+});

@@ -119,6 +119,7 @@ export function DrawLayout() {
         </div>
         <button type="button" data-draw="align" aria-expanded="false" aria-controls="drawAlign"><Icon name="align" /><span>Align</span></button>
         <Slider name="weight" label="Thickness" />
+        <button type="button" data-draw="color" aria-expanded="false" aria-controls="drawColors"><i aria-hidden="true" /><span id="drawColorName" /></button>
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>
@@ -160,6 +161,14 @@ export function DrawLayout() {
       <span id="drawAlignNote" aria-live="polite" />
       <span className="spacer" />
       <button type="button" data-draw="alignDone">Done</button>
+    </div>
+    <div className="draw-array" id="drawColors" role="group" aria-label="Color options" hidden>
+      <button type="button" data-color="automatic" aria-pressed="false">Automatic</button>
+      <div data-colors />
+      <label className="draw-color-custom"><input type="color" aria-label="Custom" />Custom</label>
+      <span id="drawColorNote" aria-live="polite" />
+      <span className="spacer" />
+      <button type="button" data-draw="colorDone">Done</button>
     </div>
     <div className="draw-array" id="drawMirror" role="group" aria-label="Mirror options" hidden>
       <span id="drawMirrorOf">Whole icon</span>

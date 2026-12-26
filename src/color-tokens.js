@@ -46,6 +46,13 @@ export function colorTokens(document) {
   const result = { colors, skipped }; read.set(document, result); return result;
 }
 
+/** readable names for tokens: the last word, or the whole name where two would read the same */
+export function colorTokenNames(names) {
+  const words = name => name.replace(/\./g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  const last = name => words(name.split('.').at(-1)), all = [...new Set(names)], shared = name => all.filter(other => last(other) === last(name)).length > 1;
+  return Object.fromEntries(all.map(name => [name, shared(name) ? words(name) : last(name)]));
+}
+
 /** `color.icon.primaryHover` is `--color-icon-primary-hover` in the exported SVG */
 export function cssTokenName(name) {
   const words = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[^a-z0-9_]+/g, '-').replace(/^-+|-+$/g, '');
@@ -70,6 +77,12 @@ export function applyTokenColors(glyph, colors) {
   const next = structuredClone(glyph);
   for (const [owner, key, token] of stale(next)) owner[key] = colors[owner[token]];
   return next;
+}
+
+/** the color a layer is seen in, with its token, for a shape that is made from it: a fill can have a color of its own */
+export function shownColor(layer) {
+  const [color, token] = layer.paint === 'fill' && layer.fillColor ? [layer.fillColor, layer.fillToken] : [layer.color, layer.colorToken];
+  return { ...(color ? { color } : {}), ...(token ? { colorToken: token } : {}) };
 }
 
 /** names the icons use that the tokens do not have */
