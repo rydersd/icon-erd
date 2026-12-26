@@ -56,7 +56,9 @@ import { pathEnclosedBy } from './selection-region.js';
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, setShortcut, shortcutFromEvent } from './shortcuts.js';
 import { inspectGeometry } from './geometry-inspection.js';
 import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
-import { arrayMatrices, changeArray, newArray, roomySpacing, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
+import { arrayMatrices, changeArray, hasArray, newArray, roomySpacing, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
+import { linkCopies } from './link-copies.js';
+import { evenWave, isWave } from './even-wave.js';
 import { changePulses, hasPulses, newPulses, pulsesAt, pulsing } from './pulses.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
@@ -67,7 +69,7 @@ import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
-import { addFrame, inbetween, keyframes, moveFrame, removeFrame, samePulses, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
+import { MOST_FRAMES, addFrame, inbetween, keyframes, moveFrame, removeFrame, samePulses, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
 import { createAppSync } from './app-sync.js';
 import { createIconSheet } from './icon-sheet.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
@@ -584,6 +586,7 @@ function pruneSel() {
   S.anchor = null; S.selectedAnchors = [];
 }
 function status(msg, err) { const el = $('status'); el.textContent = msg || ''; el.className = 'status'; if (err) { if (drawLayout?.on) void el.offsetWidth; el.className = 'status err'; } } // the read starts the draw layout's timed notice again
+function notice(msg) { status(msg, !!drawLayout?.on); }
 
 // ---------- load ----------
 function loadGlyph(i) {
@@ -4517,16 +4520,16 @@ function flattenMirror() {
 }
 const flattenTargets = () => arrayTargets().filter(s => canFlatten(getNode(s)));
 function flattenNodes(nodes) {
-  finishPen(); const made = [];
+  finishPen(); const made = []; let separate = 0;
   for (const node of nodes) {
     const s = locate(S.glyph, node); if (!s) continue; for (const own of ancestorsOf(s)) pinOrigin(own, core.rawBounds);
     if (itemMirror(node) && S.glyph.symmetry?.mirror) keepOut(node);
-    const layer = layerOf(s), parent = s.p.length ? getParent(s) : null, inList = !parent || parent === layer.node && listsItems(layer), { nodes: pieces, loops } = flattener.flat(node, !inList); if (!pieces.length) continue;
+    const copies = hasArray(node) && node.array.kind !== 'mirror' ? node.array.kind === 'grid' ? node.array.count * (node.array.rows || 1) : node.array.count : 0, layer = layerOf(s), parent = s.p.length ? getParent(s) : null, inList = !parent || parent === layer.node && listsItems(layer), { nodes: pieces, loops } = flattener.flat(node, !inList); if (!pieces.length) continue;
     if (parent) parent.children.splice(s.p.at(-1), 1, ...pieces); else layer.node = { op: 'union', children: pieces };
-    if (inList) flattener.separate(S.glyph, layer, loops); made.push(...pieces);
+    if (inList) { flattener.separate(S.glyph, layer, loops); separate += copies; } made.push(...pieces);
   }
   if (!made.length) return;
-  S.sel = made.map(node => locate(S.glyph, node)).filter(Boolean); S.iso = null; S.anchor = null; S.selectedAnchors = []; commit(); refresh(true); status('Flattened to plain paths.');
+  S.sel = made.map(node => locate(S.glyph, node)).filter(Boolean); S.iso = null; S.anchor = null; S.selectedAnchors = []; commit(); refresh(true); notice(separate ? `Array flattened. ${separate} separate shapes.` : 'Flattened to plain paths.');
 }
 const flattenSelection = () => flattenNodes(flattenTargets().map(getNode));
 function symmetryTarget() {
@@ -5116,6 +5119,18 @@ function alignSelection(way, options) {
   });
   commit(); refresh(true); return true;
 }
+/** the shapes that are selected, whole or by their points or edges; a layer stands for its shapes */
+function chosenShapes() {
+  const own = S.selectedAnchors.length ? S.selectedAnchors : chosenEdges(), chosen = own.length ? own.map(({ selection }) => selection) : S.sel.flatMap(s => s.p !== null ? [s] : itemsOf(layerOf(s)).map((_, i) => ({ l: s.l, p: listsItems(layerOf(s)) ? [i] : [] })));
+  return chosen.filter((s, i) => getNodeOrNull(s) && chosen.findIndex(other => same(other, s)) === i);
+}
+const waveTargets = () => chosenShapes().filter(s => isWave(getNode(s), fullMatrix(s)));
+/** evens out every selected wave, each by itself, as one undo step */
+function evenWaves() {
+  const targets = waveTargets(); if (!targets.length) return false;
+  let changed = false; for (const s of targets) { const node = getNode(s); for (const own of [...ancestorsOf(s), node]) pinOrigin(own, core.rawBounds); if (evenWave(node, fullMatrix(s))) changed = true; }
+  if (changed) { commit(); refresh(true); } return changed;
+}
 /** the nodes an array is on: the selected shapes, or the group around one that has an array already */
 function arrayTargets() {
   const out = [];
@@ -5146,6 +5161,21 @@ function setArray(change) {
     if (change) delete node.array.off;
   }
   commit(); refresh(true);
+}
+function linkSelections() {
+  const out = chosenShapes();
+  if (out.length < 2 || out.some(s => layerOf(s).visible === false || getNode(s).hidden)) return null;
+  const parent = getParent(out[0]) || layerOf(out[0]).node; if (!parent?.children || out.some(s => (getParent(s) || layerOf(s).node) !== parent)) return null;
+  return { parent, selections: out, nodes: out.map(getNode) };
+}
+/** Array on separate shapes that are alike and stand in a row makes them one again; on anything else it is a new Array */
+function startArray() {
+  const selected = linkSelections(), linked = selected && linkCopies(selected.nodes); if (!linked) { setArray({}); return; }
+  const { parent, nodes } = selected, original = nodes[linked.from];
+  for (const s of selected.selections) for (const own of ancestorsOf(s)) pinOrigin(own, core.rawBounds);
+  parent.children = parent.children.filter(node => node === original || !nodes.includes(node));
+  S.sel = [locate(S.glyph, original)]; S.iso = null; S.anchor = null; S.selectedAnchors = []; setArray(linked.array);
+  notice(`Linked again: ${linked.array.count} copies of ${original.name || 'the shape'}.${linked.same ? '' : ' The others were replaced.'}`);
 }
 /** Pulses belong to one selected shape or group; their path is in the space of its parent. */
 function pulseTarget() {
@@ -5452,7 +5482,8 @@ function setModifierOff(modifier, off) {
 }
 const layerActions = {
   chip: chipState, setChip: changeChip,
-  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, pulses: pulsesState, setPulses, pulsePlaying: () => !!playing, pulsePlay: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); }, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, detach: detachCopies,
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, startArray, pulses: pulsesState, setPulses, pulsePlaying: () => !!playing, pulsePlay: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); }, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, detach: detachCopies,
+  flattenTitle: () => { const node = flattenTargets().map(getNode).find(node => hasArray(node) && node.array.kind !== 'mirror'); if (!node) return 'Turn it into plain paths'; const count = node.array.kind === 'grid' ? node.array.count * (node.array.rows || 1) : node.array.count; return `Turns the ${count} copies into separate shapes`; },
   setIconMirror, setOwnMirrorWay, setMirrorCut, mirrorState, mirrorLabel, mirrorSelection: () => mirrorTargets().length > 0, tapMirror, selectionKey: () => JSON.stringify(S.sel), mirrorJoints, mergeAtMirror, mirrorOff, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
   mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
   rounding, mirrorReachFirst: () => { const layer = S.glyph.layers.find(layer => layer.symmetry !== false); return (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2; },
@@ -5555,9 +5586,16 @@ keyframeStrip = createKeyframeStrip({ root, listen, api: {
   },
   animate: on => { stopPlaying(); changeKeyframes(glyph => setAnimated(glyph, on)); },
   show: index => { stopPlaying(); changeKeyframes(glyph => showFrame(glyph, index)); },
-  add: () => { stopPlaying(); changeKeyframes(addFrame); },
-  remove: () => { stopPlaying(); changeKeyframes(removeFrame); },
+  add: index => { stopPlaying(); changeKeyframes(glyph => addFrame(glyph, index)); },
+  remove: index => { stopPlaying(); changeKeyframes(glyph => removeFrame(glyph, index)); },
   move: (from, to) => { stopPlaying(); changeKeyframes(glyph => moveFrame(glyph, from, to)); },
+  offer(index, x, y, from) {
+    const state = keyframes(S.glyph); if (!state?.list[index]) return;
+    iconSheet.offer({ title: `Keyframe ${index + 1}`, label: 'Keyframe actions', x, y, from, items: [
+      { label: 'Duplicate', detail: 'Adds a copy after this one', disabled: state.list.length >= MOST_FRAMES, run: () => { stopPlaying(); changeKeyframes(glyph => addFrame(glyph, index)); keyframeStrip.row.querySelector(`[data-keyframe="${index + 1}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } },
+      { label: 'Delete', danger: true, disabled: state.list.length < 2, run: () => { stopPlaying(); changeKeyframes(glyph => removeFrame(glyph, index)); } },
+    ] });
+  },
   timing(change) { if (!variantsReady()) return; S.glyph = setTiming(S.glyph, change); commit(); refresh(false); },
   play: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); },
 } });
@@ -5634,7 +5672,7 @@ iconSheet = createIconSheet({ root, listen, api: {
 } });
 drawLayout = createDrawLayout({ root, S, listen, api: {
   holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
-  level: () => ({ objects: 'object', edges: 'edge', anchors: 'anchor' })[areaOf], ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
+  level: () => ({ objects: 'object', edges: 'edge', anchors: 'anchor' })[areaOf], ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, wave: { count: () => waveTargets().length, run: evenWaves }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();

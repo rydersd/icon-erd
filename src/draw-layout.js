@@ -81,10 +81,12 @@ export function createDrawLayout({ root, S, listen, api }) {
   const alignStrip = $('drawAlign'), aligning = { pixel: false, distribute: false, together: false, ...stored('gw-draw-align', {}) }; if (aligning.together) aligning.distribute = false; let alignOpen = false;
   function syncAlign() {
     const count = api.align.count(); if (!count) alignOpen = false; alignStrip.hidden = !alignOpen; button('align').setAttribute('aria-expanded', String(alignOpen)); if (!alignOpen) return false;
+    button('evenOut').hidden = !api.wave.count();
     const few = aligning.distribute && count < 3; for (const way of alignStrip.querySelectorAll('[data-align]')) way.disabled = few; for (const option of alignStrip.querySelectorAll('[data-align-option]')) option.checked = !!aligning[option.dataset.alignOption];
     $('drawAlignNote').textContent = few ? 'Select three or more to distribute.' : aligning.together && count > 1 ? 'Moves as one, to the icon.' : count === 1 ? 'One alone aligns to the icon.' : ''; return true;
   }
   for (const way of alignStrip.querySelectorAll('[data-align]')) listen(way, 'click', () => { list.close(false); api.align.run(way.dataset.align, aligning); });
+  listen(button('evenOut'), 'click', () => { list.close(false); api.wave.run(); syncAlign(); });
   for (const option of alignStrip.querySelectorAll('[data-align-option]')) listen(option, 'change', () => { const key = option.dataset.alignOption; aligning[key] = option.checked; if (option.checked && key === 'together') aligning.distribute = false; if (option.checked && key === 'distribute') aligning.together = false; store('gw-draw-align', JSON.stringify(aligning)); syncAlign(); });
 
   /** The Mirror strip follows the selection; without one it belongs to the whole icon. */
@@ -185,7 +187,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     mirrorCut: () => api.setMirrorCut(button('mirrorCut').getAttribute('aria-pressed') !== 'true'), mirrorDetach: () => api.detach(), mirrorDone: () => openMirror(false), mirrorMerge: () => api.mergeAtMirror(button('mirrorMerge').getAttribute('aria-pressed') !== 'true', mirrorOpen), mirrorStraight: () => { api.straightenMirror(mirrorOpen); api.arrayView(); }, mirrorFlatten: () => { if (mirrorOpen === 'icon') api.flattenMirror(); else api.flatten(); openMirror(false); }, flatten: api.flatten,
     newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); },
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
-    array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; if (!api.array()?.array || api.array()?.array?.kind === 'mirror') api.setArray({}); else if (api.array().array.off) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
+    array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; if (!api.array()?.array || api.array()?.array?.kind === 'mirror') api.startArray(); else if (api.array().array.off) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     pulses: () => { if (pulsesOpen) { closePulses(); return; } closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = alignOpen = false; const state = api.pulses(); if (!state?.pulses || state.pulses.off || !state.animated) api.setPulses({}); else api.arrayView(); syncArray(); }, pulsesOff: () => { closePulses(); api.setPulses(null); }, pulsesDone: () => closePulses(), pulsesPlay: () => { api.pulsePlay(); syncPulses(); },
     color: () => { colorOpen = !colorOpen; if (colorOpen) { arrayOpen = mirrorOpen = alignOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, colorDone: () => { colorOpen = false; syncArray(); api.arrayView(); },
     delete: api.remove, align: () => { alignOpen = !alignOpen; if (alignOpen) { arrayOpen = mirrorOpen = colorOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, alignDone: () => { alignOpen = false; syncArray(); api.arrayView(); },
@@ -248,7 +250,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     },
     previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
     /** the selection or the shapes changed */
-    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('flatten').hidden = !api.canFlatten();
+    layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('flatten').hidden = !api.canFlatten(); button('flatten').title = api.flattenTitle();
       const { own, exceptions } = api.rounding.state(), corner = button('corner'), name = own?.corner ? 'Corner rounding' : 'Line end'; corner.hidden = !own?.corner && !own?.end; corner.setAttribute('aria-expanded', String(corners.open === 'own')); corner.querySelector('span').textContent = name; corner.toggleAttribute('data-own', !!(own?.corner?.own || own?.end?.own));
       $('drawExceptions').textContent = exceptions || ''; button('corners').setAttribute('aria-label', exceptions ? `Corners, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}` : 'Corners');
     },

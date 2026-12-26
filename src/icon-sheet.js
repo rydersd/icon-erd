@@ -33,14 +33,17 @@ export function createIconSheet({ root, listen, api }) {
 
   return {
     get open() { return !sheet.hidden; }, close, rename, create: api.create,
-    show(icon, x, y, from = null) {
-      swallow = true; // lifting the finger that held may click what is now under it
-      name = icon; opener = from; title.textContent = icon; form.hidden = true; items.replaceChildren(); const { copied, copyable, drawn, removable } = api.about(icon);
-      add('Copy', () => api.copy(icon), { disabled: !copyable, detail: copyable ? '' : 'Nothing is drawn here yet' });
-      add(copied ? `Paste “${copied.name}”` : 'Paste', () => api.paste(icon), { disabled: !copied, detail: !copied ? 'Copy an icon first' : drawn && copied.drawing ? 'The drawing here moves to a variant' : '' });
-      add('Duplicate', () => rename(api.create({ like: icon })));
-      add('Rename', () => rename(icon)); if (removable) add('Delete', () => api.remove(icon), { danger: true });
+    offer({ title: heading, label, items: offered, x, y, from = null }) {
+      swallow = true; opener = from; title.textContent = heading; sheet.setAttribute('aria-label', label); form.hidden = true; items.replaceChildren();
+      for (const item of offered) add(item.label, item.run, item);
       place(x, y); sheet.focus({ preventScroll: true });
+    },
+    show(icon, x, y, from = null) {
+      name = icon; const { copied, copyable, drawn, removable } = api.about(icon), offered = [
+        { label: 'Copy', run: () => api.copy(icon), disabled: !copyable, detail: copyable ? '' : 'Nothing is drawn here yet' },
+        { label: copied ? `Paste “${copied.name}”` : 'Paste', run: () => api.paste(icon), disabled: !copied, detail: !copied ? 'Copy an icon first' : drawn && copied.drawing ? 'The drawing here moves to a variant' : '' },
+        { label: 'Duplicate', run: () => rename(api.create({ like: icon })) }, { label: 'Rename', run: () => rename(icon) },
+      ]; if (removable) offered.push({ label: 'Delete', run: () => api.remove(icon), danger: true }); this.offer({ title: icon, label: 'Icon actions', items: offered, x, y, from });
     },
   };
 }

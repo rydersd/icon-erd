@@ -4,7 +4,7 @@ import { clone, drawingById, drawingOf, iconOf, keep, keepRead } from './drawing
 import { between, EASES } from './tween.js';
 
 export const REPEATS = ['loop', 'back', 'once'];
-const MOST = 60, SECONDS = [0.1, 20];
+export const MOST_FRAMES = 60; const SECONDS = [0.1, 20];
 const frameOf = glyph => { const { animation, ...drawing } = drawingOf(glyph); return drawing; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const within = seconds => Math.round(Math.min(SECONDS[1], Math.max(SECONDS[0], seconds)) * 100) / 100;
@@ -35,13 +35,13 @@ export function setAnimated(glyph, on) {
 export function showFrame(glyph, at) {
   const now = settled(glyph); return at === now.at || !(at in now.frames) ? glyph : onCanvas(glyph, { ...now, at });
 }
-export function addFrame(glyph) {
-  const now = settled(glyph); if (now.frames.length >= MOST) return glyph;
-  return { ...glyph, animation: { ...now, at: now.at + 1, frames: now.frames.toSpliced(now.at + 1, 0, now.frames[now.at]) } };
+export function addFrame(glyph, index = keyframes(glyph)?.at) {
+  const now = settled(glyph); if (!(index in now.frames) || now.frames.length >= MOST_FRAMES) return glyph;
+  const frames = now.frames.toSpliced(index + 1, 0, now.frames[index]); return onCanvas(glyph, { ...now, at: index + 1, frames });
 }
-export function removeFrame(glyph) {
-  const now = settled(glyph); if (now.frames.length < 2) return glyph;
-  const frames = now.frames.toSpliced(now.at, 1); return onCanvas(glyph, { ...now, frames, at: Math.min(now.at, frames.length - 1) });
+export function removeFrame(glyph, index = keyframes(glyph)?.at) {
+  const now = settled(glyph); if (!(index in now.frames) || now.frames.length < 2) return glyph;
+  const frames = now.frames.toSpliced(index, 1), at = now.at - +(index < now.at); return index === now.at ? onCanvas(glyph, { ...now, frames, at: Math.min(at, frames.length - 1) }) : { ...glyph, animation: { ...now, frames, at } };
 }
 export function moveFrame(glyph, from, to) {
   const now = settled(glyph), order = now.frames.map((id, index) => index); if (from === to || !(from in order) || !(to in order)) return glyph;
@@ -107,7 +107,7 @@ export function withKeyframes(drawing) {
 /** from a file or a journal: `check` validates each drawing; `glyph` itself is checked already */
 export function readAnimation(glyph, check) {
   const input = glyph.animation, fail = detail => { throw new Error(`${glyph.name}: invalid keyframes${detail ? ` (${detail})` : ''}`); };
-  if (!input || typeof input !== 'object' || !Array.isArray(input.frames) || !input.frames.length || input.frames.length > MOST) fail();
+  if (!input || typeof input !== 'object' || !Array.isArray(input.frames) || !input.frames.length || input.frames.length > MOST_FRAMES) fail();
   const checked = drawing => frameOf(check({ ...drawing, name: glyph.name, variants: undefined, animation: undefined }));
   const shown = Number.isInteger(input.at) && input.at in input.frames ? input.at : 0, frames = []; let at = 0;
   input.frames.forEach((entry, index) => {

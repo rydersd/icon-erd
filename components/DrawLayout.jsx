@@ -168,6 +168,7 @@ export function DrawLayout() {
       <label className="draw-tenth"><input type="checkbox" data-align-option="together" /> Keep together</label>
       <label className="draw-tenth"><input type="checkbox" data-align-option="pixel" /> Snap to pixel</label>
       <label className="draw-tenth"><input type="checkbox" data-align-option="distribute" /> Distribute</label>
+      <button type="button" data-draw="evenOut" title="Same gap and same height for every wave" hidden>Even out</button>
       <span id="drawAlignNote" aria-live="polite" />
       <span className="spacer" />
       <button type="button" data-draw="alignDone">Done</button>
