@@ -24,7 +24,7 @@ const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</
 
 export function createDrawLayers({ root, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set(), openModifiers = new WeakSet(), openModifierGroups = new Set();
-  let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null; // naming: { key, row, input, pressed }
+  let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null, reviewing = false; // naming: { key, row, input, pressed }
   let slide = null, opened = null, swallow = false, stale = false; // opened: the row that shows its actions; swallow: the click that ends a slide or closes one is not a tap
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
   const modifierOpen = row => row.id ? openModifierGroups.has(row.id) : openModifiers.has(row.node);
@@ -65,8 +65,22 @@ export function createDrawLayers({ root, listen, api }) {
     const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
     el.append(main, visible); return el;
   }
+  function reviewElement(item) {
+    const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name;
+    const thumb = document.createElement('i'); thumb.className = 'draw-thumb'; if (row) thumb.innerHTML = api.rowPicture(row);
+    const text = document.createElement('span'); text.textContent = item.proposal ? `${item.name} → ${item.proposal}` : item.name;
+    const actions = document.createElement('span'); actions.className = 'draw-name-review-actions';
+    if (item.proposal) { const use = document.createElement('button'); use.type = 'button'; use.dataset.oddAction = 'use'; use.setAttribute('aria-label', `Use ${item.proposal} for ${item.name}`); use.textContent = 'Use'; actions.append(use); }
+    else { const rename = document.createElement('button'); rename.type = 'button'; rename.dataset.oddAction = 'rename'; rename.setAttribute('aria-label', `Rename ${item.name}`); rename.textContent = 'Rename'; actions.append(rename); }
+    const keep = document.createElement('button'); keep.type = 'button'; keep.dataset.oddAction = 'keep'; keep.setAttribute('aria-label', `Keep ${item.name}`); keep.textContent = 'Keep'; actions.append(keep); el.append(thumb, text, actions); return el;
+  }
   function render() {
     if (panel.hidden || dragging || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
+    if (reviewing) {
+      const odd = api.oddNames(); if (!odd.length) { reviewing = false; render(); return; }
+      const back = document.createElement('button'); back.type = 'button'; back.className = 'draw-name-back'; back.dataset.oddAction = 'back'; back.setAttribute('aria-label', 'Back to layers'); back.textContent = 'Layers';
+      list.replaceChildren(back, ...odd.map(reviewElement)); $('drawSeveral').setAttribute('aria-pressed', 'false'); return;
+    }
     const active = document.activeElement?.closest?.('.draw-row, .draw-more, .draw-modifier, .draw-modifiers'), activeEntry = active && shown.get(active), kept = focus || (activeEntry && list.contains(active) ? { key: activeEntry.key || identity(activeEntry.row), action: document.activeElement.dataset.layer } : null);
     focus = null; shown = new Map(); const out = [];
     const iconModifiers = api.iconModifiers(), iconRow = { id: '__whole-icon__', name: 'whole icon' };
@@ -83,6 +97,7 @@ export function createDrawLayers({ root, listen, api }) {
     };
     walk(api.rows(), 0);
     if (!out.length) { const empty = document.createElement('p'); empty.textContent = 'Nothing drawn yet.'; out.push(empty); }
+    const odd = api.oddNames(); if (odd.length) { const note = document.createElement('button'); note.type = 'button'; note.className = 'draw-name-note'; note.dataset.oddAction = 'review'; note.textContent = `${odd.length} ${odd.length === 1 ? 'name' : 'names'} to look at`; out.push(note); }
     list.replaceChildren(...out);
     $('drawSeveral').setAttribute('aria-pressed', String(several));
     const still = opened && find(opened); if (still) place(still[0], still[1], -ACTIONS); else opened = null;
@@ -95,13 +110,19 @@ export function createDrawLayers({ root, listen, api }) {
     const place = find(key)?.[0].querySelector('[data-layer="rename"]'); if (!place) return;
     const input = document.createElement('input'); Object.assign(input, { type: 'text', value: row.name, maxLength: 80, enterKeyHint: 'done', autocomplete: 'off', spellcheck: false }); input.setAttribute('aria-label', `New name for ${row.name}`);
     naming = { key, row, input, pressed: false }; place.replaceWith(input);
+    const suggestions = api.suggestions(row);
+    if (suggestions.length) {
+      const choices = document.createElement('div'); choices.className = 'draw-name-suggestions'; choices.setAttribute('role', 'group'); choices.setAttribute('aria-label', 'Suggested names');
+      for (const name of suggestions) { const choice = document.createElement('button'); choice.type = 'button'; choice.textContent = name; choice.addEventListener('pointerdown', event => { event.preventDefault(); if (!naming) return; naming.pressed = true; input.value = name; endNaming(true); }); choices.append(choice); }
+      input.closest('.draw-row').after(choices);
+    }
     input.addEventListener('keydown', event => {
       event.stopPropagation(); if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
       event.preventDefault(); focus = { key, action: 'rename' }; endNaming(event.key === 'Enter');
     });
     // A press on another row must find its button still there: the list is drawn again only after that press.
     input.addEventListener('blur', () => { const mine = naming; if (mine?.input !== input) return; if (mine.pressed) setTimeout(() => { if (naming === mine) endNaming(true); }, 400); else endNaming(true); });
-    input.focus(); input.select();
+    input.focus(); input.select(); requestAnimationFrame(() => { const box = panel.getBoundingClientRect(), at = input.getBoundingClientRect(); if (at.top > box.top + box.height / 2) list.scrollTop += at.top - (box.top + box.height * .3); });
   }
   function endNaming(keep) {
     if (!naming) return;
@@ -110,6 +131,15 @@ export function createDrawLayers({ root, listen, api }) {
     render(); if (window.scrollY) window.scrollTo(0, 0); // the keyboard can leave the page moved up
   }
   listen(root, 'pointerdown', event => { if (!naming) return; if (list.contains(event.target)) naming.pressed = true; else endNaming(true); }, { capture: true });
+  listen(list, 'click', event => {
+    const action = event.target.closest('[data-odd-action]')?.dataset.oddAction; if (!action) return;
+    if (action === 'back') { reviewing = false; render(); return; }
+    if (action === 'review') { reviewing = true; render(); return; }
+    const item = event.target.closest('[data-odd-name]'); if (!item) return;
+    const odd = api.oddNames().find(value => value.name === item.dataset.oddName); if (!odd) return;
+    if (action === 'use') api.useOdd(odd); else if (action === 'keep') api.keepOdd(odd); else { const row = api.oddRow(odd); reviewing = false; render(); if (row) rename(row); return; }
+    render();
+  });
   // A slide to the left shows Duplicate and Delete, about two thirds of the row deletes. A row opens and closes without the list being drawn again, so that it can move.
   function place(el, entry, x, full = false) {
     const { row, modifier } = entry;
@@ -239,8 +269,8 @@ export function createDrawLayers({ root, listen, api }) {
   return {
     render,
     get open() { return !panel.hidden; },
-    toggle(open = panel.hidden) { endNaming(true); drop(false); slide = opened = null; panel.hidden = !open; several = false; more = null; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
+    toggle(open = panel.hidden) { endNaming(true); drop(false); slide = opened = null; panel.hidden = !open; several = false; more = null; if (!open) reviewing = false; root.toggleAttribute('data-layers', open); if (open) render(); else list.replaceChildren(); },
     /** another icon: nothing of the old one stays open or marked */
-    reset() { naming = null; drop(false); slide = opened = null; several = false; more = null; list.scrollTop = 0; },
+    reset() { naming = null; drop(false); slide = opened = null; several = false; more = null; reviewing = false; list.scrollTop = 0; },
   };
 }

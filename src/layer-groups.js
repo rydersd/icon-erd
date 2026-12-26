@@ -6,6 +6,7 @@
  */
 import { operationOf, setOperation } from './boolean-ops.js';
 import { itemsOf, listsItems, locate, ownLayers, pinOrigin } from './layer-objects.js';
+import { automaticName } from './part-names.js';
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export const styleOf = ({ id, name, node, visible, group, combine, ...style }) => style;
@@ -18,8 +19,7 @@ const layerIds = glyph => new Set(glyph.layers.map(layer => layer.id));
 export const isOperandGroup = node => !!node?.children?.length && node.op !== 'compound' && !node.component && !node.fusion;
 
 /** names the editor gives by itself; a layer named by a person says more than its only shape's "Pen path 1" */
-const GIVEN = /^(Layer|Rectangle|Polyline|Pen path|Path|Compound path|Circle|Triangle|Ellipse|Line|Polygon|Arc|\w+ group) \d+$/;
-const saysMore = (name, than) => !!name && GIVEN.test(than) && !GIVEN.test(name);
+const saysMore = (name, than) => !!name && automaticName(than) && !automaticName(name);
 /** the rows of the Layers panel, bottom to top as they are stored; `list` is where a row can be moved */
 export function layerRows(glyph) {
   const rows = [], groups = new Map();

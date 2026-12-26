@@ -18,7 +18,8 @@ test('a name that the icon already has, and its own name, are not suggested; not
   const now = icon('Saw', 'Tools', one('Handle', HOOK), one('Blade', ZIG)); assert.deepEqual(suggestNames(now, first(now), [icon('Axe', 'Tools', one('Blade', STEP), one('Handle', CUP), one('Pen path 1', ZIG))]), []); assert.deepEqual(suggestNames(now, first(now), []), []);
 });
 test('two layers with one name: the one that holds a named part gets that name', () => {
-  assert.deepEqual(found(icon('Dryer', 'Tools', one('Body', HOOK), layer('Body', pen('Pen path 3', ZIG), pen('Handle', STEP)))).filter(([name]) => name === 'Body'), [['Body', 'Handle', 'twice']]);
+  assert.deepEqual(found(icon('Dryer', 'Tools', one('Body', HOOK), layer('Body', { op: 'union', name: 'Body', children: [pen('Pen path 3', ZIG), pen('Handle', STEP)] }))).filter(([name]) => name === 'Body'), [['Body', 'Handle', 'twice']]);
+  assert.deepEqual(found(icon('Dryer', 'Tools', one('Body', HOOK), layer('Body', pen('Pen path 3', ZIG), pen('Handle', STEP)))), [['Pen path 3', null, 'unnamed']], 'Layers shows the shapes of a layer, not its own name');
   assert.deepEqual(found(icon('Dryer', 'Tools', one('Body', HOOK), one('Body', ZIG))), [['Body', null, 'twice']], 'no guess without a reason');
 });
 test('an automatic name among real ones is pointed out; an icon with only automatic names is left alone', () => {

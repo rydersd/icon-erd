@@ -15,7 +15,7 @@ test('naming a part names it in the other icons of the set, in one undo step, an
   await button(page, 'Undo').tap(); all = await stored(page); for (const name of ['Grow: left', 'Grow: down', 'Grow: up']) expect(all[name][0], name).toEqual(['Pen path 1', 'Pen path 1']); await button(page, 'Redo').tap(); expect((await stored(page))['Grow: down'][0]).toEqual(['Arrow', 'Arrow']);
 });
 test('with one other icon the notice names it, and a typed name stays', async ({ page }) => {
-  await boot(page); await rename(page, 'Pen path 2', 'Sheet'); const all = await stored(page); expect(all['Grow: down'][1]).toEqual(['Sheet', 'Sheet']); expect(all['Grow: up'][1][0]).toBe('Mine'); await expect(page.getByText('Also named in Grow: down.', { exact: true })).toBeVisible();
+  await boot(page); await rename(page, 'Mine', 'Sheet'); /* the name it took from Grow: up when it was opened */ const all = await stored(page); expect(all['Grow: down'][1]).toEqual(['Sheet', 'Sheet']); expect(all['Grow: up'][1][0]).toBe('Mine'); await expect(page.getByText('Also named in Grow: down.', { exact: true })).toBeVisible();
 });
 test('the names are still there after a reload', async ({ page }) => {
   await boot(page); await rename(page, 'Pen path 1', 'Arrow'); await page.waitForTimeout(900); await page.reload(); await page.waitForFunction(() => window.__gw?.ready); expect((await stored(page))['Grow: down'][0]).toEqual(['Arrow', 'Arrow']);
