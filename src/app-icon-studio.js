@@ -1,7 +1,7 @@
 import {defaultGradient,validateGradient} from './app-icon-paint.js';
 
-export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refresh,status}) {
-  let rendered=null,renderedGlyph=null;
+export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refresh,status,getColors,listColorTokens}) {
+  let rendered=null,renderedGlyph=null,renderedColors=null;
   const open={};
   const make=(tag,text,parent,attrs={})=>{const e=document.createElement(tag);if(text)e.textContent=text;for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);parent?.appendChild(e);return e;};
   const save=()=>{commit();refresh();};
@@ -15,11 +15,22 @@ export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refr
     if(min!=null)e.min=min;if(max!=null)e.max=max;if(step!=null)e.step=step;
     e.onchange=()=>{if(!e.checkValidity()){e.reportValidity();e.value=value;return;}onChange(type==='number'?e.valueAsNumber:type==='checkbox'?e.checked:e.value);};if(type==='checkbox')e.checked=value;return e;
   };
+  // A color from the app's tokens, or a custom one. The token's own color cannot be edited here.
+  const colorInput=(label,color,token,parent,change)=>{
+    const colors=getColors();
+    if(token || Object.keys(colors).length){
+      const row=make('label',label.replace('color','token'),parent,{class:'studio-field'}),select=make('select','',row,{'aria-label':label.replace('color','token')});
+      listColorTokens(select,[['','Custom color']],token);select.value=token?`token:${token}`:'';
+      select.onchange=()=>{const name=select.value.slice(6);change(Object.hasOwn(colors,name)?colors[name]:color,name||undefined);};
+    }
+    input(label,color,parent,value=>change(value),{type:'color',disabled:!!token});
+  };
+  const paint=(owner,key,tokenKey,value,token)=>{owner[key]=value;if(token)owner[tokenKey]=token;else delete owner[tokenKey];};
   const modifyGradient=fn=>{const layer=getGlyph().layers[getLayer()],candidate=structuredClone(layer.fillGradient);fn(candidate);candidate.stops.sort((a,b)=>a.offset-b.offset);try{layer.fillGradient=validateGradient(candidate);save();}catch(error){status(error.message,true);rendered=null;render();}};
   function render() {
     const glyph=getGlyph();root.hidden=glyph.kind!=='app-icon';if(root.hidden)return;
     const at=Math.min(getLayer(),glyph.layers.length-1),layer=glyph.layers[at];
-    const key=JSON.stringify([glyph.name,glyph.kind,at,layer?.fillGradient,layer?.fillColor,layer?.color,glyph.referenceImage,glyph.output?.colorMode]);if(rendered===key && renderedGlyph===glyph)return;rendered=key;renderedGlyph=glyph;root.replaceChildren();
+    const key=JSON.stringify([glyph.name,glyph.kind,at,layer?.fillGradient,layer?.fillColor,layer?.fillToken,layer?.color,layer?.colorToken,glyph.referenceImage,glyph.output?.colorMode]);const colors=getColors();if(rendered===key && renderedGlyph===glyph && renderedColors===colors)return;rendered=key;renderedGlyph=glyph;renderedColors=colors;root.replaceChildren();
     const fill=section('Fill & gradients','fill');
     const label=make('label','Layer',fill,{class:'studio-field'}),layers=make('select','',label,{'aria-label':'App icon paint layer'});
     glyph.layers.forEach((l,i)=>{const o=make('option',l.name||l.id,layers,{value:i});o.selected=i===at;});layers.onchange=()=>setLayer(Number(layers.value));
@@ -27,7 +38,7 @@ export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refr
       const row=make('label','Fill',fill,{class:'studio-field'}),type=make('select','',row,{'aria-label':'App icon fill type'});
       for(const [v,name] of [['solid','Solid'],['linear','Linear gradient'],['radial','Radial gradient']])make('option',name,type,{value:v});type.value=layer.fillGradient?.type||'solid';
       type.onchange=()=>{if(type.value==='solid')delete layer.fillGradient;else{layer.fillGradient=defaultGradient(type.value);if(layer.paint==='stroke')layer.paint='both';}save();};
-      if(!layer.fillGradient)input('Fill color',layer.fillColor||layer.color||'#0267e0',fill,value=>{layer.fillColor=value;if(layer.paint==='stroke')layer.paint='both';save();},{type:'color'});
+      if(!layer.fillGradient)colorInput('Fill color',layer.fillColor||layer.color||'#0267e0',layer.fillColor?layer.fillToken:layer.colorToken,fill,(value,token)=>{paint(layer,'fillColor','fillToken',value,token);if(layer.paint==='stroke')layer.paint='both';save();});
       else{
         make('p','Gradient coordinates are fractions of this layer’s bounds. Paint stays local to the layer; linked components share geometry.',fill,{class:'lbl'});
         if(glyph.output?.colorMode==='single' || glyph.output?.profile==='menu-bar')make('p','Single-color/template output overrides gradient appearance. Choose Multicolor in Library tokens to show the gradient.',fill,{class:'warn'});
@@ -36,11 +47,11 @@ export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refr
         g.stops.forEach((s,i)=>{
           const stop=make('fieldset','',fill,{class:'gradient-stop'});make('legend',`Stop ${i+1}`,stop);
           input(`Stop ${i+1} position`,s.offset,stop,value=>modifyGradient(next=>next.stops[i].offset=value),{min:0,max:1,step:0.01});
-          input(`Stop ${i+1} color`,s.color,stop,value=>modifyGradient(next=>next.stops[i].color=value),{type:'color'});
+          colorInput(`Stop ${i+1} color`,s.color,s.token,stop,(value,token)=>modifyGradient(next=>paint(next.stops[i],'color','token',value,token)));
           input(`Stop ${i+1} opacity`,s.opacity,stop,value=>modifyGradient(next=>next.stops[i].opacity=value),{min:0,max:1,step:0.01});
           if(g.stops.length>2)button('Remove stop',stop,()=>modifyGradient(next=>next.stops.splice(i,1)));
         });
-        const add=button('Add gradient stop',fill,()=>modifyGradient(next=>{const a=next.stops.at(-2),b=next.stops.at(-1);next.stops.push({offset:(a.offset+b.offset)/2,color:a.color,opacity:(a.opacity+b.opacity)/2});}));add.disabled=g.stops.length>=16;
+        const add=button('Add gradient stop',fill,()=>modifyGradient(next=>{const a=next.stops.at(-2),b=next.stops.at(-1);next.stops.push({offset:(a.offset+b.offset)/2,color:a.color,...(a.token?{token:a.token}:{}),opacity:(a.opacity+b.opacity)/2});}));add.disabled=g.stops.length>=16;
       }
     }
     const ref=section('Bitmap reference','reference');

@@ -1,6 +1,7 @@
 import paper from 'paper';
 import {offset} from 'paperjs-offset';
 import {normalizeGlyph} from './library-io.js';
+import {shownColor} from './color-tokens.js';
 export function insetOutline(source,core,{inset=.6,stroke=1.2}={}) {
   if(!Number.isFinite(inset)||inset<0||!Number.isFinite(stroke)||stroke<.1||stroke>8)throw Error('Inset must be nonnegative; stroke must be 0.1–8 units.');
   const layers=[];
@@ -16,7 +17,7 @@ export function insetOutline(source,core,{inset=.6,stroke=1.2}={}) {
         for(const p of result.children||[result])children.push({shape:'pen',name:`${hole?'Counter':'Outline'} ${children.length+1}`,closed:true,pts:p.segments.map(s=>({x:s.point.x,y:s.point.y,...(s.handleIn.length?{in:[s.handleIn.x,s.handleIn.y]}:{}),...(s.handleOut.length?{out:[s.handleOut.x,s.handleOut.y]}:{})}))});
       }finally{path.remove();result?.remove();}
     }}finally{outline.remove();}
-    if(children.length)layers.push({id:layer.id,name:layer.name||'Converted outline',role:layer.role,color:layer.color,opacity:layer.opacity,paint:'stroke',symmetry:false,node:{op:'compound',name:'Inset centerline contours',children}});
+    if(children.length)layers.push({id:layer.id,name:layer.name||'Converted outline',role:layer.role,...shownColor(layer),opacity:layer.opacity,paint:'stroke',symmetry:false,node:{op:'compound',name:'Inset centerline contours',children}});
   }
   if(!layers.length)throw Error('No surviving outline contours.');
   const candidate=structuredClone(source);delete candidate.reconstruction;delete candidate.solidReview;delete candidate.referenceImage;

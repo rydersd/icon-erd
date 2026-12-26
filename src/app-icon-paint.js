@@ -1,4 +1,5 @@
 import paper from 'paper';
+import {tokenPaint,validateTokenNames} from './color-tokens.js';
 // App-icon paints are layer-local; component definitions continue to own geometry.
 const MOST_SHAPES=500, MOST_OUTLINE=200000; // an SVG's shapes are saved with its icon
 const hex=/^#[0-9a-f]{6}$/i;
@@ -9,11 +10,11 @@ export function validateGradient(value) {
   if(value.type==='linear' && value.x1===value.x2 && value.y1===value.y2 || value.type==='radial' && value.r===0)throw Error('Gradient needs a nonzero span');
   if(!Array.isArray(value.stops) || value.stops.length<2 || value.stops.length>16)throw Error('Gradient needs 2–16 stops');
   let last=-1;
-  for(const stop of value.stops){if(!Number.isFinite(stop.offset) || stop.offset<0 || stop.offset<last || stop.offset>1 || !hex.test(stop.color) || !Number.isFinite(stop.opacity) || stop.opacity<0 || stop.opacity>1)throw Error('Invalid gradient stop');last=stop.offset;}
+  for(const stop of value.stops){if(!Number.isFinite(stop.offset) || stop.offset<0 || stop.offset<last || stop.offset>1 || !hex.test(stop.color) || !Number.isFinite(stop.opacity) || stop.opacity<0 || stop.opacity>1)throw Error('Invalid gradient stop');validateTokenNames(stop,['token'],'Gradient stop');last=stop.offset;}
   return structuredClone(value);
 }
 export function defaultGradient(type) {return {type,...(type==='linear'?{x1:0,y1:0,x2:1,y2:1}:{cx:0.5,cy:0.5,r:0.5}),stops:[{offset:0,color:'#0267e0',opacity:1},{offset:1,color:'#b450ed',opacity:1}]};}
-export function gradientSVG(layer,glyph,prefix,mono=false) {
+export function gradientSVG(layer,glyph,prefix,mono=false,useColorTokens=false) {
   if(!layer.fillGradient || mono || glyph.output?.profile==='menu-bar' || glyph.output?.colorMode==='single')return null;
   const g=validateGradient(layer.fillGradient);let hash=2166136261;for(const ch of JSON.stringify([glyph.name,layer.d,g]))hash=Math.imul(hash^ch.charCodeAt(0),16777619);
   const id=`${prefix.replace(/[^a-z0-9_-]/gi,'-')}-${(hash>>>0).toString(16)}`;
@@ -21,7 +22,7 @@ export function gradientSVG(layer,glyph,prefix,mono=false) {
   const attrs=keys.map(k=>`${k}="${g[k]}"`).join(' ');
   const path=new paper.CompoundPath({pathData:layer.d||'',insert:false}),bounds=path.bounds;path.remove();
   const transform=`translate(${bounds.x} ${bounds.y}) scale(${Math.max(bounds.width,1e-9)} ${Math.max(bounds.height,1e-9)})`;
-  const stops=g.stops.map(s=>`<stop offset="${s.offset}" stop-color="${s.color}" stop-opacity="${s.opacity}"/>`).join('');
+  const stops=g.stops.map(s=>`<stop offset="${s.offset}" stop-color="${useColorTokens && glyph.output?.useColorTokens && s.token ? tokenPaint(s.token,s.color) : s.color}" stop-opacity="${s.opacity}"/>`).join('');
   return {fill:`url(#${id})`,defs:`<${tag} id="${id}" gradientUnits="userSpaceOnUse" gradientTransform="${transform}" ${attrs}>${stops}</${tag}>`};
 }
 /** what an SVG was made of, saved with its picture so it can become editable shapes later */

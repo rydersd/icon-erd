@@ -1,5 +1,6 @@
 import {validateOutput} from './library-output.js';
 import {validateDesignspace} from './designspace.js';
+import {COLOR_FIELDS,colorTokens} from './color-tokens.js';
 export const TOKEN_FIELDS = {
   thickness:{label:'Thickness',min:0.1,max:8,match:/thickness|stroke.?width/i},
   rounding:{label:'Corner radius',min:0,max:6,match:/corner|rounding/i},
@@ -23,7 +24,6 @@ export function numberTokens(document) {
     return (!entry.type || entry.type==='number') && Number.isFinite(entry.value)?entry.value:null;
   };
   const result=Object.fromEntries([...entries.keys()].map(name=>[name,resolve(name)]).filter(([,value])=>value!==null));
-  if(!Object.keys(result).length)throw new Error('No numeric design tokens found. Drawing values use number tokens in canvas units.');
   return result;
 }
 export function tokenStyle(properties) {
@@ -45,15 +45,27 @@ export function validateLibraryProperties(input) {
   if(properties.designspace!=null)properties.designspace=validateDesignspace(properties.designspace);
   if(properties.source && (typeof properties.source.name!=='string' || properties.source.name.length>256))throw new Error('Invalid tokens filename');
   if(properties.bindings && (typeof properties.bindings!=='object' || Array.isArray(properties.bindings)))throw new Error('Invalid token bindings');
-  for(const key of Object.keys(TOKEN_FIELDS))if(properties.bindings?.[key]!=null && typeof properties.bindings[key]!=='string')throw new Error('Invalid token binding');
+  for(const key of Object.keys({...TOKEN_FIELDS,...COLOR_FIELDS}))if(properties.bindings?.[key]!=null && typeof properties.bindings[key]!=='string')throw new Error('Invalid token binding');
+  for(const [key,label] of Object.entries(COLOR_FIELDS)) {
+    const binding=properties.bindings?.[key];if(!binding)continue;
+    const {colors}=colorTokens(properties.source?.document);
+    if(!Object.hasOwn(colors,binding))throw new Error(`Missing ${label} token: ${binding}`);
+    properties.output={...(properties.output || validateOutput({})),[key]:colors[binding]};
+  }
   tokenStyle(properties);return properties;
 }
 export function linkedLibraryProperties(document,name,current) {
-  const tokens=numberTokens(document),bindings={};
+  const tokens=numberTokens(document),{colors,skipped}=colorTokens(document),bindings={};
+  if(!Object.keys(tokens).length && !Object.keys(colors).length)throw new Error(skipped?'None of the color tokens in this file can be used. ICONERD reads opaque hex and sRGB colors.':'No number or color tokens found in this file.');
   for(const [key,field] of Object.entries(TOKEN_FIELDS)) {
     const previous=current?.bindings?.[key];
     if(previous && !Object.hasOwn(tokens,previous))throw new Error(`Updated tokens file is missing ${previous}. Disconnect it before choosing different bindings.`);
     bindings[key]=previous && Object.hasOwn(tokens,previous) ? previous : Object.keys(tokens).find(path=>field.match.test(path) && (key!=='rounding' || !TOKEN_FIELDS.endRounding.match.test(path))) || '';
+  }
+  for(const key of Object.keys(COLOR_FIELDS)) {
+    const previous=current?.bindings?.[key];if(!previous)continue;
+    if(!Object.hasOwn(colors,previous))throw new Error(`Updated tokens file is missing ${previous}. Disconnect it before choosing different bindings.`);
+    bindings[key]=previous;
   }
   return validateLibraryProperties({...current,values:current?.values || {thickness:null,rounding:0,endRounding:0},source:{name,document},bindings});
 }

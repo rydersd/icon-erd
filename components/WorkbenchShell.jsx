@@ -97,11 +97,14 @@ export function WorkbenchShell() {
             <label>Stroke <input id="libraryStrokeColor" aria-label="Stroke" type="color" defaultValue="#1d2430" /></label>
             <label>Accent <input id="libraryAccentColor" aria-label="Accent" type="color" defaultValue="#ffb300" /></label>
           </div>
+          <label id="libraryFillColorTokenRow" hidden>Fill from <select id="libraryFillColorToken" aria-label="Fill from token" /></label>
+          <label id="libraryStrokeColorTokenRow" hidden>Stroke from <select id="libraryStrokeColorToken" aria-label="Stroke from token" /></label>
+          <label id="libraryAccentColorTokenRow" hidden>Accent from <select id="libraryAccentColorToken" aria-label="Accent from token" /></label>
           <label className="row"><input id="libraryUseColorTokens" type="checkbox" /> Export SVG color tokens</label>
           <label>Fill token <input id="libraryFillToken" type="text" defaultValue="--icon-fill" /></label>
           <label>Stroke token <input id="libraryStrokeToken" type="text" defaultValue="--icon-stroke" /></label>
           <label>Accent token <input id="libraryAccentToken" type="text" defaultValue="--icon-accent" /></label>
-          <p className="lbl">Accent applies to layers with the Accent color role. CSS custom properties with fallback colors. Applies to solid paint; gradients keep their stop colors. PNG uses the fallback colors.</p>
+          <p className="lbl">Accent applies to layers with the Accent color role. CSS custom properties with fallback colors. A layer or gradient stop that uses a token exports that token’s name. PNG uses the fallback colors.</p>
           <Button className="btn sm" id="testSolidVariantsBtn">Test solid variants</Button><span className="lbl" id="solidTestProgress" role="status" aria-live="polite"></span>
           </fieldset>
         </section>
@@ -206,6 +209,7 @@ export function WorkbenchShell() {
   {/* RIGHT: layers, inspector, cleanup, previews, runtime controls, context, export */}
   <div className="col-right" id="pane-right">
     <Button className="btn sm pane-close" onClick={closePane}>Close pane</Button>
+    <div className="warn token-notice" id="tokenNotice" role="note" aria-labelledby="tokenNoticeText" hidden><p id="tokenNoticeText"></p><Button className="btn sm" id="tokenNoticeBtn">Link tokens file…</Button></div>
     <section className="panel" aria-labelledby="treeH">
       <h2 id="treeH">Layers <span className="h-actions"><Button className="btn sm" id="addLayerBtn" aria-label="Add layer" data-icon-ui="plus-outline">Layer</Button></span></h2>
       <div className="tree" id="tree" role="tree" aria-label="Layers and booleans"></div>

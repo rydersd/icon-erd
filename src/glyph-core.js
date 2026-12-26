@@ -801,7 +801,7 @@ export function createGlyphCore(paper) {
       for (const p of r.open) if (p.data.cap) (byCap[p.data.cap] = byCap[p.data.cap] || []).push(itemD(p));
       for (const cap in byCap) parts.push({ d: byCap[cap].join(''), cap });
       const raw = {
-        strokeWidth: layer.strokeWidth, strokeCap:layer.strokeCap,strokeJoin:layer.strokeJoin,rounding:layer.rounding,endRounding:layer.endRounding, id: layer.id, name: layer.name, role: layer.role || 'primary', paint: layer.paint || 'stroke', color: layer.color || null, fillColor:layer.fillColor || null,strokeColor:layer.strokeColor || null,fillGradient:layer.fillGradient || null,
+        strokeWidth: layer.strokeWidth, strokeCap:layer.strokeCap,strokeJoin:layer.strokeJoin,rounding:layer.rounding,endRounding:layer.endRounding, id: layer.id, name: layer.name, role: layer.role || 'primary', paint: layer.paint || 'stroke', color: layer.color || null, fillColor:layer.fillColor || null,strokeColor:layer.strokeColor || null,colorToken:layer.colorToken || null,fillToken:layer.fillToken || null,fillGradient:layer.fillGradient || null,
         opacity: layer.opacity == null ? 1 : layer.opacity, visible: layer.visible !== false,
         d: parts.map(p => p.d).join(''), parts, error: r.error || null,
       };
@@ -872,7 +872,7 @@ export function createGlyphCore(paper) {
       const layerWeight = L.strokeWidth ?? weight, styled=layerStyleGlyph(glyph,L);
       const col = L.color || (mode === 'baked' ? (opts.mono ? '#000' : colours[L.role] || '#000') : ROLE_VARS[L.role] || 'currentColor');
       const paint=paintColors(L,glyph,{mode,mono:opts.mono,colors:mode==='baked'?colours:ROLE_VARS,fallback:col,useColorTokens:opts.useColorTokens});
-      const gradient=gradientSVG(L,glyph,`export-${glyph.name}-${layerIndex}`,opts.mono);
+      const gradient=gradientSVG(L,glyph,`export-${glyph.name}-${layerIndex}`,opts.mono,opts.useColorTokens);
       if(gradient){defs.push(gradient.defs);paint.fill=gradient.fill;}
       for (const part of L.parts) {
         const stroke = !part.fusion && (L.paint === 'stroke' || L.paint === 'both');
