@@ -5,7 +5,7 @@ const caps = word => /^[A-Z0-9]+$/.test(word) && /[A-Z]/.test(word);
 const styleOf = name => {
   const all = words(name).filter(word => !caps(word)); if (!all.length) return [];
   const lower = all.every(word => word === word.toLowerCase()), title = all.every(word => /^[A-Z][a-z0-9]*$/.test(word)), sentence = /^[A-Z][a-z0-9]*$/.test(all[0]) && all.slice(1).every(word => word === word.toLowerCase());
-  return [['lower', lower], ['title', title], ['sentence', sentence]].filter(([, yes]) => yes).map(([style]) => style);
+  return [['lower', lower], ['sentence', sentence], ['title', title]].filter(([, yes]) => yes).map(([style]) => style);
 };
 export function writingStyle(names) {
   const typed = (names || []).filter(name => !automaticName(name)); if (typed.length < 5) return null;
