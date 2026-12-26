@@ -89,6 +89,8 @@ export function normalizeGlyph(input) {
     if (node.component?.scale != null && (!Number.isFinite(node.component.scale) || node.component.scale <= 0)) throw new Error(`${glyph.name}: invalid shared form scale`);
     if (node.roundingAnchors != null && (!Array.isArray(node.roundingAnchors) || !node.roundingAnchors.every(index => Number.isInteger(index) && index >= 0))) throw new Error(`${glyph.name}: invalid rounding anchor tags`);
     if ([node.boolean, node.positioned].some(value => value != null && typeof value !== 'boolean')) throw new Error(`${glyph.name}: invalid Boolean group`);
+    if (node.stack != null && node.stack !== true) throw new Error(`${glyph.name}: invalid modifier stack`);
+    if (node.stack === true && (!isUnion(node) || !Array.isArray(node.children) || node.children.length !== 1)) throw new Error(`${glyph.name}: a modifier stack needs one union child`);
     if (node.combine != null && !OPERATIONS.includes(node.combine)) throw new Error(`${glyph.name}: unknown Boolean operation`);
     if (node.ownStyle != null) {
       if (typeof node.ownStyle !== 'object' || ['id', 'name', 'node', 'group', 'visible'].some(key => key in node.ownStyle)) throw new Error(`${glyph.name}: invalid shape style`);

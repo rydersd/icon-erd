@@ -33,6 +33,7 @@ import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, tu
 import { pointReadout, rotationText } from './point-readout.js';
 import { createMirrorLine, lineDirection, lineEnds } from './mirror-line.js';
 import { itemMirror, legacySymmetry, localAxis, unevenScale } from './own-mirror.js';
+import { addModifier as addStackModifier, moveModifier as moveStackModifier, removeModifier as removeStackModifier, stackOf, whyFull } from './modifier-stack.js';
 import { canFlatten, createFlattener } from './flatten.js';
 
 import paper from 'paper';
@@ -128,6 +129,7 @@ const S = {
   areaMode: 'marquee', areaScope: 'anchors',
   rt: { weight: 1.2, cap: 'round', join: 'round', hint: false, rtl: false },
   undo: [], redo: [], iconHistories: {}, resolved: [],
+  modifier: null,
 };
 try {
   const labels = JSON.parse(localStorage.getItem('gw-anchor-labels') || '{}');
@@ -4517,7 +4519,8 @@ function mirrorTargets() {
     const layer = layerOf(selected); if (!layer || layer.symmetry === false) continue;
     const base = objectPath(layer, selected.p), paths = [];
     for (let k = selected.p.length; k >= base.length; k--) paths.push(selected.p.slice(0, k));
-    const p = paths.find(path => itemMirror(getNode({ l: selected.l, p: path }), true)) || base, s = { l: selected.l, p }, node = getNode(s);
+    const outer = getNode(selected), picked = S.modifier?.kind === 'mirror' && outer && stackOf(outer)[S.modifier.index];
+    const p = picked ? selected.p : paths.find(path => itemMirror(getNode({ l: selected.l, p: path }), true)) || base, s = picked ? { l: selected.l, p: selected.p } : { l: selected.l, p }, node = picked?.node || getNode(s);
     if (node && !out.some(target => target.node === node)) out.push({ node, s });
   }
   return out;
@@ -4567,6 +4570,7 @@ function groupMirrorTargets(targets) {
 function tapMirror() {
   const { targets, all, own } = ownMirrorInfo();
   if (!targets.length) { const on = !!S.glyph.symmetry?.mirror && !S.glyph.symmetry?.off; if (S.glyph.symmetry?.off) { delete S.glyph.symmetry.off; commit(); refresh(true); return 'icon'; } setIconMirror(on ? null : 'x'); return on ? false : 'icon'; }
+  if (all && targets.some(({ s }) => stackOf(getNode(s)).length > 1)) return 'own';
   if (all && own.every(item => item?.sym?.off)) { for (let i = 0; i < own.length; i++) { if (own[i].legacy) delete targets[i].node.array.off; else delete own[i].sym.off; } commit(); refresh(true); return 'own'; }
   if (all) { removeOwnMirrors(); commit(); refresh(true); return false; }
   const sym = S.glyph.symmetry, shown = sym?.mirror && !sym.off && targets.every(({ node }) => !core.leftAlone(node, sym));
@@ -5252,7 +5256,9 @@ function evenWaves() {
 function arrayTargets() {
   const out = [];
   for (const s of S.sel.flatMap(s => s.p !== null ? [s] : itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })))) {
-    let own = s; for (let k = s.p.length; k >= 0; k--) { const at = { l: s.l, p: s.p.slice(0, k) }; if (getNode(at)?.array) { own = at; break; } }
+    let own = s; const current = S.modifier?.kind === 'array' && stackOf(getNode(s))[S.modifier.index];
+    if (current) own = { l: s.l, p: s.p };
+    else for (let k = s.p.length; k >= 0; k--) { const at = { l: s.l, p: s.p.slice(0, k) }; if (getNode(at)?.array) { own = at; break; } }
     if (getNode(own) && !out.some(other => same(other, own))) out.push(own);
   }
   return out;
@@ -5591,6 +5597,7 @@ function modifierOf(node, kind) {
   return node.pulses ? { node, kind, off: !!node.pulses.off, pulses: node.pulses } : null;
 }
 function modifiersFor(row) {
+  if (!row.id && stackOf(row.node).length > 1) return stackOf(row.node).map((entry, index) => ({ kind: entry.kind, index, entries: [{ ...entry, off: !!entry.value.off, sym: entry.kind === 'mirror' ? entry.legacy ? legacySymmetry(entry.value) : entry.value : undefined, array: entry.kind === 'array' ? entry.value : undefined }], off: !!entry.value.off }));
   const leaves = modifierLeaves(row);
   return ['mirror', 'array', 'pulses'].flatMap(kind => {
     const entries = leaves.map(({ node }) => modifierOf(node, kind));
@@ -5611,6 +5618,19 @@ function modifierNote(modifier) {
   if (array.kind === 'grid') return `Grid, ${array.count} × ${array.rows || 1}`;
   if (array.kind === 'around') return `Around, ${array.count}`;
   return `Linear, ${array.count}`;
+}
+function modifierText(modifier) {
+  const entry = modifier.entries[0];
+  if (modifier.kind === 'mirror') { const { mirror, axis = {} } = entry.sym; const angle = ((axis.angle || 0) % 180 + 180) % 180; return !angle && mirror === 'x' ? 'Mirror left/right' : !angle && mirror === 'y' ? 'Mirror top/bottom' : `Mirror at ${Math.round(axis.angle || 0)}°`; }
+  const { array } = entry; return array.kind === 'grid' ? `Array in a grid ×${array.count * (array.rows || 1)}` : array.kind === 'around' ? `Array around ×${array.count}` : `Array in a row ×${array.count}`;
+}
+function stackTarget() { const s = primarySel(); return s?.p !== null ? { s, node: getNode(s) } : null; }
+function addStack(kind) {
+  const target = stackTarget(); if (!target || whyFull(target.node, kind)) return false;
+  const all = stackOf(target.node), current = all[S.modifier?.index ?? -1], mirror = current?.kind === 'mirror' ? current.value.mirror || current.value.axis : 'x';
+  const value = kind === 'mirror' ? { mirror: mirror === 'x' ? 'y' : 'x', rotate: 1, axis: { x: 12, y: 12, angle: 0 } } : newArray(core.rawBounds(target.node), { x: 12, y: 12 });
+  for (const own of [...ancestorsOf(target.s), target.node]) pinOrigin(own, core.rawBounds);
+  const next = addStackModifier(target.node, kind, value); replaceNode(target.s, next); S.modifier = { kind, index: stackOf(next).length - 1 }; commit(); refresh(true); return true;
 }
 /** shapes that share an older mirror get one each, so that a change is only about these */
 function ownModifiers(modifier) {
@@ -5634,8 +5654,16 @@ const layerActions = {
   modifiers: modifiersFor, hiddenNote: row => !row.rows && hiddenByMirror(row.node) && core.oneSide(S.glyph.symmetry) ? 'Hidden: the mirror replaces it' : '',
   iconModifiers: () => S.glyph.symmetry?.mirror && !S.glyph.symmetry.only ? [{ kind: 'mirror', entries: [{ node: S.glyph, kind: 'mirror', off: !!S.glyph.symmetry.off, sym: S.glyph.symmetry }], off: !!S.glyph.symmetry.off, icon: true }] : [],
   modifierNote,
+  modifierText,
+  modifierStack: () => { const target = stackTarget(); return target ? stackOf(target.node).map((entry, index) => ({ ...entry, index, text: modifierText({ kind: entry.kind, entries: [{ ...entry, sym: entry.kind === 'mirror' ? entry.legacy ? legacySymmetry(entry.value) : entry.value : undefined, array: entry.kind === 'array' ? entry.value : undefined }] }) })) : []; },
+  currentModifier: () => S.modifier,
+  chooseModifier(index) { const target = stackTarget(), entry = target && stackOf(target.node)[index]; if (!entry) return; S.modifier = { kind: entry.kind, index }; },
+  addModifier: addStack,
+  removeCurrentModifier() { const target = stackTarget(), index = S.modifier?.index; if (!target || index == null) return false; replaceNode(target.s, removeStackModifier(target.node, index)); S.modifier = null; commit(); refresh(true); return true; },
+  moveModifier(row, from, to) { if (to < 0 || to >= stackOf(row.node).length) return; changeLayers(() => { const at = locate(S.glyph, row.node); if (!at) return false; replaceNode(at, moveStackModifier(row.node, from, to)); S.modifier = { kind: stackOf(getNode(at))[to].kind, index: to }; return true; }); },
+  modifierFull: kind => { const target = stackTarget(); return target && whyFull(target.node, kind); },
   openModifier(row, modifier) {
-    S.sel = modifier.icon ? [] : modifier.entries.map(({ node }) => locate(S.glyph, node)).filter(Boolean); S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
+    S.sel = modifier.icon ? [] : modifier.index != null ? [locate(S.glyph, row.node)].filter(Boolean) : modifier.entries.map(({ node }) => locate(S.glyph, node)).filter(Boolean); if (modifier.index != null) S.modifier = { kind: modifier.kind, index: modifier.index }; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
     drawLayout?.openModifier(modifier.kind, modifier.icon ? 'icon' : 'own');
   },
   toggleModifier(row, modifier) {
@@ -5646,7 +5674,7 @@ const layerActions = {
   removeModifier(row, modifier) {
     if (modifier.icon) { delete S.glyph.symmetry.off; setIconMirror(null); return; }
     if (modifier.kind === 'pulses') { changeLayers(() => { for (const entry of modifier.entries) delete entry.node.pulses; if (!hasPulses(S.glyph) && S.glyph.animation && keyframes(S.glyph).list.length < 2) S.glyph = setAnimated(S.glyph, false); return true; }); return; }
-    changeLayers(() => { for (const entry of ownModifiers(modifier).entries) { if (entry.kind === 'array' || entry.legacy) delete entry.node.array; else delete entry.node.symmetry; if (entry.kind === 'mirror') leftMirror(entry.node); } return true; });
+    changeLayers(() => { if (modifier.index != null) { const at = locate(S.glyph, row.node); if (!at) return false; const next = removeStackModifier(row.node, modifier.index); replaceNode(at, next); S.modifier = { kind: modifier.kind, index: Math.max(0, modifier.index - 1) }; return true; } for (const entry of ownModifiers(modifier).entries) { if (entry.kind === 'array' || entry.legacy) delete entry.node.array; else delete entry.node.symmetry; if (entry.kind === 'mirror') leftMirror(entry.node); } return true; });
   },
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
   isSelected: row => leafRows(row).length > 0 && leafRows(row).every(({ l, p }) => S.sel.some(s => s.l === l && (s.p === null || same(s, { l, p })))),

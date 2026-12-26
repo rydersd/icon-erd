@@ -1,8 +1,9 @@
 /** Names made by the editor, rather than by the person drawing. */
+import { bodyOf, isStack } from './modifier-stack.js';
 export const automaticName = name => !String(name || '').trim() || /^(?:Layer|Part|Rectangle|Polyline|Pen path|Path|Compound path|Circle|Triangle|Ellipse|Line|Polygon|Arc|Union group|Subtract group|Boolean group|\w+ group) \d+$/.test(String(name).trim()) || /^(?:Artwork|Original)(?: lines)?$|^Group(?: \d+)?$/.test(String(name).trim());
 
 const clone = value => structuredClone(value);
-const rootItems = layer => layer?.node?.op === 'union' && Array.isArray(layer.node.children) && !layer.node.component && !layer.node.fusion && !layer.node.deform?.length && !layer.node.array && !layer.node.pulses ? layer.node.children : [layer?.node].filter(Boolean);
+const rootItems = layer => isStack(layer?.node) ? [layer.node] : layer?.node?.op === 'union' && Array.isArray(layer.node.children) && !layer.node.component && !layer.node.fusion && !layer.node.deform?.length && !layer.node.array && !layer.node.pulses ? layer.node.children : [layer?.node].filter(Boolean);
 const nodeAt = (glyph, layer, path) => path.reduce((node, index) => node.children[index], glyph.layers[layer].node);
 const plain = node => node?.shape === 'circle' || node?.shape === 'ellipse' || node?.shape === 'rect' || node?.shape === 'pen' && node.pts?.length === 2 && node.pts.every(point => !point.in && !point.out);
 const stem = name => String(name || '').split(':')[0].trim();
@@ -12,7 +13,10 @@ export const sameSet = (a, b) => !!stem(a?.name) && stem(a?.name) === stem(b?.na
 export function partRecords(glyph) {
   const out = [];
   const add = (node, layer, path, layerName, row) => { if (node) out.push({ node, layer, path, layerName, row }); };
-  const inside = (node, layer, path) => { for (const [index, child] of (node?.children || []).entries()) { add(child, layer, [...path, index], false, false); inside(child, layer, [...path, index]); } };
+  const inside = (node, layer, path) => {
+    if (isStack(node)) { const stackPath = []; while (isStack(node)) { stackPath.push(0); node = node.children[0]; } for (const [index, child] of (node.children || []).entries()) { const next = [...path, ...stackPath, index]; add(child, layer, next, false, false); inside(child, layer, next); } return; }
+    for (const [index, child] of (node?.children || []).entries()) { add(child, layer, [...path, index], false, false); inside(child, layer, [...path, index]); }
+  };
   for (const [layer, entry] of (glyph.layers || []).entries()) {
     const items = rootItems(entry);
     if (items.length === 1) { const path = entry.node === items[0] ? [] : [0]; add(items[0], layer, path, true, true); inside(items[0], layer, path); }
@@ -30,12 +34,14 @@ export function renamePart(glyph, part, name) {
 
 const form = node => {
   if (!node) return null;
+  if (isStack(node)) return form(bodyOf(node));
   if (node.shape === 'pen') return ['pen', !!node.closed, node.pts?.length || 0, ...(node.pts || []).map(point => `${point.in ? 1 : 0}${point.out ? 1 : 0}`)];
   if (node.shape) return [node.shape, node.shape === 'circle' ? 1 : node.shape === 'ellipse' ? Math.round(((node.rx ?? node.w / 2) / ((node.ry ?? node.h / 2) || 1)) * 100) : node.shape === 'rect' ? Math.round((node.w / (node.h || 1)) * 100) : ''];
   return ['group', node.op || 'union', ...(node.children || []).map(form)];
 };
 const equalForm = (a, b) => JSON.stringify(form(a)) === JSON.stringify(form(b));
 const pointStreams = node => {
+  if (isStack(node)) return pointStreams(bodyOf(node));
   if (node?.shape === 'pen') { const points = node.pts || []; return [points.map(point => [point.x, point.y]), points.flatMap(point => [point.in || null, point.out || null])]; }
   if (node?.shape === 'circle') { const r = node.r ?? node.radius ?? 0, x = node.cx ?? node.x ?? 0, y = node.cy ?? node.y ?? 0; return [[[x - r, y], [x + r, y], [x, y - r], [x, y + r]]]; }
   if (node?.shape === 'ellipse') { const x = node.cx ?? (node.x ?? 0) + (node.w ?? 0) / 2, y = node.cy ?? (node.y ?? 0) + (node.h ?? 0) / 2, rx = node.rx ?? (node.w ?? 0) / 2, ry = node.ry ?? (node.h ?? 0) / 2; return [[[x - rx, y], [x + rx, y], [x, y - ry], [x, y + ry]]]; }
@@ -79,6 +85,7 @@ export function samePart(a, b) {
 const invariant = node => {
   const kinds = [], far = [];
   const add = one => {
+    if (isStack(one)) { add(bodyOf(one)); return; }
     if (one?.shape === 'pen') {
       const points = one.pts || [], x = points.reduce((sum, point) => sum + point.x, 0) / points.length, y = points.reduce((sum, point) => sum + point.y, 0) / points.length, away = points.map(point => Math.hypot(point.x - x, point.y - y)).sort((a, b) => a - b), size = away.at(-1) || 1;
       kinds.push(`p${points.length}${one.closed ? 'z' : ''}`); for (const value of away) far.push(value / size);

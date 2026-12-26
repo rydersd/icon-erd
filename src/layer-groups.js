@@ -7,6 +7,7 @@
 import { operationOf, setOperation } from './boolean-ops.js';
 import { itemsOf, listsItems, locate, ownLayers, pinOrigin } from './layer-objects.js';
 import { automaticName } from './part-names.js';
+import { bodyOf, isStack } from './modifier-stack.js';
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 export const styleOf = ({ id, name, node, visible, group, combine, ...style }) => style;
@@ -23,10 +24,12 @@ const saysMore = (name, than) => !!name && automaticName(than) && !automaticName
 /** the rows of the Layers panel, bottom to top as they are stored; `list` is where a row can be moved */
 export function layerRows(glyph) {
   const rows = [], groups = new Map();
+  const stackPath = node => { const path = []; while (isStack(node)) { path.push(0); node = node.children[0]; } return path; };
   const nodeRow = (l, p, node, extra) => {
     const row = { l, p, node, name: node.name || glyph.layers[l].name || 'Shape', hidden: !!node.hidden, ...extra };
     if (saysMore(node.ownLayer?.name, row.name)) row.name = node.ownLayer.name;
-    if (isOperandGroup(node)) { row.boolean = true; row.rows = node.children.map((child, i) => nodeRow(l, [...p, i], child, { list: node, operation: operationOf(node, i) || 'base' })); }
+    const body = isStack(node) ? bodyOf(node) : node;
+    if (isOperandGroup(body)) { row.boolean = true; row.rows = body.children.map((child, i) => nodeRow(l, [...p, ...stackPath(node), i], child, { list: body, operation: operationOf(body, i) || 'base' })); }
     return row;
   };
   for (const [l, layer] of glyph.layers.entries()) {

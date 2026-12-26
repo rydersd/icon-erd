@@ -151,6 +151,7 @@ export function DrawLayout() {
       <button type="button" data-chip="apart" aria-pressed="false">Apart</button>
     </div>
     <div className="draw-array" id="drawArray" role="group" aria-label="Array" hidden>
+      <div id="drawModifierChips" className="draw-kinds" role="group" aria-label="Mirrors and arrays" hidden />
       <div className="draw-kinds" role="group" aria-label="Arrangement">
         <button type="button" data-kind="row" aria-pressed="false">Linear</button>
         <button type="button" data-kind="grid" aria-pressed="false">Grid</button>
@@ -160,6 +161,7 @@ export function DrawLayout() {
       <output id="drawArrayAngle" hidden />
       <Step value="count" label="Count" /><Step value="rows" label="Rows" /><Step value="spacing" label="Spacing" /><Step value="sweep" label="Spread" />
       <span className="spacer" />
+      <button type="button" data-draw="arrayAdd">+ Array</button>
       <button type="button" data-draw="arrayOff">Remove</button>
       <button type="button" data-draw="arrayDone">Done</button>
     </div>
@@ -208,6 +210,8 @@ export function DrawLayout() {
       <button type="button" data-draw="mirrorStraight">Straighten</button>
       <button type="button" data-draw="mirrorFlatten">Flatten</button>
       <button type="button" data-draw="mirrorDetach">Detach</button>
+      <button type="button" data-draw="mirrorAdd">+ Mirror</button>
+      <button type="button" data-draw="mirrorRemove" hidden>Remove</button>
       <button type="button" data-draw="mirrorDone">Done</button>
     </div>
     <div className="draw-array" id="drawCorners" role="group" aria-label="Corner options" hidden>

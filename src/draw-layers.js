@@ -26,10 +26,10 @@ const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</
 export function createDrawLayers({ root, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set(), openModifiers = new WeakSet(), openModifierGroups = new Set();
   let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null, reviewing = false; // naming: { key, row, input, pressed }
-  let slide = null, opened = null, swallow = false, stale = false; // opened: the row that shows its actions; swallow: the click that ends a slide or closes one is not a tap
+  let slide = null, opened = null, swallow = false, stale = false, modifierDrag = null; // naming: a modifier grip only reorders its stack
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
   const modifierOpen = row => row.id ? openModifierGroups.has(row.id) : openModifiers.has(row.node);
-  const modifierKey = (row, modifier) => `modifier:${row.id || `${row.l}:${row.p.join('.')}`}:${modifier.kind}`;
+  const modifierKey = (row, modifier) => `modifier:${row.id || `${row.l}:${row.p.join('.')}`}:${modifier.kind}:${modifier.index ?? ''}`;
 
   function make(name, label, content, attributes = {}) {
     const button = document.createElement('button'); button.type = 'button'; button.dataset.layer = name; button.setAttribute('aria-label', label); button.innerHTML = content;
@@ -62,9 +62,9 @@ export function createDrawLayers({ root, listen, api }) {
     return el;
   }
   function modifierLine(row, depth, modifier) {
-    const name = modifier.icon ? 'whole icon' : row.name, title = modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
-    const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
-    el.append(main, visible); return el;
+    const name = modifier.icon ? 'whole icon' : row.name, title = api.modifierText?.(modifier) || (modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array'), plain = modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
+    const main = make('modifier', `${plain} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
+    el.append(main, visible); if (modifier.index != null) el.append(make('modifierGrip', `Move ${title} of ${name}`, svg('grip'))); return el;
   }
   function reviewElement(item) {
     const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name;
@@ -243,6 +243,7 @@ export function createDrawLayers({ root, listen, api }) {
     render();
   }
   listen(list, 'pointerdown', event => {
+    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'); if (modifierGrip) { const el = modifierGrip.closest('.draw-modifier'), entry = shown.get(el); modifierDrag = { id: event.pointerId, entry, y: event.clientY }; list.setPointerCapture(event.pointerId); return; }
     startSlide(event);
     const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button || opened) return;
     event.preventDefault(); let el = grip.closest('.draw-row'), entry = shown.get(el);
@@ -251,8 +252,8 @@ export function createDrawLayers({ root, listen, api }) {
     list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); scroll();
   });
   listen(list, 'pointermove', event => { moveSlide(event); if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4 && Math.abs(event.clientY - dragging.from) >= Math.abs(event.clientX - dragging.x)) follow(); });
-  listen(list, 'pointerup', event => { endSlide(event, true); if (dragging?.id === event.pointerId) drop(true); });
-  listen(list, 'pointercancel', event => { endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
+  listen(list, 'pointerup', event => { if (modifierDrag?.id === event.pointerId) { const { entry, y } = modifierDrag; modifierDrag = null; const to = event.clientY < y ? Math.max(0, entry.modifier.index - 1) : entry.modifier.index + 1; api.moveModifier?.(entry.row, entry.modifier.index, to); render(); return; } endSlide(event, true); if (dragging?.id === event.pointerId) drop(true); });
+  listen(list, 'pointercancel', event => { if (modifierDrag?.id === event.pointerId) modifierDrag = null; endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
   listen(list, 'keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
     const beside = { ArrowRight: 'nextElementSibling', ArrowLeft: 'previousElementSibling' }[event.key], action = event.target.closest('.draw-slide button');
@@ -262,7 +263,7 @@ export function createDrawLayers({ root, listen, api }) {
       event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector(entry.modifier ? '[data-layer="modifier"]' : '[data-layer="select"]').focus({ preventScroll: true }); return; }
       opened = entry.key || identity(entry.row); place(el, entry, -actionWidth(entry)); el.querySelector(entry.modifier ? '[data-layer="modifierDelete"]' : '[data-layer="duplicate"]').focus({ preventScroll: true }); return;
     }
-    const grip = event.target.closest('[data-layer="grip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (!grip || !by || dragging) return;
+    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (modifierGrip && by) { const entry = shown.get(modifierGrip.closest('.draw-modifier')); api.moveModifier?.(entry.row, entry.modifier.index, entry.modifier.index - by); render(); return; } const grip = event.target.closest('[data-layer="grip"]'); if (!grip || !by || dragging) return;
     event.preventDefault(); event.stopPropagation(); const { row, siblings } = shown.get(grip.closest('.draw-row')), from = siblings.indexOf(row), to = from + by;
     if (siblings[to]) { focus = { key: identity(row), action: 'grip' }; api.move(siblings, from, to); render(); }
   });

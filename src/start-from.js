@@ -59,7 +59,7 @@ const pinned = node => { const next = clone(node); pinOrigin(next, core.turnBoun
 function placed(item, path) {
   const line = [item]; for (const index of path) line.push(line.at(-1).children[index]);
   let node = clone(line.pop());
-  for (const parent of line.reverse()) { const { transform, symmetry, symmetryStage, array, name, pulses } = pinned(parent); node = { op: 'union', name, ...(transform ? { transform } : {}), ...(symmetry ? { symmetry } : {}), ...(symmetryStage ? { symmetryStage } : {}), ...(array ? { array } : {}), ...(pulses ? { pulses } : {}), children: [node] }; }
+  for (const parent of line.reverse()) { const { children, ...shell } = pinned(parent); node = { ...shell, children: [node] }; }
   return node;
 }
 const plain = node => { delete node.unmirrored; delete node.keepsOut; delete node.mirrored; return node; };
