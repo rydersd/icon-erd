@@ -92,7 +92,7 @@ export function normalizeGlyph(input) {
       validateStyle(node.ownStyle); validateSymmetry(node.ownStyle.symmetry);
     }
     if (node.ownLayer != null && (typeof node.ownLayer !== 'object' || !['id', 'name'].every(key => node.ownLayer[key] == null || typeof node.ownLayer[key] === 'string' && node.ownLayer[key].length <= 256))) throw new Error(`${glyph.name}: invalid shape layer`);
-    if ([node.beforeMirror, node.unmirrored, node.mirrored].some(value => value != null && value !== true)) throw new Error(`${glyph.name}: invalid mirror mark`);
+    if ([node.beforeMirror, node.unmirrored, node.mirrored, node.keepsOut].some(value => value != null && value !== true)) throw new Error(`${glyph.name}: invalid mirror mark`);
     if (node.cap != null && !['', 'round', 'butt', 'square'].includes(node.cap)) throw new Error(`${glyph.name}: invalid line cap`);
     if (node.deform != null) {
       if (!Array.isArray(node.deform)) throw new Error(`${glyph.name}: invalid deformers`);

@@ -613,7 +613,7 @@ export function createGlyphCore(paper) {
   function stopOneSided(glyph) {
     for (const key of ['oneSided', 'settled', 'only']) delete glyph.symmetry[key];
     // a component made from the mirrored drawing keeps its own side and marks
-    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; delete n.unmirrored; delete n.mirrored; (n.children || []).forEach(clear); };
+    const clear = n => { if (!n || n.symmetry?.oneSided) return; delete n.beforeMirror; if (!n.keepsOut) delete n.unmirrored; delete n.mirrored; (n.children || []).forEach(clear); };
     glyph.layers.forEach(layer => clear(layer.node));
   }
   function clipOpen(o, region) {
@@ -639,7 +639,7 @@ export function createGlyphCore(paper) {
     const { closed, open } = halfOf(base, sym), cl = [], op = [];
     for (const M of Ms) {
       if (closed && !isEmpty(closed)) { const c = closed.clone(); c.transform(M); cl.push(c); }
-      for (const o of open) { const c = o.clone(); c.transform(M); c.data.cap = o.data.cap; op.push(c); }
+      for (const o of open) { const c = o.clone(); c.transform(M); c.data.cap = o.data.cap; if (sym.join === false) c.data.apart = [sym.mirror, ...Ms[1].values].join(); op.push(c); }
     }
     const u = uniteAll(cl), lines = dedupeOpen(op);
     return { closed: u && !isEmpty(u) ? u : null, open: sym.join === false ? lines : joinOpen(lines) };
@@ -707,12 +707,12 @@ export function createGlyphCore(paper) {
       outer: for (let i = 0; i < list.length; i++) for (let j = 0; j < list.length; j++) {
         if (i === j) continue;
         const a = list[i], b = list[j];
-        if (a.closed || b.closed || (a.data.cap || '') !== (b.data.cap || '')) continue;
+        if (a.closed || b.closed || (a.data.cap || '') !== (b.data.cap || '') || a.data.apart && a.data.apart === b.data.apart) continue; // halves that were not to merge
         const ends = [a.firstSegment.point, a.lastSegment.point], bends = [b.firstSegment.point, b.lastSegment.point];
         if (ends.some(e => bends.some(f => e.isClose(f, tol)))) {
-          const cap = a.data.cap;
+          const cap = a.data.cap, apart = a.data.apart || b.data.apart;
           a.join(b, tol);
-          if (cap) a.data.cap = cap;
+          if (cap) a.data.cap = cap; if (apart) a.data.apart = apart;
           list.splice(j, 1);
           changed = true;
           break outer;

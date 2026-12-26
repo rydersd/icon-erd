@@ -81,7 +81,7 @@ export function addEmptyGroup(glyph) {
   glyph.layers.push({ id: newId(layerIds(glyph), 'group-layer'), name, role: 'primary', paint: 'stroke', node: { op: 'union', children: [] }, group: { id, name } }); return id;
 }
 
-const MARKS = ['mirrored', 'unmirrored'];
+const MARKS = ['mirrored', 'unmirrored', 'keepsOut'];
 /** why these layers cannot become one Boolean group, or null */
 const mirrorsDiffer = layers => layers.some(layer => !same(layer.symmetry, layers[0].symmetry));
 /** plain group → Boolean group. A shape without an operation yet cuts when `inside(node, below)`, otherwise it joins. Returns its node, or null */
@@ -122,13 +122,13 @@ export function booleanOff(glyph, node, boundsOf) {
   const layer = glyph.layers[l], root = p.length ? layer.node : null;
   pinOrigin(node, boundsOf); if (root) pinOrigin(root, boundsOf);
   const ids = layerIds(glyph), id = newId(new Set(glyph.layers.map(other => other.group?.id)), 'group'), name = node.name || layer.name || 'Group', style = styleOf(layer);
-  const { children, op, boolean, combine, ownStyle, ownLayer, name: _, fillet, mirrored, unmirrored, ...effects } = node;
+  const { children, op, boolean, combine, ownStyle, ownLayer, name: _, fillet, mirrored, unmirrored, keepsOut, ...effects } = node;
   const wrapped = effects.transform || effects.symmetry || effects.array;
   const operations = children.map((child, i) => operationOf(node, i));
   ids.delete(layer.id);
   const layers = children.map((child, i) => {
     let content = wrapped ? { op: 'union', name: child.name, ...structuredClone(effects), children: [child] } : child;
-    if (mirrored) content.mirrored = true; if (unmirrored) content.unmirrored = true;
+    if (mirrored) content.mirrored = true; if (unmirrored) content.unmirrored = true; if (keepsOut) content.keepsOut = true;
     content = root ? { ...structuredClone({ ...root, children: [] }), children: [content] } : { op: 'union', children: [content] };
     const next = { ...structuredClone(child.ownStyle || style), id: newId(ids, child.ownLayer?.id || layer.id), name: child.ownLayer?.name || child.name || `${name} ${i + 1}`, node: content, group: { id, name } };
     if (operations[i]) next.combine = operations[i];

@@ -703,7 +703,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 #gStroke { color: var(--text); }
 .draw-array .spacer { flex: 1; }
 .draw-array [hidden] { display: none; }
-#drawMirrorHint { min-width: 0; color: var(--text-2); }
+#drawMirrorOf { flex: 0 1 auto; min-width: 44px; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .draw-two button { display: grid; align-content: center; justify-items: center; line-height: 1.2; white-space: nowrap; }
 .draw-two b { font-weight: inherit; }
 .draw-two small { color: var(--text-2); font-size: 11px; font-weight: 400; }

@@ -1,4 +1,4 @@
-/** The mirror line of an icon: what crosses it, which points are merged on it, and which ends are close to it. */
+/** Mirror-line geometry in the coordinate space supplied by its caller. */
 import { carryLooks } from './corner-treatment.js';
 import { penPath, slicePen } from './pen-slice.js';
 
@@ -68,5 +68,33 @@ export function createMirrorLine(core, paper) {
     }
     return { merged: sym?.join === false ? [] : on, apart: sym?.join === false ? on : [], near };
   }
-  return { land, cutOff, trim, joints };
+  /** Joints for one item's raw form. `matrix` maps that form's mirror space to the canvas. */
+  function itemJoints(node, sym, matrix, reach) {
+    if (!sym?.mirror || (sym.rotate || 1) > 1) return { merged: [], apart: [], near: [] };
+    const source = { ...node, symmetry: undefined, transform: undefined, array: undefined }, lines = distances(sym), on = [], near = [], M = new paper.Matrix(...matrix);
+    const half = core.halfOf(core.evalNode(source), sym), cut = itemCut(node, sym, matrix);
+    for (const path of half.open) {
+      if (path.closed || lines.some(({ of }) => path.segments.every(({ point }) => Math.abs(of(point)) <= ON))) continue;
+      for (const { point } of [path.firstSegment, path.lastSegment]) if (lines.some(({ of }) => Math.abs(of(point)) <= ON) && !on.some(p => Math.hypot(p.x - point.x, p.y - point.y) <= ON)) { const shown = M.transform(point); on.push({ x: shown.x, y: shown.y }); }
+    }
+    core.eachFold(source, new paper.Matrix(), (part, space) => {
+      if (part.shape !== 'pen' || part.closed || part.array || part.beforeMirror || part.pts.length < 2) return part;
+      const actual = part === source ? node : part, at = space.clone().append(core.spaceOf(part));
+      for (const index of [0, part.pts.length - 1]) {
+        const raw = at.transform(new paper.Point(part.pts[index].x, part.pts[index].y)), shown = M.transform(raw), d = Math.min(...lines.map(({ of }) => Math.abs(of(raw)))); if (d <= ON || d >= reach || cut?.(shown) > ON) continue;
+        const to = at.inverted().transform(new paper.Point(land(sym, raw, reach))); near.push({ node: actual, index, x: shown.x, y: shown.y, to: { x: r4(to.x), y: r4(to.y) } });
+      }
+      return part;
+    });
+    return { merged: sym.join === false ? [] : on, apart: sym.join === false ? on : [], near };
+  }
+  /** How far a canvas point lies into the half discarded by an item's cut mirror. */
+  function itemCut(node, sym, matrix) {
+    if (!sym?.half || !sym.mirror) return null;
+    const source = { ...node, symmetry: undefined, transform: undefined, array: undefined }, lines = distances(sym), half = core.halfOf(core.evalNode(source), sym), points = [...(half.closed ? half.closed.children || [half.closed] : []), ...half.open].flatMap(path => path.segments.map(segment => segment.point));
+    let chosen = null; for (const point of points) { const value = lines[0].of(point); if (Math.abs(value) > ON) { chosen = Math.sign(value); break; } }
+    if (!chosen) return null;
+    const Mi = new paper.Matrix(...matrix).inverted(); return point => -chosen * lines[0].of(Mi.transform(new paper.Point(point.x, point.y)));
+  }
+  return { land, cutOff, trim, joints, itemJoints, itemCut };
 }

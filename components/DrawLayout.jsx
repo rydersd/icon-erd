@@ -162,19 +162,14 @@ export function DrawLayout() {
       <button type="button" data-draw="alignDone">Done</button>
     </div>
     <div className="draw-array" id="drawMirror" role="group" aria-label="Mirror options" hidden>
-      <div className="draw-kinds" role="group" aria-label="What to mirror">
-        <button type="button" data-mirror-of="icon" aria-pressed="false">Whole icon</button>
-        <button type="button" data-mirror-of="some" aria-pressed="false">Selected shapes</button>
-        <button type="button" data-mirror-of="copy" aria-pressed="false">Copy of shape</button>
-      </div>
+      <span id="drawMirrorOf">Whole icon</span>
       <div className="draw-kinds draw-two" role="group" aria-label="Direction">
         <button type="button" data-mirror-way="x" aria-label="X: left and right" aria-pressed="false"><b>X</b><small>left, right</small></button>
         <button type="button" data-mirror-way="y" aria-label="Y: top and bottom" aria-pressed="false"><b>Y</b><small>top, bottom</small></button>
       </div>
+      <button type="button" data-draw="mirrorCut" aria-pressed="false">Cut at the line</button>
       <div className="draw-kinds draw-two"><button type="button" data-draw="mirrorMerge" aria-label="Merge points" aria-describedby="drawMirrorCount" aria-pressed="false"><b>Merge points</b><small id="drawMirrorCount" /></button></div>
       <Slider name="mirrorSnap" label="Snap distance" />
-      <div className="draw-kinds"><button type="button" data-draw="mirrorShape" aria-pressed="true" hidden>Mirror this shape</button></div>
-      <span id="drawMirrorHint" />
       <span className="spacer" />
       <button type="button" data-draw="mirrorStraight">Straighten</button>
       <button type="button" data-draw="mirrorFlatten">Flatten</button>
