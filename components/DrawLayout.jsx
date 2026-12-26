@@ -9,6 +9,9 @@ const PATHS = {
   object: <path d="M6 3l12 9-5.4 1.3 3.2 6-2.6 1.4-3.2-6L6 18z" fill="currentColor" />,
   edge: <><path d="M7.500 16.500l9-9" strokeWidth="3" /><circle cx="5" cy="19" r="2.300" /><circle cx="19" cy="5" r="2.300" /></>,
   anchor: <><path d="M3.500 19C4.500 11 8 7 12 7s7.500 4 8.500 12" /><rect x="9" y="4" width="6" height="6" fill="currentColor" /></>,
+  align: <path d="M4 3v18M8 7h10v4H8zM8 14h6v4H8z" />,
+  alignLeft: <path d="M4 3v18M8 7h10v4H8zM8 14h6v4H8z" />, alignCenter: <path d="M12 3v18M6 7h12v4H6zM9 14h6v4H9z" />, alignRight: <path d="M20 3v18M6 7h10v4H6zM10 14h6v4h-6z" />,
+  alignTop: <path d="M3 4h18M7 8v10h4V8zM14 8v6h4V8z" />, alignMiddle: <path d="M3 12h18M7 6v12h4V6zM14 9v6h4V9z" />, alignBottom: <path d="M3 20h18M7 6v10h4V6zM14 10v6h4v-6z" />,
   parallel: <path d="M8 20L12 4M13 20l4-16" />,
   square: <path d="M5 4v15h15M5 13.500h5.500V19" />,
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
@@ -112,6 +115,7 @@ export function DrawLayout() {
           <button type="button" data-draw="square"><Icon name="square" /><span>Right angle</span></button>
           <p id="drawEdgeNote" aria-live="polite" />
         </div>
+        <button type="button" data-draw="align" aria-expanded="false" aria-controls="drawAlign"><Icon name="align" /><span>Align</span></button>
         <Slider name="weight" label="Thickness" />
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
@@ -143,6 +147,16 @@ export function DrawLayout() {
       <span className="spacer" />
       <button type="button" data-draw="arrayOff">Off</button>
       <button type="button" data-draw="arrayDone">Done</button>
+    </div>
+    <div className="draw-array" id="drawAlign" role="group" aria-label="Align" hidden>
+      {[['Across', ['Left', 'Center', 'Right']], ['Up and down', ['Top', 'Middle', 'Bottom']]].map(([group, ways]) => <div key={group} className="draw-kinds" role="group" aria-label={group}>
+        {ways.map(way => <button key={way} type="button" data-align={way.toLowerCase()} aria-label={`Align ${way.toLowerCase()}`}><Icon name={`align${way}`} /></button>)}
+      </div>)}
+      <label className="draw-tenth"><input type="checkbox" data-align-option="pixel" /> Snap to pixel</label>
+      <label className="draw-tenth"><input type="checkbox" data-align-option="distribute" /> Distribute</label>
+      <span id="drawAlignNote" aria-live="polite" />
+      <span className="spacer" />
+      <button type="button" data-draw="alignDone">Done</button>
     </div>
     <div className="draw-array" id="drawMirror" role="group" aria-label="Mirror options" hidden>
       <div className="draw-kinds" role="group" aria-label="What to mirror">

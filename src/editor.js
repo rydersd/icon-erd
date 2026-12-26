@@ -27,6 +27,7 @@ import { HOLD, TENTH, createDrawLayout, snapDots } from './draw-layout.js';
 import { penPath } from './pen-slice.js';
 import { between, edgeCount, edgeEnds, edgeLine, extend, makeParallel, makeSquare, pulledWith, pullsAt, slideWith, withoutEdges } from './edges.js';
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
+import { alignMoves } from './align.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, turnArm } from './point-kind.js';
 import { pointReadout } from './point-readout.js';
@@ -4985,6 +4986,28 @@ function toggleSolid() {
   });
   if (!changed) status(scoped ? 'Only a closed shape can be solid.' : 'There is no closed shape to fill yet.', true);
 }
+/** what Align moves, by tool: the selected edges, anchors or whole objects, each with its box on the canvas */
+function alignItems() {
+  const around = points => ({ x0: Math.min(...points.map(p => p.x)), y0: Math.min(...points.map(p => p.y)), x1: Math.max(...points.map(p => p.x)), y1: Math.max(...points.map(p => p.y)) }), edges = chosenEdges();
+  if (edges.length) return edges.map(({ selection, index }) => { const { a, b } = edgeLine(edgeNow({ selection, index })); return { box: around([a, b]), anchors: edgeEnds(getNode(selection), index).map(i => ({ selection, index: i })) }; });
+  if ((S.tool === 'direct' || S.tool === 'area' && S.areaScope === 'anchors') && S.selectedAnchors.length) return S.selectedAnchors.filter(({ selection, index }) => getNodeOrNull(selection)?.pts?.[index]).map(anchor => ({ box: around([ap(fullMatrix(anchor.selection), getNode(anchor.selection).pts[anchor.index])]), anchors: [anchor] }));
+  const picked = S.sel.flatMap(s => s.p !== null ? [s] : itemsOf(S.glyph.layers[s.l]).map((_, i) => ({ l: s.l, p: listsItems(S.glyph.layers[s.l]) ? [i] : [] })));
+  return picked.filter((s, i) => !picked.some((other, k) => k !== i && other.l === s.l && other.p.length < s.p.length && prefixOf(other.p, s.p))).flatMap(s => {
+    const all = formCache.filter(f => f.fm && f.l === s.l && prefixOf(s.p, f.p)).flatMap(f => [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]).map(item => item.bounds).filter(b => b && (b.width || b.height || b.x || b.y));
+    return all.length ? [{ box: around(all.flatMap(b => [{ x: b.left, y: b.top }, { x: b.right, y: b.bottom }])), s }] : [];
+  });
+}
+/** aligns or distributes them as one undo step; false when nothing moved */
+function alignSelection(way, options) {
+  const items = alignItems(), moves = items.length ? alignMoves(items.map(item => item.box), way, { ...options, frame: { x0: 0, y0: 0, x1: 24, y1: 24 } }) : null; if (!moves?.some(({ dx, dy }) => dx || dy)) return false;
+  for (const { anchors = [] } of items) for (const { selection } of anchors) for (const own of [...ancestorsOf(selection), getNode(selection)]) pinOrigin(own, core.rawBounds);
+  const done = new Set();
+  items.forEach(({ s, anchors }, k) => {
+    const { dx, dy } = moves[k]; if (!dx && !dy) return; if (s) { translateSel(s, dx, dy, items.length > 1); return; }
+    for (const { selection, index } of anchors) { const key = `${treeKey(selection)}:${index}`; if (done.has(key)) continue; done.add(key); const point = getNode(selection).pts[index], by = apv(inv(fullMatrix(selection)), { x: dx, y: dy }); point.x = r4(point.x + by.x); point.y = r4(point.y + by.y); }
+  });
+  commit(); refresh(true); return true;
+}
 /** the nodes an array is on: the selected shapes, or the group around one that has an array already */
 function arrayTargets() {
   const out = [];
@@ -5386,7 +5409,7 @@ iconSheet = createIconSheet({ root, listen, api: {
 } });
 drawLayout = createDrawLayout({ root, S, listen, api: {
   holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
-  ...layerActions, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
+  ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
   changed(on) {
     if (gesture) cancelGesture();
