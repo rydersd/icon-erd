@@ -725,6 +725,12 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 /* a ring with a dot is the sign of an exception, here as on the canvas */
 .draw-selection [data-draw="corner"][data-own]::after, #drawCornerNote[data-own]::before { content: ''; flex: none; display: inline-block; width: 4px; height: 4px; border: 3px solid var(--bg); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
 #drawAlignNote { color: var(--text-2); } #drawAlign .draw-tenth { white-space: nowrap; }
+@media (max-width: 1300px) {
+  .workbench[data-layout="draw"][data-align-strip] > .app { padding-bottom: 116px; }
+  .workbench[data-layout="draw"] > #drawAlign:not([hidden]) { flex-wrap: wrap; align-content: center; height: 116px; }
+  #drawAlign .spacer { display: none; }
+  #drawAlign [data-draw="alignDone"] { margin-left: auto; }
+}
 #drawCornerNote { display: flex; align-items: center; gap: 8px; color: var(--text-2); white-space: nowrap; }
 .corner-ends { display: flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
 .draw-kinds.corner-styles[hidden], .corner-ends[hidden] { display: none; }
