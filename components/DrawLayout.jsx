@@ -154,6 +154,7 @@ export function DrawLayout() {
       {[['Across', ['Left', 'Center', 'Right']], ['Up and down', ['Top', 'Middle', 'Bottom']]].map(([group, ways]) => <div key={group} className="draw-kinds" role="group" aria-label={group}>
         {ways.map(way => <button key={way} type="button" data-align={way.toLowerCase()} aria-label={`Align ${way.toLowerCase()}`}><Icon name={`align${way}`} /></button>)}
       </div>)}
+      <label className="draw-tenth"><input type="checkbox" data-align-option="together" /> Keep together</label>
       <label className="draw-tenth"><input type="checkbox" data-align-option="pixel" /> Snap to pixel</label>
       <label className="draw-tenth"><input type="checkbox" data-align-option="distribute" /> Distribute</label>
       <span id="drawAlignNote" aria-live="polite" />

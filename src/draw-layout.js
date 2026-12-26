@@ -75,14 +75,14 @@ export function createDrawLayout({ root, S, listen, api }) {
   const closeCorners = () => { if (corners.open) corners.show(false); };
   function closeArray() { arrayOpen = false; syncArray(); api.arrayView(); }
   /** The Align strip: six directions for what is selected; Distribute makes the same buttons spread three or more evenly */
-  const alignStrip = $('drawAlign'), aligning = { pixel: false, distribute: false, ...stored('gw-draw-align', {}) }; let alignOpen = false;
+  const alignStrip = $('drawAlign'), aligning = { pixel: false, distribute: false, together: false, ...stored('gw-draw-align', {}) }; if (aligning.together) aligning.distribute = false; let alignOpen = false;
   function syncAlign() {
     const count = api.align.count(); if (!count) alignOpen = false; alignStrip.hidden = !alignOpen; button('align').setAttribute('aria-expanded', String(alignOpen)); if (!alignOpen) return false;
     const few = aligning.distribute && count < 3; for (const way of alignStrip.querySelectorAll('[data-align]')) way.disabled = few; for (const option of alignStrip.querySelectorAll('[data-align-option]')) option.checked = !!aligning[option.dataset.alignOption];
-    $('drawAlignNote').textContent = few ? 'Select three or more to distribute.' : count === 1 ? 'One alone aligns to the icon.' : ''; return true;
+    $('drawAlignNote').textContent = few ? 'Select three or more to distribute.' : aligning.together && count > 1 ? 'Moves as one, to the icon.' : count === 1 ? 'One alone aligns to the icon.' : ''; return true;
   }
   for (const way of alignStrip.querySelectorAll('[data-align]')) listen(way, 'click', () => { list.close(false); api.align.run(way.dataset.align, aligning); });
-  for (const option of alignStrip.querySelectorAll('[data-align-option]')) listen(option, 'change', () => { aligning[option.dataset.alignOption] = option.checked; store('gw-draw-align', JSON.stringify(aligning)); syncAlign(); });
+  for (const option of alignStrip.querySelectorAll('[data-align-option]')) listen(option, 'change', () => { const key = option.dataset.alignOption; aligning[key] = option.checked; if (option.checked && key === 'together') aligning.distribute = false; if (option.checked && key === 'distribute') aligning.together = false; store('gw-draw-align', JSON.stringify(aligning)); syncAlign(); });
 
   /** The Mirror strip, for the whole icon or for a linked copy of the selected shape: direction, merging, and making it real */
   function openMirror(open) { if (open) { arrayOpen = false; closeCorners(); } mirrorOpen = open; syncArray(); api.arrayView(); }
@@ -112,7 +112,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     syncMirror(); corners.sync(); button('corners').setAttribute('aria-expanded', String(!!corners.open)); const own = api.array()?.array, mirrored = own?.kind === 'mirror';
     const array = arrayOpen && !mirrored ? own : null; arrayOpen = !!array; button('array').disabled = mirrored;
     if (array || mirrorOpen || corners.open) alignOpen = false; const align = syncAlign();
-    strip.hidden = !array; root.toggleAttribute('data-array', !!array || !!mirrorOpen || !!corners.open || align); root.toggleAttribute('data-corner-strip', !!corners.open); root.toggleAttribute('data-mirror-strip', !!mirrorOpen); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!own && !mirrored));
+    strip.hidden = !array; root.toggleAttribute('data-array', !!array || !!mirrorOpen || !!corners.open || align); root.toggleAttribute('data-align-strip', align); root.toggleAttribute('data-corner-strip', !!corners.open); root.toggleAttribute('data-mirror-strip', !!mirrorOpen); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!own && !mirrored));
     if (!array) return;
     for (const kind of strip.querySelectorAll('[data-kind]')) kind.setAttribute('aria-pressed', String(kind.dataset.kind === array.kind));
     for (const [key, { of, step, unit = '' }] of Object.entries(STEPS)) {
