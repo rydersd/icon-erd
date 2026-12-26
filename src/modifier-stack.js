@@ -1,12 +1,11 @@
 import { OPERAND_KEYS } from './boolean-ops.js';
-import { ap, apv, mul } from './affine.js';
-import { localAxis } from './own-mirror.js';
+import { ap, apv, inv } from './affine.js';
+import { legacySymmetry, localAxis, unevenScale } from './own-mirror.js';
 import { lineDirection } from './mirror-line.js';
 
 export const LIMITS = { all: 6, each: 3, copies: 200 };
-const clone = value => structuredClone(value);
+const clone = value => structuredClone(value), r4 = value => Math.round(value * 1e4) / 1e4;
 const ownerKeys = ['name', 'edge', 'hidden', ...OPERAND_KEYS];
-const present = (node, key) => node[key] != null;
 
 /** Only these one-child unions are modifier wrappers. Ordinary groups stay ordinary groups. */
 export const isStack = node => node?.stack === true && node.op === 'union' && node.children?.length === 1;
@@ -25,80 +24,50 @@ export function stackOf(node) {
   });
 }
 
-/** Values that describe the whole object ride on its outer wrapper. */
-export function transferToWrapper(node) {
-  const wrapper = { op: 'union', stack: true, children: [node] };
-  for (const key of ownerKeys) if (present(node, key)) { wrapper[key] = node[key]; delete node[key]; }
-  if (node.pulses && !node.pulses.along) { wrapper.pulses = node.pulses; delete node.pulses; }
-  return wrapper;
-}
-const restoreOwner = (node, owner) => {
-  for (const key of ownerKeys) if (present(owner, key)) node[key] = clone(owner[key]);
-  if (owner.pulses && !owner.pulses.along) node.pulses = clone(owner.pulses);
-  return node;
-};
-
-const put = (node, kind, value) => {
-  if (kind === 'mirror' && !node.symmetry && !node.array) { node.symmetry = clone(value); return node; }
-  if (kind === 'array' && !node.array) { node.array = clone(value); return node; }
-  const wrapper = transferToWrapper(node);
-  if (kind === 'mirror') wrapper.symmetry = clone(value); else wrapper.array = clone(value);
-  return wrapper;
-};
-
-/** Add one outer modifier. Mirror then Array uses the old, compact node form. */
-export function addModifier(node, kind, value) {
-  if (!node || !['mirror', 'array'].includes(kind)) return node;
-  return put(node, kind, value);
-}
-
-const ownerOf = node => {
-  let at = node, owner = {};
-  while (at) {
-    for (const key of ownerKeys) if (present(at, key) && !present(owner, key)) owner[key] = at[key];
-    if (at.pulses && !at.pulses.along && !owner.pulses) owner.pulses = at.pulses;
-    if (!isStack(at)) break; at = at.children[0];
-  }
-  return owner;
-};
-const bareOf = node => {
-  const bare = clone(bodyOf(node)); delete bare.symmetry; delete bare.array;
-  return restoreOwner(bare, ownerOf(node));
-};
-const nodeMatrix = node => {
-  const t = node?.transform; if (!t || (!(+t.rotate) && (t.scaleX == null || +t.scaleX === 1) && (t.scaleY == null || +t.scaleY === 1) && !t.flipX && !t.flipY)) return [1, 0, 0, 1, 0, 0];
+/** a node's own turn and size as a matrix; a node that is turned has its origin pinned before it gets here */
+const matrixOf = t => {
   const [x, y] = t.origin || [12, 12], sx = (t.scaleX == null ? 1 : +t.scaleX) * (t.flipX ? -1 : 1), sy = (t.scaleY == null ? 1 : +t.scaleY) * (t.flipY ? -1 : 1), a = (+t.rotate || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   return [c * sx, s * sx, -s * sy, c * sy, x - (c * sx * x - s * sy * y), y - (s * sx * x + c * sy * y)];
 };
-const framesOf = node => {
-  const out = new Map();
-  const walk = (at, parent) => { const full = mul(parent, nodeMatrix(at)); out.set(at, { full, parent }); for (const child of at.children || []) walk(child, full); };
-  walk(node, [1, 0, 0, 1, 0, 0]); return out;
+/** a mirror or array in another space, where it does the same; a grid stays level and an Array around keeps its direction */
+const through = (M, { kind, value, ...rest }) => {
+  if (kind === 'array') { const at = ap(M, { x: value.x ?? 12, y: value.y ?? 12 }), a = (value.angle || 0) * Math.PI / 180, dir = apv(M, { x: Math.cos(a), y: Math.sin(a) }); return { ...rest, kind, value: { ...value, x: r4(at.x), y: r4(at.y), ...(value.kind === 'row' ? { angle: r4((Math.atan2(dir.y, dir.x) * 180 / Math.PI + 360) % 360), spacing: r4(value.spacing * Math.hypot(dir.x, dir.y)) } : {}) } }; }
+  const { x = 12, y = 12, angle = 0 } = value.axis || {}, dir = apv(M, lineDirection(value.mirror, angle)), turned = value.mirror === 'y' ? Math.atan2(dir.y, dir.x) : Math.atan2(dir.x, -dir.y);
+  return { ...rest, kind, value: { ...value, axis: localAxis(value.mirror, [1, 0, 0, 1, 0, 0], ap(M, { x, y }), turned * 180 / Math.PI) } };
 };
-const axisOf = value => value.axis ? { x: value.axis.x ?? 12, y: value.axis.y ?? 12, angle: value.axis.angle || 0 } : { x: value.x ?? 12, y: value.y ?? 12, angle: value.angle || 0 };
-const canvasAngle = (mirror, direction) => mirror === 'y' ? Math.atan2(direction.y, direction.x) * 180 / Math.PI : Math.atan2(direction.x, -direction.y) * 180 / Math.PI;
-const mirrorIn = (value, source, target) => {
-  const mirror = value.mirror || value.axis, axis = axisOf(value), point = ap(source, axis), direction = apv(source, lineDirection(mirror, axis.angle));
-  return { mirror, rotate: 1, axis: localAxis(mirror, target, point, canvasAngle(mirror, direction)), ...(value.off ? { off: true } : {}) };
-};
-const rebuild = (node, entries) => {
-  const frames = framesOf(node), base = bareOf(node); let out = base;
-  for (const entry of entries) {
-    const direct = entry.kind === 'mirror' ? !out.symmetry && !out.array : !out.array;
-    const target = entry.kind === 'mirror' ? direct ? nodeMatrix(out) : [1, 0, 0, 1, 0, 0] : [1, 0, 0, 1, 0, 0];
-    const source = entry.kind === 'mirror' ? frames.get(entry.node)?.full || [1, 0, 0, 1, 0, 0] : frames.get(entry.node)?.parent || [1, 0, 0, 1, 0, 0];
-    out = put(out, entry.kind, entry.kind === 'mirror' ? mirrorIn(entry.value, source, target) : entry.value);
-  }
-  return out;
-};
-
-export function removeModifier(node, index) {
-  const entries = stackOf(node); if (index < 0 || index >= entries.length) return node;
-  return rebuild(node, entries.filter((_, i) => i !== index));
+/** What is done to the shape, from the inside out: mirrors, arrays, and the turns in between. `counted`: a member of the stack. */
+function stepsOf(node) {
+  const nodes = []; for (let at = node; at; at = isStack(at) ? at.children[0] : null) nodes.unshift(at);
+  return nodes.flatMap(({ symmetry, transform, array }) => [
+    ...(symmetry ? [{ kind: 'mirror', value: symmetry, counted: !!symmetry.mirror }] : []), ...(transform ? [{ kind: 'turn', value: transform }] : []),
+    ...(array ? [array.kind === 'mirror' ? { kind: 'mirror', value: { ...legacySymmetry(array), ...(array.off ? { off: true } : {}) }, counted: true } : { kind: 'array', value: array, counted: true }] : []),
+  ]);
 }
+/** The shape with these steps, in as few nodes as possible: one node holds a mirror, a turn and an array, in that order. The shape itself stays the same object; `node` is used up. */
+function build(node, steps) {
+  steps = clone(steps);
+  const owner = {}, take = at => { for (const key of ownerKeys) if (at[key] != null) { owner[key] ??= at[key]; delete at[key]; } if (at.pulses && !at.pulses.along) { owner.pulses ??= at.pulses; delete at.pulses; } };
+  let at = node; while (isStack(at)) { take(at); at = at.children[0]; } take(at); delete at.symmetry; delete at.transform; delete at.array;
+  for (const step of steps) {
+    const key = { mirror: 'symmetry', turn: 'transform', array: 'array' }[step.kind];
+    if (step.kind === 'mirror' && step.counted && at.transform && !at.symmetry && !at.array && !unevenScale(at)) { at.symmetry = through(inv(matrixOf(at.transform)), step).value; continue; }
+    if (at.array || step.kind !== 'array' && at.transform || step.kind === 'mirror' && at.symmetry) at = { op: 'union', stack: true, children: [at] };
+    at[key] = step.value;
+  }
+  return Object.assign(at, owner);
+}
+
+/** One more on top; `value` is in the space of the node's parent. */
+export const addModifier = (node, kind, value) => build(node, [...stepsOf(node), { kind, value, counted: true }]);
+export function removeModifier(node, index) {
+  const steps = stepsOf(node), gone = steps.filter(step => step.counted)[index]; return gone ? build(node, steps.filter(step => step !== gone)) : node;
+}
+/** Another place in the order. Lines and centers stay where they are on the canvas. */
 export function moveModifier(node, from, to) {
-  const entries = stackOf(node); if (from < 0 || from >= entries.length || to < 0 || to >= entries.length || from === to) return node;
-  const [entry] = entries.splice(from, 1); entries.splice(to, 0, entry); return rebuild(node, entries);
+  const steps = stepsOf(node), all = steps.filter(step => step.counted); if (!all[from] || !all[to] || from === to) return node;
+  let step = all[from]; const at = steps.indexOf(step), end = steps.indexOf(all[to]), out = to > from, crossed = out ? steps.slice(at + 1, end + 1) : steps.slice(end, at).reverse();
+  for (const { kind, value } of crossed) if (kind === 'turn') step = through(out ? matrixOf(value) : inv(matrixOf(value)), step);
+  steps.splice(at, 1); steps.splice(end, 0, step); return build(node, steps);
 }
 
 const copies = array => !array || array.off || array.kind === 'mirror' ? 1 : (array.kind === 'grid' ? array.count * (array.rows || 1) : array.count) || 1;

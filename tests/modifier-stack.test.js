@@ -52,3 +52,14 @@ test('a stack is saved and read as it is, and a group somebody made is not a sta
   const made = stacked(line(), ['mirror', mirror('x')], ['mirror', mirror('y')]), read = normalizeGlyph(copy(icon(made))); assert.deepEqual(kinds(read.layers[0].node.children[0]), ['x', 'y']); assert.deepEqual(drawn(read.layers[0].node.children[0]), drawn(made));
   const group = { op: 'union', name: 'Pair', symmetry: mirror('y'), children: [line({ symmetry: mirror('x') })] }; assert.deepEqual(kinds(group), ['y']); assert.equal(bodyOf(group), group); assert.equal(layerRows(icon(group))[0].rows.length, 1);
 });
+test('a stack that was turned as a whole keeps its turn when a modifier is added, taken away or moved', () => {
+  const turned = { ...stacked(line(), ['mirror', mirror('x')], ['mirror', mirror('y')]), transform: { rotate: 30, origin: [12, 12] } }, near = (a, b, why) => { assert.equal(a.length, b.length, why); a.forEach((box, i) => box.forEach((v, k) => assert.ok(Math.abs(v - b[i][k]) < .02, `${why}: ${box} / ${b[i]}`))); };
+  near(drawn(removeModifier(copy(turned), 1)), drawn(line({ symmetry: mirror('x'), transform: { rotate: 30, origin: [12, 12] } })), 'without the second');
+  near(drawn(moveModifier(copy(turned), 0, 1)), drawn(turned), 'crossed mirrors in the other order'); const added = addModifier(copy(turned), 'array', row(2, 3)); assert.equal(drawn(added).length, 8); near(drawn(removeModifier(copy(added), 2)), drawn(turned), 'added and taken away');
+});
+test('a mirror keeps its cut and its merging when the order changes', () => {
+  const cut = { ...mirror('x', 8), half: true, join: false }, made = stacked(line(), ['mirror', cut], ['array', row(2, 5)]), moved = stackOf(moveModifier(copy(made), 0, 1))[1].value; assert.equal(moved.half, true); assert.equal(moved.join, false);
+});
+test('a first mirror on a turned shape has its line where it was asked for', () => {
+  const shape = line({ transform: { rotate: 90, origin: [4.5, 4.5] } }), made = addModifier(copy(shape), 'mirror', mirror('x')); const [a, b] = drawn(made); assert.deepEqual([a[0] + b[2], a[2] + b[0]], [24, 24]); assert.equal(made.stack, undefined);
+});

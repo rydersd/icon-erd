@@ -1,5 +1,6 @@
 /** The Layers panel of the draw layout. It lists what layerRows() finds, topmost first; the editor supplies the actions, see `api` in editor.js. */
 import { OPERATIONS } from './boolean-ops.js';
+import { bodyOf } from './modifier-stack.js';
 
 const LABEL = { base: 'Base', join: 'Join', cut: 'Cut', intersect: 'Intersect', exclude: 'Exclude' };
 const ICON = {
@@ -26,9 +27,9 @@ const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</
 export function createDrawLayers({ root, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set(), openModifiers = new WeakSet(), openModifierGroups = new Set();
   let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null, reviewing = false; // naming: { key, row, input, pressed }
-  let slide = null, opened = null, swallow = false, stale = false, modifierDrag = null; // naming: a modifier grip only reorders its stack
+  let slide = null, opened = null, swallow = false, stale = false, modifierDrag = null;
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
-  const modifierOpen = row => row.id ? openModifierGroups.has(row.id) : openModifiers.has(row.node);
+  const modifierOpen = row => row.id ? openModifierGroups.has(row.id) : openModifiers.has(bodyOf(row.node));
   const modifierKey = (row, modifier) => `modifier:${row.id || `${row.l}:${row.p.join('.')}`}:${modifier.kind}:${modifier.index ?? ''}`;
 
   function make(name, label, content, attributes = {}) {
@@ -61,13 +62,15 @@ export function createDrawLayers({ root, listen, api }) {
     el.innerHTML = `${svg('open')}<span>${modifiers[0].icon ? 'Whole icon: ' : ''}${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array').join(', ')}</span>`;
     return el;
   }
+  /** what a modifier is called: by what it does when the shape has more of the kind */
+  const modifierTitle = modifier => modifier.several ? api.modifierText(modifier) : { mirror: 'Mirror', pulses: 'Pulses', array: 'Array' }[modifier.kind];
   function modifierLine(row, depth, modifier) {
-    const name = modifier.icon ? 'whole icon' : row.name, title = api.modifierText?.(modifier) || (modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array'), plain = modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
-    const main = make('modifier', `${plain} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
+    const name = modifier.icon ? 'whole icon' : row.name, title = modifierTitle(modifier), el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
+    const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}${modifier.several ? '' : `<small>${api.modifierNote(modifier)}</small>`}</span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
     el.append(main, visible); if (modifier.index != null) el.append(make('modifierGrip', `Move ${title} of ${name}`, svg('grip'))); return el;
   }
-  function reviewElement(item) {
-    const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name;
+  function reviewElement(item, at) {
+    const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name; el.dataset.oddAt = at;
     const thumb = document.createElement('i'); thumb.className = 'draw-thumb'; if (row) thumb.innerHTML = api.rowPicture(row);
     const text = document.createElement('span'); text.textContent = item.proposal ? `${item.name} → ${item.proposal}` : item.name;
     const actions = document.createElement('span'); actions.className = 'draw-name-review-actions';
@@ -76,9 +79,9 @@ export function createDrawLayers({ root, listen, api }) {
     const keep = document.createElement('button'); keep.type = 'button'; keep.dataset.oddAction = 'keep'; keep.setAttribute('aria-label', `Keep ${item.name}`); keep.textContent = 'Keep'; actions.append(keep); el.append(thumb, text, actions); return el;
   }
   function render() {
-    if (panel.hidden || dragging || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
+    if (panel.hidden || dragging || modifierDrag || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
     if (reviewing) {
-      const odd = api.oddNames(); if (!odd.length) { reviewing = false; render(); return; }
+      const odd = api.oddNames(true); if (!odd.length) { reviewing = false; render(); return; }
       const back = document.createElement('button'); back.type = 'button'; back.className = 'draw-name-back'; back.dataset.oddAction = 'back'; back.setAttribute('aria-label', 'Back to layers'); back.textContent = 'Layers';
       list.replaceChildren(back, ...odd.map(reviewElement)); $('drawSeveral').setAttribute('aria-pressed', 'false'); return;
     }
@@ -138,14 +141,14 @@ export function createDrawLayers({ root, listen, api }) {
     if (action === 'back') { reviewing = false; render(); return; }
     if (action === 'review') { reviewing = true; render(); return; }
     const item = event.target.closest('[data-odd-name]'); if (!item) return;
-    const odd = api.oddNames().find(value => value.name === item.dataset.oddName); if (!odd) return;
+    const odd = api.oddNames(true)[item.dataset.oddAt]; if (odd?.name !== item.dataset.oddName) return;
     if (action === 'use') api.useOdd(odd); else if (action === 'keep') api.keepOdd(odd); else { const row = api.oddRow(odd); reviewing = false; render(); if (row) rename(row); return; }
     render();
   });
   // A slide to the left shows row actions; about two thirds of the row deletes.
   function place(el, entry, x, full = false) {
     const { row, modifier } = entry;
-    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; const items = modifier ? [['modifierDelete', 'Remove']] : [['duplicate', 'Duplicate'], ...(api.canFlattenRow(row) ? [['flatten', 'Flatten']] : []), ['delete', 'Delete']]; const name = modifier ? `${modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array'} of ${modifier.icon ? 'whole icon' : row.name}` : row.name; actions.append(...items.map(([action, label]) => make(action, `${label} ${name}`, `${svg(action === 'modifierDelete' ? 'delete' : action)}<span>${label}</span>`))); el.append(actions); }
+    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; const items = modifier ? [['modifierDelete', 'Remove']] : [['duplicate', 'Duplicate'], ...(api.canFlattenRow(row) ? [['flatten', 'Flatten']] : []), ['delete', 'Delete']]; const name = modifier ? `${modifierTitle(modifier)} of ${modifier.icon ? 'whole icon' : row.name}` : row.name; actions.append(...items.map(([action, label]) => make(action, `${label} ${name}`, `${svg(action === 'modifierDelete' ? 'delete' : action)}<span>${label}</span>`))); el.append(actions); }
     el.style.setProperty('--slide', `${x}px`); el.toggleAttribute('data-slid', true); el.toggleAttribute('data-full', full);
   }
   function shut(el) { if (!el?.hasAttribute('data-slid')) return; el.removeAttribute('data-full'); el.style.setProperty('--slide', '0px'); setTimeout(() => { if (el.style.getPropertyValue('--slide') !== '0px' || slide?.el === el) return; el.querySelector('.draw-slide')?.remove(); el.removeAttribute('data-slid'); }, 200); }
@@ -189,7 +192,7 @@ export function createDrawLayers({ root, listen, api }) {
     duplicate: ({ row }) => { opened = null; api.duplicateRow(row); render(); },
     delete: ({ row, siblings }) => { const i = siblings.indexOf(row), next = siblings[i - 1] || siblings[i + 1]; opened = null; if (next) focus = { key: identity(next), action: 'select' }; api.removeRow(row); render(); },
     flatten: ({ row }) => { more = opened = null; api.flattenRow(row); render(); },
-    modifiers: ({ row }) => { const set = row.id ? openModifierGroups : openModifiers, key = row.id || row.node; if (set.has(key)) set.delete(key); else set.add(key); render(); },
+    modifiers: ({ row }) => { const set = row.id ? openModifierGroups : openModifiers, key = row.id || bodyOf(row.node); if (set.has(key)) set.delete(key); else set.add(key); render(); },
     modifier: entry => api.openModifier(entry.row, entry.modifier),
     modifierVisible: entry => api.toggleModifier(entry.row, entry.modifier),
     modifierDelete: entry => { opened = null; api.removeModifier(entry.row, entry.modifier); render(); (list.querySelector('.draw-modifier [data-layer="modifier"], .draw-row [data-layer="select"]'))?.focus({ preventScroll: true }); },
@@ -243,7 +246,7 @@ export function createDrawLayers({ root, listen, api }) {
     render();
   }
   listen(list, 'pointerdown', event => {
-    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'); if (modifierGrip) { const el = modifierGrip.closest('.draw-modifier'), entry = shown.get(el); modifierDrag = { id: event.pointerId, entry, y: event.clientY }; list.setPointerCapture(event.pointerId); return; }
+    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'); if (modifierGrip) { if (modifierDrag || dragging || event.button || opened) return; event.preventDefault(); const el = modifierGrip.closest('.draw-modifier'), entry = shown.get(el); modifierDrag = { id: event.pointerId, el, entry, from: event.clientY, to: entry.modifier.index, moved: false }; list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); return; }
     startSlide(event);
     const grip = event.target.closest('[data-layer="grip"]'); if (!grip || dragging || event.button || opened) return;
     event.preventDefault(); let el = grip.closest('.draw-row'), entry = shown.get(el);
@@ -251,9 +254,18 @@ export function createDrawLayers({ root, listen, api }) {
     dragging = { id: event.pointerId, el, entry, x: event.clientX, from: event.clientY, y: event.clientY, scroll: list.scrollTop, to: entry.siblings.indexOf(entry.row), moved: false };
     list.setPointerCapture(event.pointerId); el.toggleAttribute('data-dragged', true); scroll();
   });
-  listen(list, 'pointermove', event => { moveSlide(event); if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4 && Math.abs(event.clientY - dragging.from) >= Math.abs(event.clientX - dragging.x)) follow(); });
-  listen(list, 'pointerup', event => { if (modifierDrag?.id === event.pointerId) { const { entry, y } = modifierDrag; modifierDrag = null; const to = event.clientY < y ? Math.max(0, entry.modifier.index - 1) : entry.modifier.index + 1; api.moveModifier?.(entry.row, entry.modifier.index, to); render(); return; } endSlide(event, true); if (dragging?.id === event.pointerId) drop(true); });
-  listen(list, 'pointercancel', event => { if (modifierDrag?.id === event.pointerId) modifierDrag = null; endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
+  /** a modifier moves among the others of its shape; a line shows where it lands */
+  function followModifier(y) {
+    const { el, entry, from } = modifierDrag; if (!(modifierDrag.moved ||= Math.abs(y - from) > 4)) return;
+    const own = [...shown].filter(([, other]) => other.row === entry.row && other.modifier?.index != null).map(([node]) => node), others = own.filter(node => node !== el), middle = node => { const { top, bottom } = node.getBoundingClientRect(); return (top + bottom) / 2; };
+    const to = others.filter(node => middle(node) < y).length; modifierDrag.to = to; for (const node of own) node.removeAttribute('data-drop'); el.style.translate = `0 ${y - from}px`;
+    if (to !== entry.modifier.index) { if (others[to]) others[to].dataset.drop = 'before'; else others.at(-1).dataset.drop = 'after'; }
+  }
+  function reorder(entry, to) { const { index, kind } = entry.modifier; if (to !== index && to >= 0) { focus = { key: modifierKey(entry.row, { kind, index: to }), action: 'modifierGrip' }; api.moveModifier(entry.row, index, to); } render(); }
+  function dropModifier(commit) { const { entry, to, moved } = modifierDrag; modifierDrag = null; reorder(entry, commit && moved ? to : entry.modifier.index); }
+  listen(list, 'pointermove', event => { if (modifierDrag?.id === event.pointerId) { followModifier(event.clientY); return; } moveSlide(event); if (dragging?.id !== event.pointerId) return; dragging.y = event.clientY; if (dragging.moved ||= Math.abs(event.clientY - dragging.from) > 4 && Math.abs(event.clientY - dragging.from) >= Math.abs(event.clientX - dragging.x)) follow(); });
+  listen(list, 'pointerup', event => { if (modifierDrag?.id === event.pointerId) { dropModifier(true); return; } endSlide(event, true); if (dragging?.id === event.pointerId) drop(true); });
+  listen(list, 'pointercancel', event => { if (modifierDrag?.id === event.pointerId) { dropModifier(false); return; } endSlide(event, false); if (dragging?.id === event.pointerId) drop(false); });
   listen(list, 'keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
     const beside = { ArrowRight: 'nextElementSibling', ArrowLeft: 'previousElementSibling' }[event.key], action = event.target.closest('.draw-slide button');
@@ -263,7 +275,7 @@ export function createDrawLayers({ root, listen, api }) {
       event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector(entry.modifier ? '[data-layer="modifier"]' : '[data-layer="select"]').focus({ preventScroll: true }); return; }
       opened = entry.key || identity(entry.row); place(el, entry, -actionWidth(entry)); el.querySelector(entry.modifier ? '[data-layer="modifierDelete"]' : '[data-layer="duplicate"]').focus({ preventScroll: true }); return;
     }
-    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (modifierGrip && by) { const entry = shown.get(modifierGrip.closest('.draw-modifier')); api.moveModifier?.(entry.row, entry.modifier.index, entry.modifier.index - by); render(); return; } const grip = event.target.closest('[data-layer="grip"]'); if (!grip || !by || dragging) return;
+    const modifierGrip = event.target.closest('[data-layer="modifierGrip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (modifierGrip && by) { event.preventDefault(); event.stopPropagation(); const entry = shown.get(modifierGrip.closest('.draw-modifier')), last = api.modifiers(entry.row).filter(({ index }) => index != null).length - 1; reorder(entry, Math.min(last, entry.modifier.index - by)); return; } const grip = event.target.closest('[data-layer="grip"]'); if (!grip || !by || dragging) return;
     event.preventDefault(); event.stopPropagation(); const { row, siblings } = shown.get(grip.closest('.draw-row')), from = siblings.indexOf(row), to = from + by;
     if (siblings[to]) { focus = { key: identity(row), action: 'grip' }; api.move(siblings, from, to); render(); }
   });

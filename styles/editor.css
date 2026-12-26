@@ -723,6 +723,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-chip button { min-width: 60px; }
 .draw-chip button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 #gStroke { color: var(--text); }
+.workbench[data-layout="draw"] > .draw-array { position: relative; }
 .draw-array .spacer { flex: 1; }
 .draw-array [hidden] { display: none; }
 #drawMirrorOf { flex: 0 1 auto; min-width: 44px; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
@@ -735,6 +736,12 @@ button.glyph-tag { background: transparent; cursor: pointer; }
   #drawMirror [data-draw="mirrorDone"] { margin-left: auto; }
 }
 .draw-array > button { padding: 0 8px; }
+/* the mirrors and arrays of one shape, in a row above the strip */
+#drawModifierChips:not([hidden]) { display: flex; position: absolute; right: 0; bottom: 100%; left: 0; gap: 4px; padding: 2px 8px; border-top: 1px solid var(--border-strong); border-radius: 0; background: var(--bg); overflow-x: auto; overscroll-behavior-x: contain; }
+#drawModifierChips button { flex: none; white-space: nowrap; }
+#drawModifierChips button[aria-pressed="true"] { background: var(--panel-2); }
+.workbench[data-layout="draw"][data-stack-strip] > .app { padding-bottom: 113px; }
+@media (max-width: 1300px) { .workbench[data-layout="draw"][data-stack-strip][data-mirror-strip] > .app { padding-bottom: 165px; } }
 #drawColors .draw-color-parts { flex: none; }
 #drawColors .draw-color-parts button { display: flex; align-items: center; gap: 5px; min-width: 44px; }
 #drawColors .draw-color-parts i { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 50%; background: currentColor; }
@@ -873,6 +880,13 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-modifier > [data-layer="modifier"] span { min-width: 0; }
 .draw-modifier > [data-layer="modifier"] small { display: block; color: var(--text-2); font-size: 11px; }
 .draw-modifier > [data-layer="modifierVisible"] { flex: none; width: 44px; margin-right: 44px; padding: 0; }
+.draw-modifier > [data-layer="modifierVisible"]:not(:last-child):has(+ [data-layer="modifierGrip"]) { margin-right: 0; }
+.draw-modifier > [data-layer="modifierGrip"] { flex: none; width: 44px; padding: 0; color: var(--text-2); cursor: grab; touch-action: none; }
+.draw-modifier > [data-layer="modifierVisible"] svg { display: block; margin: auto; }
+.draw-modifier > [data-layer="modifierGrip"] svg { display: block; width: 24px; height: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; pointer-events: none; }
+.draw-modifier[data-dragged] { z-index: 2; box-shadow: 0 2px 10px rgb(0 0 0 / .25); pointer-events: none; }
+.draw-modifier[data-drop]::after { content: ''; position: absolute; right: 0; left: 0; z-index: 3; height: 3px; background: var(--accent); }
+.draw-modifier[data-drop="before"]::after { top: -2px; } .draw-modifier[data-drop="after"]::after { bottom: -2px; }
 :is(.draw-modifiers, .draw-modifier)[data-off] { opacity: .45; }
 .draw-modifier[data-full] [data-layer="modifierDelete"] { flex-grow: 1; border: 0; }
 .draw-slide [data-layer="modifierDelete"], .draw-slide [data-layer="modifierDelete"]:active { background: var(--danger); color: var(--bg); }

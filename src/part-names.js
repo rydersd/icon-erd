@@ -5,7 +5,8 @@ export const automaticName = name => !String(name || '').trim() || /^(?:Layer|Pa
 const clone = value => structuredClone(value);
 const rootItems = layer => isStack(layer?.node) ? [layer.node] : layer?.node?.op === 'union' && Array.isArray(layer.node.children) && !layer.node.component && !layer.node.fusion && !layer.node.deform?.length && !layer.node.array && !layer.node.pulses ? layer.node.children : [layer?.node].filter(Boolean);
 const nodeAt = (glyph, layer, path) => path.reduce((node, index) => node.children[index], glyph.layers[layer].node);
-const plain = node => node?.shape === 'circle' || node?.shape === 'ellipse' || node?.shape === 'rect' || node?.shape === 'pen' && node.pts?.length === 2 && node.pts.every(point => !point.in && !point.out);
+/** a form so common that it says nothing by itself */
+export const plain = node => node?.shape === 'circle' || node?.shape === 'ellipse' || node?.shape === 'rect' || node?.shape === 'pen' && node.pts?.length === 2 && node.pts.every(point => !point.in && !point.out);
 const stem = name => String(name || '').split(':')[0].trim();
 export const sameSet = (a, b) => !!stem(a?.name) && stem(a?.name) === stem(b?.name) && (String(a?.name).includes(':') || String(b?.name).includes(':'));
 
@@ -82,58 +83,52 @@ export function samePart(a, b) {
 }
 
 /** What every copy of a part has in common, cheap to compare: its kind, and how far its points are from their middle. */
-const invariant = node => {
-  const kinds = [], far = [];
-  const add = one => {
-    if (isStack(one)) { add(bodyOf(one)); return; }
-    if (one?.shape === 'pen') {
-      const points = one.pts || [], x = points.reduce((sum, point) => sum + point.x, 0) / points.length, y = points.reduce((sum, point) => sum + point.y, 0) / points.length, away = points.map(point => Math.hypot(point.x - x, point.y - y)).sort((a, b) => a - b), size = away.at(-1) || 1;
-      kinds.push(`p${points.length}${one.closed ? 'z' : ''}`); for (const value of away) far.push(value / size);
-    } else if (one?.shape) kinds.push(one.shape);
-    else { kinds.push(`g${one?.op || 'union'}${one?.children?.length || 0}`); for (const child of one?.children || []) add(child); }
+const kindOf = node => isStack(node) ? kindOf(bodyOf(node)) : node?.shape === 'pen' ? `p${node.pts?.length || 0}${node.closed ? 'z' : ''}` : node?.shape || `g${node?.op || 'union'}(${(node?.children || []).map(kindOf).join()})`;
+const farOf = node => {
+  if (isStack(node)) return farOf(bodyOf(node));
+  if (node?.shape !== 'pen') return (node?.children || []).flatMap(farOf);
+  const points = node.pts || [], x = points.reduce((sum, point) => sum + point.x, 0) / points.length, y = points.reduce((sum, point) => sum + point.y, 0) / points.length, away = points.map(point => Math.hypot(point.x - x, point.y - y)).sort((a, b) => a - b), size = away.at(-1) || 1;
+  return away.map(value => value / size);
+};
+/** samePart for many comparisons in one run; nodes can change afterwards */
+export const partMatcher = () => {
+  const kinds = new WeakMap(), fars = new WeakMap(), get = (map, make, node) => { let value = map.get(node); if (value === undefined) { value = make(node); map.set(node, value); } return value; };
+  return (a, b) => {
+    if (get(kinds, kindOf, a) !== get(kinds, kindOf, b)) return false;
+    const far = get(fars, farOf, a), other = get(fars, farOf, b); return far.every((value, i) => Math.abs(value - other[i]) <= .03) && samePart(a, b);
   };
-  add(node); return { kind: kinds.join(), far };
 };
-const quickSame = (a, b) => a.kind === b.kind && a.far.every((value, i) => Math.abs(value - b.far[i]) <= .05);
-/** compares within one run; nodes can change afterwards */
-const cachedQuickSame = () => {
-  const values = new WeakMap(), get = node => { let value = values.get(node); if (value === undefined) { value = invariant(node); values.set(node, value); } return value; };
-  return (a, b) => quickSame(get(a), get(b));
+const related = (a, b, left, right, same) => {
+  if (sameSet(a, b)) return true; let shared = 0;
+  for (const part of left) if (!plain(part.node) && right.some(other => same(part.node, other.node)) && ++shared >= 2) return true;
+  return false;
 };
-const related = (a, b, left = partRecords(a), right = partRecords(b), quick = cachedQuickSame()) => {
-  const insideSet = sameSet(a, b); let shared = 0;
-  for (const part of left) if (right.some(other => quick(part.node, other.node) && samePart(part.node, other.node) && (insideSet || !plain(part.node)))) shared++;
-  return insideSet || shared >= 2;
+/** The parts of another icon that a part can be, in order: with twins on both sides the first is the first. Empty when it is not clear which one is meant. */
+const counterpart = (part, own, parts, same) => {
+  const there = parts.filter(other => same(part.node, other.node)); if (!there.length) return null;
+  const twins = own.filter(other => same(part.node, other.node)); return twins.length === there.length ? there[twins.indexOf(part)] : null;
 };
 
 /** Return changed copies; library input remains safe for undo/history to own. */
 export function shareName(glyph, node, others, { carried } = {}) {
-  const name = node?.name;
-  if (automaticName(name)) return [];
-  const result = [], quick = cachedQuickSame();
-  const source = partRecords(glyph);
+  const name = node?.name; if (automaticName(name)) return [];
+  const result = [], same = partMatcher(), own = partRecords(glyph), part = own.find(each => each.node === node); if (!part) return [];
   for (const other of others || []) {
-    const parts = partRecords(other); if (!related(glyph, other, source, parts, quick)) continue;
-    const changes = parts.filter(part => quick(part.node, node) && samePart(part.node, node)).filter(part => { const old = partName(other, part); return automaticName(old) || carried?.(other, old, part); });
-    if (!changes.length) continue;
-    const next = clone(other);
-    for (const part of changes) renamePart(next, part, name);
-    result.push(next);
+    const parts = partRecords(other), found = counterpart(part, own, parts, same); if (!found) continue;
+    const old = partName(other, found); if (!automaticName(old) && !carried?.(other, old, found) || !related(glyph, other, own, parts, same)) continue;
+    const next = clone(other); renamePart(next, found, name); result.push(next);
   }
   return result;
 }
 
 /** Fill only editor-made names, preferring the newest supplied icon. */
 export function takeNames(glyph, others) {
-  const targets = partRecords(glyph), quick = cachedQuickSame(), peers = (others || []).map(other => [other, partRecords(other)]).filter(([other, parts]) => related(glyph, other, targets, parts, quick));
-  let changed = 0;
-  for (const target of targets) {
-    if (!automaticName(partName(glyph, target))) continue;
-    for (const [other, parts] of peers) {
-      const source = parts.find(part => quick(target.node, part.node) && samePart(target.node, part.node) && !automaticName(partName(other, part)));
-      if (!source) continue;
-      renamePart(glyph, target, partName(other, source)); changed++; break;
-    }
+  const own = partRecords(glyph), targets = own.filter(part => automaticName(partName(glyph, part))); if (!targets.length) return 0;
+  const same = partMatcher(), peers = (others || []).map(other => [other, partRecords(other)]).filter(([other, parts]) => related(glyph, other, own, parts, same)), found = [];
+  for (const target of targets) for (const [other, parts] of peers) {
+    const source = counterpart(target, own, parts, same), name = source && partName(other, source); if (!name || automaticName(name)) continue;
+    found.push([target, name]); break;
   }
-  return changed;
+  for (const [target, name] of found) renamePart(glyph, target, name);
+  return found.length;
 }
