@@ -81,3 +81,20 @@ test('every control of the strip fits and is large enough for a finger, and a ch
   for (const width of [1376, 1194, 1032, 834, 744]) { await page.setViewportSize({ width, height: width > 1100 ? 750 : 1050 }); const bad = await strip(page).evaluate(el => [...el.querySelectorAll('button')].filter(b => b.checkVisibility()).map(b => { const r = b.getBoundingClientRect(), room = el.getBoundingClientRect(); return [b.textContent, r.width >= 44 && r.height >= 44 && r.left >= room.left && r.right <= room.right + .5 && r.bottom <= room.bottom + .5 && b.scrollWidth <= b.clientWidth + 1]; }).filter(([, ok]) => !ok)); expect(bad, String(width)).toEqual([]); }
   const took = await page.evaluate(() => { const t = performance.now(); document.querySelector('[data-mirror-way="y"]').click(); return performance.now() - t; }); expect(took).toBeLessThan(60);
 });
+test('an Array on a shape of a mirrored icon does not change its look, whatever the mirror of the icon is', async ({ page }) => {
+  const cross = pen('cross', [[5, 3], [15, 9]]), key = boxes => boxes[0].map(String).sort(), one = async () => { await page.evaluate(() => { const w = window.__gw, item = w.S.glyph.layers[0].node.children[0]; (item.array ? item : item.children?.[0] || item).array = null; delete item.array; w.commit(); w.refresh(true); }); return key((await state(page)).boxes); };
+  for (const symmetry of [{ mirror: 'x', rotate: 1 }, { mirror: 'xy', rotate: 1 }, { mirror: null, rotate: 3 }, { mirror: 'x', rotate: 1, join: false }]) { await boot(page, icon([cross, HANDLE], { symmetry })); await pick(page, 0); const before = key((await state(page)).boxes); await button(page, 'Array').tap(); expect(await one(), JSON.stringify(symmetry)).toEqual(before); }
+});
+test('the strip tells the truth about a shape in a mirror that does not cut, and Y does not cut it', async ({ page }) => {
+  await boot(page, icon([pen('cross', [[5, 3], [15, 9]]), HANDLE], { symmetry: { mirror: 'x', rotate: 1 } })); await pick(page, 0); const at = await button(page, 'Mirror').boundingBox(); await page.mouse.move(at.x + 20, at.y + 20); await page.mouse.down(); await page.waitForTimeout(650); await page.mouse.up(); await expect(strip(page)).toBeVisible(); await expect(about(page)).toHaveText('cross');
+  await pressed(page, 'Cut at the line', false); await expect(button(page, 'Merge points')).toBeHidden(); await button(page, Y).tap(); const now = await state(page); expect(now.own).toEqual(['y', null]); expect(now.boxes[0]).toEqual([[5, 3, 15, 9], [5, 15, 15, 21]]);
+});
+test('Straighten is there only while the line is off, also for a turned layer', async ({ page }) => {
+  await boot(page, icon([{ ...BODY, transform: { rotate: 90, origin: [8, 8] } }])); await pick(page, 0); await button(page, 'Mirror').tap(); await expect(button(page, 'Straighten')).toBeHidden(); await drag(page, [12, 24.3], [10, 24.3]); await expect(button(page, 'Straighten')).toBeVisible(); await button(page, 'Straighten').tap(); await expect(button(page, 'Straighten')).toBeHidden();
+});
+test('a layer whose mirror was turned off is in the mirror of the whole icon when that comes later', async ({ page }) => {
+  await boot(page); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Mirror').tap(); await pick(page); await button(page, 'Mirror').tap(); expect((await state(page)).boxes).toEqual([BOTH, [[7, 14, 7, 20], [17, 14, 17, 20]]]);
+});
+test('the part that a mirror cuts away cannot be tapped', async ({ page }) => {
+  await boot(page, icon([pen('blade', [[5, 3], [15, 19]])])); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Done').tap(); await pick(page); await drag(page, [14.6, 18.4], [14.6, 18.4]); expect((await state(page)).sel).toEqual([]); await drag(page, [6, 4.6], [6, 4.6]); expect((await state(page)).sel).toHaveLength(1);
+});

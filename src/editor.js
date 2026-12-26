@@ -1895,6 +1895,8 @@ function noteTap(own, ev) {
   const q = new DOMPoint(point.x, point.y).matrixTransform(cv.getScreenCTM()); drawLayout.pointOptions(chosenPoints()[0], q.x, q.y);
 }
 function toUnits(ev) { const pt = cv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(cv.getScreenCTM().inverse()); return { x: q.x, y: q.y }; }
+/** a point of a shape that its mirror does not show */
+const cutAway = (f, point) => cutOf(f)?.(point) > 1e-3;
 function hitForm(pos, tol = 6 / pxPerUnit()) {
   const pt = new paper.Point(pos.x, pos.y);
   let best = null;
@@ -1906,8 +1908,8 @@ function hitForm(pos, tol = 6 / pxPerUnit()) {
     const edgeOnly = f.cut && !cutterVisible(f.l, f.cut); if (edgeOnly && !(drawLayout?.on && ['direct', 'edge'].includes(S.tool))) continue; // Edge and Anchor take the edge a cut leaves
     for (const it of [].concat(f.fm.closed ? [f.fm.closed] : [], f.fm.open)) {
       const near = it.getNearestPoint(pt); const dist = near ? near.getDistance(pt) : Infinity;
-      if (dist <= tol) return f;
-      if (!edgeOnly && it.closed !== false && it.contains && it.contains(pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
+      if (dist <= tol && !cutAway(f, near)) return f;
+      if (!edgeOnly && it.closed !== false && it.contains && it.contains(pt) && !cutAway(f, pt)) { if (f.cut) { if (!bestCut && cutterActive(f.l, f.cut.slice(0, -1))) bestCut = f; } else if (!best) best = f; }
     }
   }
   if(best || bestCut)return best || bestCut;
@@ -1928,7 +1930,7 @@ function hitOutline(pos, tol = 6 / pxPerUnit(), only = null) {
     if (f.cut && !cutterVisible(f.l, f.cut) || only && !only(f)) continue;
     for (const it of [].concat(f.fm.closed ? [f.fm.closed] : [], f.fm.open)) {
       const near = it.getNearestPoint(pt);
-      if (near && near.getDistance(pt) <= tol) return { f, x: near.x, y: near.y };
+      if (near && near.getDistance(pt) <= tol && !cutAway(f, near)) return { f, x: near.x, y: near.y };
     }
   }
   return null;
@@ -2064,7 +2066,7 @@ function hitCopy(pos, ev) {
     const reflects = mirror && S.glyph.layers[f.l].symmetry !== false && !leftAlone(f.l, f.p), withMirror = all => reflects ? [...all, ...all.map(own => mul(mirror, own))] : all;
     for (const [i, map] of withMirror(maps).entries()) {
       const back = inv(map), at = new paper.Point(ap(back, pos));
-      for (const item of [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]) if (item.bounds.expand(reach * 2).contains(at) && (item.getNearestPoint(at).getDistance(at) <= reach || f.fm.closed === item && item.contains(at))) return { f, map: back, moving: path => inv(withMirror(copyMaps(f, path))[i]) };
+      for (const item of [...(f.fm.closed ? [f.fm.closed] : []), ...f.fm.open]) if (item.bounds.expand(reach * 2).contains(at) && (item.getNearestPoint(at).getDistance(at) <= reach && !cutAway(f, item.getNearestPoint(at)) || f.fm.closed === item && item.contains(at) && !cutAway(f, at))) return { f, map: back, moving: path => inv(withMirror(copyMaps(f, path))[i]) };
     }
   }
   return null;
@@ -4380,6 +4382,8 @@ function setMirror(target, mirror) {
 function setIconMirror(way) { S.glyph.symmetry ||= { mirror: null, rotate: 1 }; setMirror(S.glyph, way); commit(); refresh(true); }
 /** the icon's mirror leaves this shape alone, also when it is turned off and on */
 function keepOut(node) { node.unmirrored = true; node.keepsOut = true; delete node.mirrored; }
+/** its own mirror is gone: without a mirror of the icon there is nothing to stay out of */
+function leftMirror(node) { if (S.glyph.symmetry?.mirror) keepOut(node); else { delete node.unmirrored; delete node.keepsOut; } }
 const clearMirrorMarks = node => { delete node.beforeMirror; for (const child of node.children || []) clearMirrorMarks(child); };
 function mirrorTargets() {
   const out = [];
@@ -4400,20 +4404,22 @@ const transferToWrapper = node => {
   return wrapper;
 };
 /** Put a simple mirror on every selected object. Old mirror Arrays become an uncut mirror without changing the drawing. */
-function materializeOwnMirrors({ way = null, cut = true } = {}) {
+function materializeOwnMirrors({ way = null } = {}) {
   const made = [];
   for (const target of mirrorTargets()) {
     let { node, s } = target, own = itemMirror(node); if (own && !own.legacy) { made.push({ s, node, sym: own.sym }); continue; }
     for (const ancestor of [...ancestorsOf(s), node]) pinOrigin(ancestor, core.rawBounds);
-    const old = own?.legacy ? legacySymmetry(node.array) : null, icon = S.glyph.symmetry, followsIcon = !old && ['x', 'y'].includes(icon?.mirror) && (icon.rotate || 1) <= 1;
+    const old = own?.legacy ? legacySymmetry(node.array) : null, icon = S.glyph.symmetry, turns = icon && (icon.mirror || (icon.rotate || 1) > 1), inherits = !old && !way && !!turns && !core.leftAlone(node, icon), simple = ['x', 'y'].includes(icon?.mirror) && (icon.rotate || 1) <= 1, followsIcon = !old && (inherits || simple);
     if (old) delete node.array;
     const wrap = unevenScale(node) || !!node.symmetry || !!old && !!node.transform;
     if (wrap) { node = transferToWrapper(node); replaceNode(s, node); }
     if (!(old && icon?.mirror && !core.leftAlone(node, icon))) { clearMirrorMarks(node); delete node.mirrored; keepOut(node); } // an old copy in the icon's mirror stays in it
-    const chosen = old?.mirror || way || (followsIcon ? icon.mirror : 'x'), space = wrap ? parentMatrix(s) : fullMatrix(s);
+    const chosen = old?.mirror || way || (simple ? icon.mirror : 'x'), space = wrap ? parentMatrix(s) : fullMatrix(s);
     const sourceAxis = followsIcon ? core.axisOf(icon) : { x: 12, y: 12, angle: 0 };
     const axis = old ? old.axis : localAxis(chosen, space, sourceAxis, sourceAxis.angle);
-    node.symmetry = { mirror: chosen, rotate: 1, ...(old ? {} : cut ? { half: true } : {}), axis };
+    // a shape that leaves the icon's mirror for one of its own looks the same at first
+    const like = inherits ? { mirror: icon.mirror, rotate: icon.rotate || 1, ...(core.oneSide(icon) || icon.half ? { half: true } : {}), ...(icon.join === false ? { join: false } : {}) } : { mirror: chosen, rotate: 1, ...(old ? {} : { half: true }) };
+    node.symmetry = { ...like, axis };
     made.push({ s, node, sym: node.symmetry });
   }
   S.sel = made.map(({ node }) => locate(S.glyph, node)).filter(Boolean); S.anchor = null; S.selectedAnchors = [];
@@ -4422,8 +4428,7 @@ function materializeOwnMirrors({ way = null, cut = true } = {}) {
 function removeOwnMirrors() {
   for (const { node } of mirrorTargets()) {
     const own = itemMirror(node); if (!own) continue;
-    if (own.legacy) delete node.array; else delete node.symmetry;
-    keepOut(node); clearMirrorMarks(node);
+    if (own.legacy) delete node.array; else delete node.symmetry; leftMirror(node); clearMirrorMarks(node);
   }
 }
 function ownMirrorInfo() { const targets = mirrorTargets(), own = targets.map(({ node }) => itemMirror(node)); return { targets, own, all: !!targets.length && own.every(Boolean), first: own[0] || null }; }
@@ -4447,8 +4452,8 @@ function setOwnMirrorWay(way) {
   const turnOff = mirrorState('own')?.way === way;
   const made = materializeOwnMirrors();
   for (const { node, sym } of made) {
-    if (turnOff) { delete node.symmetry; keepOut(node); }
-    else sym.mirror = way;
+    if (turnOff) { delete node.symmetry; leftMirror(node); }
+    else { sym.mirror = way; sym.rotate = 1; }
   }
   commit(); refresh(true);
 }
@@ -4466,18 +4471,18 @@ function mergeAtMirror(on, of = 'icon') {
   } else for (const entry of own ? made : [{ sym }]) entry.sym.join = false;
   commit(); refresh(true);
 }
-/** where the strip's line is in its own coordinate space */
-function mirrorAxis(of) {
-  if (of === 'icon') { const sym = S.glyph.symmetry; return sym?.mirror ? core.axisOf(sym) : null; }
-  const info = ownMirrorInfo(); if (info.first) return core.axisOf(info.first.sym);
-  return info.targets.length && S.glyph.symmetry?.mirror ? core.axisOf(S.glyph.symmetry) : null;
+/** whether the strip's line is away from the middle of the canvas, or leans */
+function mirrorOff(of) {
+  const info = of === 'icon' ? null : ownMirrorInfo(), own = info?.first, sym = own?.sym || S.glyph.symmetry; if (!['x', 'y'].includes(sym?.mirror)) return false;
+  const { s } = info?.targets[0] || {}, M = !own ? ID : own.legacy ? parentMatrix(s) : fullMatrix(s), a = core.axisOf(sym), at = ap(M, a), v = apv(M, lineDirection(sym.mirror, a.angle)), size = Math.hypot(v.x, v.y) || 1, [along, gap] = sym.mirror === 'x' ? [v.x, at.x - 12] : [v.y, at.y - 12];
+  return Math.abs(along) / size > 1e-3 || Math.abs(gap) > 1e-3;
 }
 function mirrorState(of) {
   if (of === 'icon') { const sym = S.glyph.symmetry; return sym?.mirror ? { way: sym.mirror, sym, cut: !!core.oneSide(sym) || !!sym.half } : null; }
   const { targets, first } = ownMirrorInfo();
   if (first) return { way: first.sym.mirror, sym: first.sym, cut: !first.legacy && !!first.sym.half, legacy: first.legacy };
   const sym = S.glyph.symmetry;
-  return targets.length && sym?.mirror && targets.every(({ node }) => !core.leftAlone(node, sym)) ? { way: sym.mirror, sym, cut: true, inherited: true } : null;
+  return targets.length && sym?.mirror && targets.every(({ node }) => !core.leftAlone(node, sym)) ? { way: sym.mirror, sym, cut: !!core.oneSide(sym) || !!sym.half, inherited: true } : null;
 }
 function mirrorLabel() { const targets = mirrorTargets(); return !targets.length ? 'Whole icon' : targets.length > 1 ? `${targets.length} layers` : targets[0].node.name || layerOf(targets[0].s).name || 'Layer'; }
 function straightenMirror(of) {
@@ -5358,7 +5363,7 @@ function editPicture(reference) {
 const layerActions = {
   chip: chipState, setChip: changeChip,
   array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, detach: detachCopies,
-  setIconMirror, setOwnMirrorWay, setMirrorCut, mirrorState, mirrorLabel, mirrorSelection: () => mirrorTargets().length > 0, tapMirror, selectionKey: () => JSON.stringify(S.sel), mirrorJoints, mergeAtMirror, mirrorAxis, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
+  setIconMirror, setOwnMirrorWay, setMirrorCut, mirrorState, mirrorLabel, mirrorSelection: () => mirrorTargets().length > 0, tapMirror, selectionKey: () => JSON.stringify(S.sel), mirrorJoints, mergeAtMirror, mirrorOff, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
   mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
   rounding, mirrorReachFirst: () => { const layer = S.glyph.layers.find(layer => layer.symmetry !== false); return (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2; },
   mirrorNote,
