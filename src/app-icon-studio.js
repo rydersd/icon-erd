@@ -51,7 +51,7 @@ export function createAppIconStudio({root,getGlyph,getLayer,setLayer,commit,refr
           input(`Stop ${i+1} opacity`,s.opacity,stop,value=>modifyGradient(next=>next.stops[i].opacity=value),{min:0,max:1,step:0.01});
           if(g.stops.length>2)button('Remove stop',stop,()=>modifyGradient(next=>next.stops.splice(i,1)));
         });
-        const add=button('Add gradient stop',fill,()=>modifyGradient(next=>{const a=next.stops.at(-2),b=next.stops.at(-1);next.stops.push({offset:(a.offset+b.offset)/2,color:a.color,opacity:(a.opacity+b.opacity)/2});}));add.disabled=g.stops.length>=16;
+        const add=button('Add gradient stop',fill,()=>modifyGradient(next=>{const a=next.stops.at(-2),b=next.stops.at(-1);next.stops.push({offset:(a.offset+b.offset)/2,color:a.color,...(a.token?{token:a.token}:{}),opacity:(a.opacity+b.opacity)/2});}));add.disabled=g.stops.length>=16;
       }
     }
     const ref=section('Bitmap reference','reference');

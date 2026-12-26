@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import paper from 'paper';
-import { applyTokenColors, colorTokens, cssTokenName, missingColorTokens } from '../src/color-tokens.js';
+import { applyTokenColors, colorTokens, cssTokenName, missingColorTokens, shownColor } from '../src/color-tokens.js';
 import { linkedLibraryProperties, tokenStyle, validateLibraryProperties } from '../src/library-tokens.js';
 import { libraryDocument, parseLibraryArchive } from '../src/library-io.js';
 import { paintColors, validateOutput } from '../src/library-output.js';
 import { gradientSVG } from '../src/app-icon-paint.js';
+import { createGlyphCore } from '../src/glyph-core.js';
+import { generateSolid } from '../src/solid-variants.js';
+import { insetOutline } from '../src/inset-conversion.js';
 
 paper.setup(new paper.Size(24, 24));
 const tokens = (blue = '#0055FF') => ({ color: { $type: 'color', brand: { $value: blue }, icon: { active: { $value: '{color.brand}' } }, soft: { $value: { colorSpace: 'srgb', components: [1, 0.5, 0] } } } });
@@ -106,4 +109,12 @@ test('a very long chain of references is given up on quickly', () => {
   const start = performance.now(), { colors, skipped } = colorTokens(document);
   assert.ok(performance.now() - start < 500);
   assert.equal(colors.c20, '#0055ff'); assert.equal(Object.keys(colors).length + skipped, count); assert.ok(skipped > 0);
+});
+
+test('a solid, an outline and a centerline made from a filled shape keep the color it is filled with', () => {
+  assert.deepEqual(shownColor({ paint: 'fill', color: '#111111', colorToken: 'a', fillColor: '#222222', fillToken: 'b' }), { color: '#222222', colorToken: 'b' });
+  assert.deepEqual(shownColor({ paint: 'fill', color: '#111111', colorToken: 'a', fillColor: '#222222' }), { color: '#222222' }, 'the token of another color does not come along');
+  assert.deepEqual(shownColor({ paint: 'stroke', color: '#111111', colorToken: 'a', fillColor: '#222222', fillToken: 'b' }), { color: '#111111', colorToken: 'a' }); assert.deepEqual(shownColor({ paint: 'fill' }), {});
+  const core = createGlyphCore(paper), disc = { name: 'disc-outline', weight: 1, layers: [{ id: 'a', paint: 'fill', fillColor: '#123456', fillToken: 'color.brand', node: { shape: 'circle', cx: 12, cy: 12, r: 5 } }] };
+  for (const made of [generateSolid(disc, core), insetOutline(disc, core)]) assert.deepEqual([made.layers[0].color, made.layers[0].colorToken], ['#123456', 'color.brand']);
 });

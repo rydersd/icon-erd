@@ -72,6 +72,12 @@ export function applyTokenColors(glyph, colors) {
   return next;
 }
 
+/** the color a layer is seen in, with its token, for a shape that is made from it: a fill can have a color of its own */
+export function shownColor(layer) {
+  const [color, token] = layer.paint === 'fill' && layer.fillColor ? [layer.fillColor, layer.fillToken] : [layer.color, layer.colorToken];
+  return { ...(color ? { color } : {}), ...(token ? { colorToken: token } : {}) };
+}
+
 /** names the icons use that the tokens do not have */
 export function missingColorTokens(glyphs, colors) {
   const names = new Set();
