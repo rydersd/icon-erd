@@ -30,7 +30,7 @@ import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from '.
 import { alignMoves } from './align.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
 import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, turnArm } from './point-kind.js';
-import { pointReadout } from './point-readout.js';
+import { pointReadout, rotationText } from './point-readout.js';
 import { createMirrorLine, lineDirection, lineEnds } from './mirror-line.js';
 import { itemMirror, legacySymmetry, localAxis, unevenScale } from './own-mirror.js';
 import { canFlatten, createFlattener } from './flatten.js';
@@ -1615,6 +1615,7 @@ function renderSelection() {
           if (H.kind === 'trotate') el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz, fill: 'var(--canvas-bg)', stroke: 'var(--sel)', 'stroke-width': 1.5 }, NS), gS);
           if (H.kind === 'torigin') { el('circle', Object.assign({ cx: H.x, cy: H.y, r: sz * 1.1, fill: 'none', stroke: 'var(--guide)', 'stroke-width': 1.5 }, NS), gS); el('path', Object.assign({ d: `M${H.x - sz * 1.8} ${H.y}H${H.x + sz * 1.8}M${H.x} ${H.y - sz * 1.8}V${H.y + sz * 1.8}`, stroke: 'var(--guide)', 'stroke-width': 1.2 }, NS), gS); }
         }
+        if (drag?.kind === 'trotate') renderRotationLabel(gS, knob, ctr, px);
       }
     }
   }
@@ -1649,6 +1650,19 @@ function renderSelection() {
   }
   renderHandleHover(); renderMergePreview(); renderReadout();
 }
+function renderRotationLabel(parent, knob, center, px) {
+  const n = getNodeOrNull(drag.s), angle = n?.transform?.rotate; if (angle == null) return;
+  const dx = knob.x - center.x, dy = knob.y - center.y, length = Math.hypot(dx, dy) || 1, step = 48 * px, width = 56 * px, height = 24 * px, inset = 4 * px;
+  const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+  let x = clamp(knob.x + dx / length * step, S.view.x + width / 2 + inset, S.view.x + S.view.s - width / 2 - inset), y = clamp(knob.y + dy / length * step, S.view.y + height / 2 + inset, S.view.y + S.view.s - height / 2 - inset);
+  if (Math.hypot(x - knob.x, y - knob.y) < 36 * px) {
+    const corners = [[S.view.x + width / 2 + inset, S.view.y + height / 2 + inset], [S.view.x + S.view.s - width / 2 - inset, S.view.y + height / 2 + inset], [S.view.x + width / 2 + inset, S.view.y + S.view.s - height / 2 - inset], [S.view.x + S.view.s - width / 2 - inset, S.view.y + S.view.s - height / 2 - inset]];
+    [x, y] = corners.sort((a, b) => Math.hypot(b[0] - knob.x, b[1] - knob.y) - Math.hypot(a[0] - knob.x, a[1] - knob.y))[0];
+  }
+  const label = el('g', { 'data-rotation': '', 'pointer-events': 'none', transform: S.view.r ? `rotate(${-S.view.r} ${x} ${y})` : '' }, parent);
+  el('rect', { x: x - width / 2, y: y - height / 2, width, height, rx: height / 2, fill: 'var(--panel)', stroke: 'var(--sel)', 'stroke-width': 1 * px, ...NS }, label);
+  const text = el('text', { x, y: y + 4 * px, 'text-anchor': 'middle', fill: 'var(--text)', 'font-size': 12 * px, 'font-family': 'inherit', ...NS }, label); text.textContent = rotationText(angle);
+}
 /** a ring with a dot marks each point with a corner or line end of its own: on the selected shapes, or everywhere while the Corners strip is open */
 function renderExceptions(gS, px) {
   if (!drawLayout?.on || ['stroke', 'erase'].includes(drag?.kind)) return;
@@ -1676,6 +1690,7 @@ function readoutState() {
   };
   const kind = drag?.kind, h = kind === 'handle' ? drag.h : null, last = () => ({ s: penDraft.s, i: getNode(penDraft.s).pts.length - 1 });
   if (kind === 'stroke' || kind === 'erase') return {};
+  if (kind === 'trotate') return { rotation: getNodeOrNull(drag.s)?.transform?.rotate ?? 0 };
   if (kind?.startsWith('axis-')) { const a = core.axisOf(drag.sym); return { note: kind === 'axis-rot' ? `Mirror line ${a.angle}°` : `Mirror line at ${r4(a.x)}, ${r4(a.y)}` }; }
   if (kind === 'handle' && drag.h.turns) return { note: `Mirror line ${itemMirror(getNode(drag.s))?.sym?.axis?.angle ?? getNode(drag.s).array?.angle ?? 0}°` };
   if (h?.kind === 'ctrl') lastHandle = { on: selectionKey(), s: drag.s, i: h.of, side: h.side };
@@ -2133,6 +2148,19 @@ function removeHeld({ s, i }) { drag = null; grabHover = insertHover = null; S.s
 // ---------- pointer interaction ----------
 let drag = null;
 const touchRules = createTouchRules();
+const rotationHelpers = new Set();
+function rotateDrag(pos, ev, moved = true) {
+  const n = getNodeOrNull(drag?.s); if (!n || drag?.kind !== 'trotate') return;
+  restore(n, drag.start);
+  const t = n.transform, Mpi = inv(drag.Mp), P = ap(Mpi, pos), P0 = ap(Mpi, drag.from), o = { x: t.origin[0], y: t.origin[1] }, was = t.rotate || 0;
+  if (!drag.helpers?.size && drag.snapRelease && Math.hypot(ev.clientX - drag.snapRelease.x, ev.clientY - drag.snapRelease.y) > VIEW_MOVE_THRESHOLD) drag.snapRelease = null;
+  let angle = (Math.atan2(P.y - o.y, P.x - o.x) - Math.atan2(P0.y - o.y, P0.x - o.x)) * 180 / Math.PI + was;
+  const step = ev.shiftKey ? 15 : drag.helpers?.size || drag.snapRelease ? 5 : .1;
+  angle = Math.round(angle / step) * step;
+  t.rotate = r4(((angle + 540) % 360) - 180);
+  if (moved) { drag.last = pos; drag.lastClient = { x: ev.clientX, y: ev.clientY }; } drag.moved ||= moved || t.rotate !== was;
+  refresh(false); renderInspectorTransformOnly();
+}
 /** what a press can change before it is published */
 function gestureState() {
   return clone({ glyph: S.glyph, sel: S.sel, anchor: S.anchor, selectedAnchors: S.selectedAnchors, sourceAnchor: S.sourceAnchor, iso: S.iso, hmode: S.hmode,
@@ -2170,6 +2198,11 @@ function cancelGesture() {
 /** true when this press may edit; otherwise it moves the view or is ignored */
 function claimPress(ev, target) {
   if (ev.pointerType === 'touch') {
+    if (gesture?.deferred && drag?.kind === 'trotate') {
+      drag.helpers ||= new Set(); drag.helpers.add(ev.pointerId); rotationHelpers.add(ev.pointerId); target.setPointerCapture(ev.pointerId);
+      rotateDrag(drag.last, ev, false);
+      return false;
+    }
     if (gesture && !gesture.deferred && drag) return false;
     const role = touchRules.down(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     target.setPointerCapture(ev.pointerId); // redrawing removes the pressed element, which would lose the finger
@@ -2184,6 +2217,7 @@ function claimPress(ev, target) {
 let touchView = null; // the view when the second finger landed
 /** true when the move belongs to a view move or to a pointer that owns nothing */
 function claimMove(ev) {
+  if (rotationHelpers.has(ev.pointerId)) return true;
   if (ev.pointerType === 'touch') {
     const fingers = touchRules.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     if (fingers) {
@@ -2199,6 +2233,11 @@ function claimMove(ev) {
 }
 /** true when the pointer that lifted, was cancelled or lost its capture owned the gesture */
 function endPress(ev, cancelled) {
+  if (rotationHelpers.has(ev.pointerId)) {
+    rotationHelpers.delete(ev.pointerId);
+    if (drag?.kind === 'trotate') { drag.helpers?.delete(ev.pointerId); if (!drag.helpers?.size) drag.snapRelease = { ...drag.lastClient }; }
+    return false;
+  }
   if (ev.pointerType === 'touch') { const fingers = touchRules.up(ev.pointerId, cancelled); if (fingers && drawLayout?.on && !drawLayout.pasting) { (fingers === 2 ? undo : redo)(); drawLayout.flash(fingers === 2 ? 'undo' : 'redo'); } if (touchView?.turnedFrom != null) { touchView = null; renderReadout(); } }
   else if (ev.pointerType === 'pen') touchRules.pencilUp(ev.pointerId);
   if (gesture?.id !== ev.pointerId) return false;
@@ -2284,8 +2323,8 @@ listen(cv, 'pointerdown', ev => {
     }
     if (hit.ai != null && S.anchor !== hit.ai) { S.anchor = hit.ai; renderInspector(); renderSelection(); }
     if (hit.kind === 'tscale' || hit.kind === 'trotate' || hit.kind === 'torigin') ensureT(n);
-    drag = { kind: hit.kind.startsWith('t') ? hit.kind : 'handle', h: hit, s, start: clone(n), from: pos, Mp: parentMatrix(s), index: activeHandles.indexOf(hit), moved: false };
-    cv.setPointerCapture(ev.pointerId); return;
+    drag = { kind: hit.kind.startsWith('t') ? hit.kind : 'handle', h: hit, s, start: clone(n), from: pos, Mp: parentMatrix(s), index: activeHandles.indexOf(hit), moved: false, ...(hit.kind === 'trotate' ? { last: pos, lastClient: { x: ev.clientX, y: ev.clientY } } : {}) };
+    cv.setPointerCapture(ev.pointerId); if (drag.kind === 'trotate') renderSelection(); return;
   }
   if (tool === 'edge') { pressEdge(pos, ev); return; }
   if (S.tool === 'direct') {
@@ -2404,16 +2443,14 @@ listen(cv, 'pointermove', ev => {
     const sp = drag.h.kind === 'pt' ? drawPt(pos, drag.s) : snapPt(pos); const raw = ap(drag.h.Mi, sp);
     drag.h.set(n, drag.start, { x: r4(raw.x), y: r4(raw.y) }, ev);
     drag.moved = true; refresh(false); if (drag.h.kind === 'array') drawLayout.array(); else if (drag.h.kind === 'pulses') drawLayout.pulses();
-  } else if (drag.kind === 'tscale' || drag.kind === 'trotate' || drag.kind === 'torigin') {
+  } else if (drag.kind === 'trotate') {
+    rotateDrag(pos, ev);
+  } else if (drag.kind === 'tscale' || drag.kind === 'torigin') {
     restore(n, drag.start);
     const t = n.transform; const Mpi = inv(drag.Mp);
     const P = ap(Mpi, pos), P0 = ap(Mpi, drag.from), o = { x: t.origin[0], y: t.origin[1] };
     if (drag.kind === 'torigin') { setOrigin(n, ap(Mpi, snapPt(pos))); }
-    else if (drag.kind === 'trotate') {
-      let a = (Math.atan2(P.y - o.y, P.x - o.x) - Math.atan2(P0.y - o.y, P0.x - o.x)) * 180 / Math.PI + (t.rotate || 0);
-      a = ev.shiftKey ? Math.round(a / 15) * 15 : Math.round(a * 10) / 10;
-      t.rotate = r4(((a + 540) % 360) - 180);
-    } else {
+    else {
       const rad = -(t.rotate || 0) * Math.PI / 180, cs = Math.cos(rad), sn = Math.sin(rad);
       const loc = q => ({ x: cs * (q.x - o.x) - sn * (q.y - o.y), y: sn * (q.x - o.x) + cs * (q.y - o.y) });
       const v = loc(P), v0 = loc(P0);
@@ -2526,6 +2563,7 @@ function endDrag(ev) {
     const { pulled, moved, from, reach } = drag, selections = chosenEdges().map(edge => edge.selection); drag = null;
     if (moved) { if (!S.proximityMerge) for (const s of selections.filter(s => pulled.some(({ node }) => node === getNode(s)))) trimAtMirror(s); commit(); refresh(true); } else if (ev?.type !== 'pointercancel') tapEdge(from, reach); return;
   }
+  if (drag.kind === 'trotate') { const { moved } = drag; drag = null; if (moved) commit(); refresh(true); return; }
   drag.guide = null;
   if (drag.edge) { const { edge, was, moved } = drag; if (moved ? !was : was && ev?.type !== 'pointercancel') pickEdges(moved ? [edge] : chosenEdges().filter(other => !sameEdge(other, edge))); }
   if (drag.moved && (drag.kind === 'anchor' || drag.kind === 'anchors' || drag.kind === 'handle' && drag.h.ai != null)) for (const s of drag.kind === 'anchors' ? drag.starts.map(a => a.selection).filter((s, i, all) => all.findIndex(other => same(other, s)) === i) : [drag.s]) if (!S.proximityMerge) trimAtMirror(s);

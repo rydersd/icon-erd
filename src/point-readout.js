@@ -8,12 +8,14 @@ export function angleOf({ x, y }) {
 }
 const degrees = vector => { const angle = angleOf(vector); return angle == null ? '–' : `${angle.toFixed(1)}°`; };
 
+export const rotationText = angle => `${angle < 0 ? '−' : ''}${Math.abs(angle).toFixed(1)}°`;
 /**
  * What to show, as [label, value] pairs. `points` are the anchors, each {x, y, in, out} on the canvas; `side` is the curve
  * handle being adjusted; `moved` is how far a drag has gone; `edges` are the lines between points, when those are selected.
  */
-export function pointReadout({ points = [], side = null, moved = null, radius = null, note = '', edges = null }) {
+export function pointReadout({ points = [], side = null, moved = null, radius = null, rotation = null, note = '', edges = null }) {
   if (note) return [[note, '']];
+  if (rotation != null) return [['Rotation', rotationText(rotation)]];
   if (radius != null) return [['Corner radius', unit(radius)]];
   if (!points.length) return [];
   const travel = moved ? [['Moved', `${unit(moved.x)}, ${unit(moved.y)}`]] : [], [point] = points;

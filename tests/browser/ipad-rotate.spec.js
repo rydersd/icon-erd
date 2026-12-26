@@ -18,12 +18,12 @@ const state = page => page.evaluate(() => { const { S } = window.__gw; return { 
 test('a finger on the canvas turns on steps of 5 degrees while it rests there', async ({ page }) => {
   const t = await boot(page), before = await state(page), helper = { ...await onScreen(page, 3, 21), id: 2 }; await t.down(await knob(page)); await t.move(await knob(page, 10)); await t.move(await knob(page, 22)); expect((await state(page)).rotate).toBeCloseTo(22, 0); expect((await state(page)).rotate % 5).not.toBe(0);
   await t.down(await knob(page, 22), helper); expect((await state(page)).rotate, 'it snaps at once').toBe(20); await t.move(await knob(page, 33.4), helper); expect((await state(page)).rotate).toBe(35); await t.move(await knob(page, 41.8), { ...helper, x: helper.x + 14 }); expect((await state(page)).rotate).toBe(40); expect((await state(page)).view).toEqual(before.view);
-  await t.lift(await knob(page, 41.8)); await t.move(await knob(page, 57)); expect((await state(page)).rotate, 'free again').toBeCloseTo(57, 0); expect((await state(page)).rotate % 5).not.toBe(0); await t.lift(); const now = await state(page); expect(now.undo).toBe(before.undo + 1); expect(now.sel).toEqual(before.sel);
+  await t.lift(helper); await t.move(await knob(page, 57)); expect((await state(page)).rotate, 'free again').toBeCloseTo(57, 0); expect((await state(page)).rotate % 5).not.toBe(0); await t.lift(); const now = await state(page); expect(now.undo).toBe(before.undo + 1); expect(now.sel).toEqual(before.sel);
 });
 test('lifting both fingers keeps the step, whichever goes first, and undoes nothing', async ({ page }) => {
   for (const first of ['helper', 'handle']) {
     const t = await boot(page), { undo } = await state(page), helper = { ...await onScreen(page, 3, 21), id: 2 }, end = await knob(page, 28.2); await t.down(await knob(page)); await t.down(await knob(page), helper); await t.move(await knob(page, 15), helper); await t.move(end, helper); expect((await state(page)).rotate).toBe(30);
-    if (first === 'helper') { await t.lift(end); await t.move({ ...end, x: end.x + 2 }); } else await t.lift(helper); await t.lift(); const now = await state(page); expect(now.rotate, first).toBe(30); expect(now.undo, first).toBe(undo + 1);
+    if (first === 'helper') { await t.lift(helper); await t.move({ ...end, x: end.x + 2 }); } else await t.lift(end); await t.lift(); const now = await state(page); expect(now.rotate, first).toBe(30); expect(now.undo, first).toBe(undo + 1);
     const a = await onScreen(page, 4, 4), b = await onScreen(page, 8, 4), view = now.view.s; await t.down({ ...a, id: 5 }, { ...b, id: 6 }); await t.move({ ...a, x: a.x - 40, id: 5 }, { ...b, x: b.x + 40, id: 6 }); await t.lift(); expect((await state(page)).view.s, 'two fingers zoom again').toBeLessThan(view);
   }
 });
