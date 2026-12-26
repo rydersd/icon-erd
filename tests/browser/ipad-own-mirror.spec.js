@@ -47,7 +47,7 @@ test('points are edited on both halves, and the line stays', async ({ page }) =>
   await boot(page); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Done').tap(); await button(page, 'Anchor').tap(); await drag(page, [19, 9], [17, 11], 'pen'); const now = await state(page); expect(now.nodes[0].pts.map(p => [p.x, p.y])).toEqual([[5, 4], [7, 11]]); expect(now.axis[0]?.x ?? 12).toBe(12);
 });
 test('an Array repeats the mirrored pair, and no copy is folded or cut', async ({ page }) => {
-  await boot(page); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Array').tap(); await page.evaluate(() => { const w = window.__gw, node = w.S.glyph.layers[0].node.children[0]; node.array = { ...node.array, kind: 'row', count: 3, spacing: 6, angle: 90 }; w.commit(); w.refresh(true); }); const now = await state(page); expect(now.own[0]).toBe('x');
+  await boot(page); await pick(page, 0); await button(page, 'Mirror').tap(); await button(page, 'Array').tap(); expect((await state(page)).nodes[0].array.spacing).toBe(15.5); await page.evaluate(() => { const w = window.__gw, node = w.S.glyph.layers[0].node.children[0]; node.array = { ...node.array, kind: 'row', count: 3, spacing: 6, angle: 90 }; w.commit(); w.refresh(true); }); const now = await state(page); expect(now.own[0]).toBe('x');
   expect(now.boxes[0]).toEqual([4, 10, 16].flatMap(y => [[5, y, 5, y + 5], [19, y, 19, y + 5]])); await button(page, 'Mirror').tap(); expect((await state(page)).own[0]).toBe('x'); await button(page, 'Mirror').tap(); expect((await state(page)).boxes[0]).toEqual([4, 10, 16].map(y => [5, y, 5, y + 5]));
 });
 test('an Array on a shape of a mirrored icon keeps its copies whole and in place', async ({ page }) => {

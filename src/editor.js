@@ -5120,7 +5120,8 @@ function setArray(change) {
     if (needsOwn) materializeOwnMirrors();
   }
   const targets = arrayTargets(); if (!targets.length) return;
-  const bounds = targets.map(s => core.rawBounds(getNode(s))).filter(Boolean).map(b => new paper.Rectangle(...b)).reduce((all, b) => all ? all.unite(b) : b, null), had = getNode(targets[0]).array;
+  const sizeOf = node => { if (!itemMirror(node)) return core.rawBounds(node); const { closed, open } = core.evalNode({ ...node, array: undefined }), b = [...(closed ? [closed] : []), ...open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); return b && [b.x, b.y, b.width, b.height]; }; // with both halves
+  const bounds = targets.map(s => sizeOf(getNode(s))).filter(Boolean).map(b => new paper.Rectangle(...b)).reduce((all, b) => all ? all.unite(b) : b, null), had = getNode(targets[0]).array;
   for (const s of targets) {
     const node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds); // the copies must not move the middle it turns around
     if (!change) { delete node.array; continue; }

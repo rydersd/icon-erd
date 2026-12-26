@@ -129,7 +129,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     options.hidden = !mirrorOpen; if (!mirrorOpen) return;
     const icon = mirrorOpen === 'icon', state = api.mirrorState(mirrorOpen), way = state?.way, set = (value, on) => { const choice = options.querySelector(`[data-mirror-way="${value}"]`); choice.setAttribute('aria-pressed', String(!!on)); return choice; };
     $('drawMirrorOf').textContent = api.mirrorLabel(); for (const each of ['x', 'y']) set(each, way === each).disabled = false;
-    button('mirrorCut').hidden = icon; button('mirrorCut').setAttribute('aria-pressed', String(!!state?.cut));
+    button('mirrorCut').parentElement.hidden = icon; button('mirrorCut').setAttribute('aria-pressed', String(!!state?.cut));
     const merges = !!way && (icon || !!state?.cut), axis = way && api.mirrorAxis(mirrorOpen), line = axis && { off: axis.angle || Math.abs((way === 'y' ? axis.y : axis.x) - 12) > 1e-3 };
     button('mirrorMerge').parentElement.hidden = !merges; options.querySelector('[data-slider="mirrorSnap"]').hidden = !merges; button('mirrorStraight').hidden = !line?.off; button('mirrorFlatten').hidden = !way; button('mirrorDetach').hidden = icon || !way || !!state?.cut;
     if (!merges) return;

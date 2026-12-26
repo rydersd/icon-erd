@@ -176,7 +176,7 @@ export function DrawLayout() {
         <button type="button" data-mirror-way="x" aria-label="X: left and right" aria-pressed="false"><b>X</b><small>left, right</small></button>
         <button type="button" data-mirror-way="y" aria-label="Y: top and bottom" aria-pressed="false"><b>Y</b><small>top, bottom</small></button>
       </div>
-      <button type="button" data-draw="mirrorCut" aria-pressed="false">Cut at the line</button>
+      <div className="draw-kinds"><button type="button" data-draw="mirrorCut" aria-pressed="false">Cut at the line</button></div>
       <div className="draw-kinds draw-two"><button type="button" data-draw="mirrorMerge" aria-label="Merge points" aria-describedby="drawMirrorCount" aria-pressed="false"><b>Merge points</b><small id="drawMirrorCount" /></button></div>
       <Slider name="mirrorSnap" label="Snap distance" />
       <span className="spacer" />
