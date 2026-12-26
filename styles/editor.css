@@ -666,7 +666,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 #drawLevel button[data-level] { background: var(--bg); color: var(--text); }
 #drawLevel button[data-level]:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .draw-rail hr { height: 0; margin: 8px 0; border: 0; }
-@media (max-height: 700px) { .workbench[data-layout="draw"] > .draw-rail { gap: 0; } .draw-rail button { height: 48px; } }
+@media (max-height: 700px) { .workbench[data-layout="draw"] > .draw-rail { gap: 0; } :is(.draw-rail, #drawViewOptions) button { height: 48px; } }
 /* What belongs to the canvas, in its corner. Closed, it shows what is on. */
 .workbench[data-layout="draw"] > .draw-view { display: flex; flex-direction: column; grid-area: stage; place-self: start; z-index: 2; margin: 8px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); }
 .draw-view > button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 9px; }
@@ -831,7 +831,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-row > [data-layer="operation"] { width: 58px; font-size: 11px; }
 .draw-row > [data-layer="operation"] svg { width: 18px; height: 18px; }
 .draw-row > [data-layer="grip"] { color: var(--text-2); cursor: grab; touch-action: none; }
-.draw-modifiers, .draw-modifier { position: relative; box-sizing: border-box; min-height: 44px; padding-left: calc(6px + 14px * var(--depth)); border-top: 1px solid var(--border); background: var(--bg); touch-action: pan-y; }
+.draw-modifiers, .draw-modifier { position: relative; box-sizing: border-box; min-height: 44px; padding-left: calc(32px + 14px * var(--depth)); border-top: 1px solid var(--border); background: var(--bg); touch-action: pan-y; }
 .draw-modifiers { display: flex; align-items: center; width: 100%; gap: 8px; padding-right: 12px; border-radius: 0; font-size: 13px; text-align: left; }
 .draw-modifiers > svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: rotate .15s; }
 .draw-modifiers[aria-expanded="true"] > svg { rotate: 90deg; }
@@ -842,7 +842,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-modifier > [data-layer="modifier"] svg, .draw-modifier > [data-layer="modifierVisible"] svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .draw-modifier > [data-layer="modifier"] span { min-width: 0; }
 .draw-modifier > [data-layer="modifier"] small { display: block; color: var(--text-2); font-size: 11px; }
-.draw-modifier > [data-layer="modifierVisible"] { flex: none; width: 44px; padding: 0; }
+.draw-modifier > [data-layer="modifierVisible"] { flex: none; width: 44px; margin-right: 44px; padding: 0; }
 :is(.draw-modifiers, .draw-modifier)[data-off] { opacity: .45; }
 .draw-modifier[data-full] [data-layer="modifierDelete"] { flex-grow: 1; border: 0; }
 .draw-slide [data-layer="modifierDelete"], .draw-slide [data-layer="modifierDelete"]:active { background: var(--danger); color: var(--bg); }

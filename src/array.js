@@ -48,10 +48,14 @@ export function arrayMatrices(array) {
 }
 export const repeats = node => !!arrayMatrices(node?.array);
 
+/** the spacing at which the copies do not touch, for the size of the shape and the way the array goes */
+export function roomySpacing(bounds, { kind = 'row', angle = 0 } = {}) {
+  const [, , w, h] = bounds || [0, 0, 4, 4], t = angle * Math.PI / 180, size = kind === 'grid' ? Math.max(w, h) : Math.abs(Math.cos(t)) * w + Math.abs(Math.sin(t)) * h;
+  return clamp(Math.ceil((size + 1.5) / SPACING_STEP - 1e-9) * SPACING_STEP, 1, 24);
+}
 /** the array a shape starts with: a row of three, far enough apart not to touch */
 export function newArray(bounds, center) {
-  const size = bounds ? bounds[2] : 4;
-  return { kind: 'row', count: 3, rows: 2, spacing: clamp(Math.ceil((size + 1.5) / SPACING_STEP) * SPACING_STEP, 1, 24), angle: 0, sweep: 360, x: round(center.x), y: round(center.y) };
+  return { kind: 'row', count: 3, rows: 2, spacing: roomySpacing(bounds), angle: 0, sweep: 360, x: round(center.x), y: round(center.y) };
 }
 /** the array with some values changed, each kept in its range */
 export function changeArray(array, change) {

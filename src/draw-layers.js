@@ -41,6 +41,7 @@ export function createDrawLayers({ root, listen, api }) {
     const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i>`, { 'aria-pressed': api.isSelected(row) }), name = make('rename', several ? `Select ${row.name} by name` : `Rename ${row.name}`, '<span></span>');
     name.lastElementChild.textContent = row.name;
     if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : !row.rows.length ? 'Empty: drag layers here' : `${row.rows.length} ${row.rows.length === 1 ? 'shape' : 'shapes'}`; name.lastElementChild.append(note); }
+    const hidden = api.hiddenNote(row); if (hidden) { const note = document.createElement('small'); note.textContent = hidden; name.lastElementChild.append(note); }
     el.append(main, name);
     if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
     el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));
@@ -55,7 +56,7 @@ export function createDrawLayers({ root, listen, api }) {
   }
   function modifierSummary(row, depth, modifiers) {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'draw-modifiers'; el.dataset.layer = 'modifiers'; el.style.setProperty('--depth', depth); el.setAttribute('aria-label', `Modifiers of ${row.name}`); el.setAttribute('aria-expanded', String(modifierOpen(row))); el.toggleAttribute('data-off', !modifiers.some(modifier => !modifier.off));
-    el.innerHTML = `${svg('open')}<span>${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : 'Array').join(', ')}</span>`;
+    el.innerHTML = `${svg('open')}<span>${modifiers[0].icon ? 'Whole icon: ' : ''}${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : 'Array').join(', ')}</span>`;
     return el;
   }
   function modifierLine(row, depth, modifier) {

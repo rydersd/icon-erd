@@ -126,12 +126,13 @@ export function createDrawLayout({ root, S, listen, api }) {
   const some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   function syncMirror() {
     const key = api.selectionKey(); if (mirrorOpen && key !== mirrorSel) mirrorOpen = ownMirror(); mirrorSel = key; // another shape was selected: the strip is about that one
+    if (mirrorOpen && api.mirrorState(mirrorOpen)?.sym.off) mirrorOpen = false;
     options.hidden = !mirrorOpen; if (!mirrorOpen) return;
     const icon = mirrorOpen === 'icon', state = api.mirrorState(mirrorOpen), way = state?.way, set = (value, on) => { const choice = options.querySelector(`[data-mirror-way="${value}"]`); choice.setAttribute('aria-pressed', String(!!on)); return choice; };
     $('drawMirrorOf').textContent = api.mirrorLabel(); for (const each of ['x', 'y']) set(each, way === each).disabled = false;
     button('mirrorCut').parentElement.hidden = icon; button('mirrorCut').setAttribute('aria-pressed', String(!!state?.cut));
-    const merges = !!way && (icon || !!state?.cut), axis = way && api.mirrorAxis(mirrorOpen), line = axis && { off: axis.angle || Math.abs((way === 'y' ? axis.y : axis.x) - 12) > 1e-3 };
-    button('mirrorMerge').parentElement.hidden = !merges; options.querySelector('[data-slider="mirrorSnap"]').hidden = !merges; button('mirrorStraight').hidden = !line?.off; button('mirrorFlatten').hidden = !way; button('mirrorDetach').hidden = icon || !way || !!state?.cut;
+    const merges = !!way && (icon || !!state?.cut);
+    button('mirrorMerge').parentElement.hidden = !merges; options.querySelector('[data-slider="mirrorSnap"]').hidden = !merges; button('mirrorStraight').hidden = !way || !api.mirrorOff(mirrorOpen); button('mirrorFlatten').hidden = !way; button('mirrorDetach').hidden = icon || !way || !!state?.cut;
     if (!merges) return;
     const { merged, apart, near } = api.mirrorJoints(mirrorOpen), joins = state.sym.join !== false; button('mirrorMerge').setAttribute('aria-pressed', String(joins && !near.length));
     $('drawMirrorCount').textContent = !joins ? apart.length + near.length ? `${some(apart.length + near.length, 'point')} not merged` : 'off' : near.length ? `${merged.length} merged, ${near.length} close to the line` : merged.length ? `${some(merged.length, 'point')} merged` : 'none on the line';
@@ -141,7 +142,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   /** the strip is there while it is open and something with an array is selected */
   function syncArray() {
     syncMirror(); corners.sync(); button('corners').setAttribute('aria-expanded', String(!!corners.open)); const own = api.array()?.array, mirrored = own?.kind === 'mirror';
-    const array = arrayOpen && !mirrored ? own : null; arrayOpen = !!array; button('array').disabled = !api.array();
+    const array = arrayOpen && !mirrored && !own?.off ? own : null; arrayOpen = !!array; button('array').disabled = !api.array();
     if (array || mirrorOpen || corners.open) colorOpen = alignOpen = false; const align = syncAlign(); syncColors();
     strip.hidden = !array; root.toggleAttribute('data-array', !!array || !!mirrorOpen || !!corners.open || align || colorOpen); root.toggleAttribute('data-align-strip', align); root.toggleAttribute('data-corner-strip', !!corners.open); root.toggleAttribute('data-mirror-strip', !!mirrorOpen); root.toggleAttribute('data-color-strip', colorOpen); button('array').setAttribute('aria-expanded', String(!!array)); button('array').setAttribute('aria-pressed', String(!!own && !own.off && !mirrored));
     if (!array) return;
