@@ -34,7 +34,8 @@ const matrixOf = t => {
 const through = (M, { kind, value, ...rest }) => {
   if (kind === 'array') { const at = ap(M, { x: value.x ?? 12, y: value.y ?? 12 }), a = (value.angle || 0) * Math.PI / 180, dir = apv(M, { x: Math.cos(a), y: Math.sin(a) }); return { ...rest, kind, value: { ...value, x: r4(at.x), y: r4(at.y), ...(value.kind === 'row' ? { angle: r4((Math.atan2(dir.y, dir.x) * 180 / Math.PI + 360) % 360), spacing: r4(value.spacing * Math.hypot(dir.x, dir.y)) } : {}) } }; }
   const { x = 12, y = 12, angle = 0 } = value.axis || {}, dir = apv(M, lineDirection(value.mirror, angle)), turned = value.mirror === 'y' ? Math.atan2(dir.y, dir.x) : Math.atan2(dir.x, -dir.y);
-  return { ...rest, kind, value: { ...value, axis: localAxis(value.mirror, [1, 0, 0, 1, 0, 0], ap(M, { x, y }), turned * 180 / Math.PI) } };
+  const { oneSided, ...kept } = value; // a side of the canvas means nothing in another space: the side it is drawn on stays
+  return { ...rest, kind, value: { ...kept, ...(oneSided ? { half: true } : {}), axis: localAxis(value.mirror, [1, 0, 0, 1, 0, 0], ap(M, { x, y }), turned * 180 / Math.PI) } };
 };
 /** What is done to the shape, from the inside out: mirrors, arrays, and the turns in between. `counted`: a member of the stack. */
 function stepsOf(node) {
@@ -79,10 +80,11 @@ export function tidyStacks(glyph) {
   const walk = node => { if (node?.stack && node.children?.length !== 1) delete node.stack; for (const child of node?.children || []) walk(child); };
   for (const layer of glyph.layers) walk(layer.node);
 }
-export function whyFull(node, kind) {
-  const all = stackOf(node), ofKind = all.filter(entry => entry.kind === kind).length;
-  if (all.length >= LIMITS.all) return 'Six is the most.';
+/** why there is no room for another; `takesOver`: the mirror of the icon becomes one of its own first */
+export function whyFull(node, kind, takesOver = false) {
+  const all = stackOf(node), ofKind = all.filter(entry => entry.kind === kind).length + (takesOver && kind === 'mirror' ? 1 : 0);
+  if (all.length + (takesOver ? 1 : 0) >= LIMITS.all) return 'Six is the most.';
   if (ofKind >= LIMITS.each) return `Three ${kind === 'mirror' ? 'mirrors' : 'arrays'} is the most.`;
-  if (copiesIn(node) * (kind === 'mirror' ? 2 : 3) > LIMITS.copies) return 'That would be more than 200 copies.';
+  if (copiesIn(node) * (takesOver ? 2 : 1) * (kind === 'mirror' ? 2 : 3) > LIMITS.copies) return 'That would be more than 200 copies.';
   return null;
 }

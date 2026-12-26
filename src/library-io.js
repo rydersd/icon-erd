@@ -92,7 +92,8 @@ export function normalizeGlyph(input) {
     if ([node.boolean, node.positioned].some(value => value != null && typeof value !== 'boolean')) throw new Error(`${glyph.name}: invalid Boolean group`);
     if (node.stack != null && node.stack !== true) throw new Error(`${glyph.name}: invalid modifier stack`);
     if (node.stack === true && (!isUnion(node) || !Array.isArray(node.children) || node.children.length !== 1)) throw new Error(`${glyph.name}: a modifier stack needs one union child`);
-    if (node.stack === true && (stackOf(node).length > LIMITS.all || ['mirror', 'array'].some(kind => stackOf(node).filter(entry => entry.kind === kind).length > LIMITS.each) || copiesIn(node) > LIMITS.copies)) throw new Error(`${glyph.name}: too many mirrors and arrays on one shape`);
+    // the tools stop earlier: a shape at the limit can still take over the mirror of its icon
+    if (node.stack === true && (stackOf(node).length > LIMITS.all + 1 || copiesIn(node) > LIMITS.copies * 2)) throw new Error(`${glyph.name}: too many mirrors and arrays on one shape`);
     if (node.combine != null && !OPERATIONS.includes(node.combine)) throw new Error(`${glyph.name}: unknown Boolean operation`);
     if (node.ownStyle != null) {
       if (typeof node.ownStyle !== 'object' || ['id', 'name', 'node', 'group', 'visible'].some(key => key in node.ownStyle)) throw new Error(`${glyph.name}: invalid shape style`);

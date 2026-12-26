@@ -4552,9 +4552,10 @@ function dropMember(s, kind) {
 /** the shape whose stack a strip shows: only for one shape */
 function stackTarget(kind) { const all = kind === 'array' ? arrayTargets() : mirrorTargets().map(({ s }) => s); return all.length === 1 ? topOf(all[0]) : null; }
 const legacyOf = entry => ({ ...entry, entries: [{ ...entry, ...(entry.kind === 'mirror' ? { sym: entry.legacy ? legacySymmetry(entry.value) : entry.value } : { array: entry.value }) }] });
+const takesOver = top => !!S.glyph.symmetry?.mirror && !core.leftAlone(getNode(top), S.glyph.symmetry);
 function addStack(kind) {
-  let top = stackTarget(kind); if (!top || whyFull(getNode(top), kind)) return false;
-  const icon = S.glyph.symmetry; if (icon?.mirror && !core.leftAlone(getNode(top), icon)) { materializeOwnMirrors({ hidden: true }); top = stackTarget(kind); } // the mirror of the icon becomes its own, below the new one
+  let top = stackTarget(kind); if (!top || whyFull(getNode(top), kind, takesOver(top))) return false;
+  if (takesOver(top)) { materializeOwnMirrors({ hidden: true }); top = stackTarget(kind); } // the mirror of the icon becomes its own, below the new one
   pinStack(top); const node = getNode(top), way = currentMember(top, 'mirror')?.value, center = ap(inv(parentMatrix(top)), { x: 12, y: 12 }), bounds = () => { const { closed, open } = core.evalNode({ ...node, pulses: undefined }), b = [...(closed ? [closed] : []), ...open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); return b && [b.x, b.y, b.width, b.height]; };
   const mirror = (way?.mirror || way?.axis) === 'x' ? 'y' : 'x', value = kind === 'mirror' ? { mirror, rotate: 1, half: true, axis: localAxis(mirror, parentMatrix(top)) } : newArray(bounds(), center);
   const next = addStackModifier(node, kind, value); replaceNode(top, next); S.sel = [top]; S.anchor = null; S.selectedAnchors = []; chooseMember(top, stackOf(next).length - 1); commit(); refresh(true); return true;
@@ -5700,7 +5701,7 @@ const layerActions = {
     const top = locate(S.glyph, row.node); if (!top || from === to || !stackOf(row.node)[from] || !stackOf(row.node)[to]) return;
     changeLayers(() => { pinStack(top); const next = moveStackModifier(row.node, from, to); replaceNode(top, next); chooseMember(top, to); return [next]; });
   },
-  modifierFull(kind) { const top = stackTarget(kind); return top ? whyFull(getNode(top), kind) : 'Select one shape first.'; },
+  modifierFull(kind) { const top = stackTarget(kind); return top ? whyFull(getNode(top), kind, takesOver(top)) : 'Select one shape first.'; },
   openModifier(row, modifier) {
     S.sel = modifier.icon ? [] : modifier.entries.map(({ node }) => locate(S.glyph, node)).filter(Boolean).map(topOf); if (modifier.index != null) chooseMember(S.sel[0], modifier.index); S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles();
     drawLayout?.openModifier(modifier.kind, modifier.icon ? 'icon' : 'own');

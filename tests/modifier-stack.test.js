@@ -68,7 +68,7 @@ test('hidden arrays count for the limit, because their eye can show them again',
   const made = stacked(line(), ['array', { ...row(20, 1), off: true }], ['array', row(10, 1, 90)]); assert.equal(copiesIn(made), 200); assert.equal(whyFull(made, 'array'), 'That would be more than 200 copies.');
 });
 test('a file with a stack past the limits is refused', () => {
-  const past = [[row(24, 1), row(24, 1), row(24, 1)], Array(4).fill(row(2, 1))].map(all => icon(stacked(line(), ...all.map(value => ['array', value])))); for (const glyph of past) assert.throws(() => normalizeGlyph(copy(glyph)), /too many/);
+  const past = [[row(24, 1), row(24, 1), row(24, 1)], Array(8).fill(row(2, 1))].map(all => icon(stacked(line(), ...all.map(value => ['array', value])))); for (const glyph of past) assert.throws(() => normalizeGlyph(copy(glyph)), /too many/);
 });
 test('a wrapper that got more shapes, or none, is an ordinary group', () => {
   const made = icon(stacked(line(), ['mirror', mirror('x')], ['mirror', mirror('y')])), top = made.layers[0].node.children[0]; top.children.push(line()); tidyStacks(made); assert.equal(top.stack, undefined); assert.doesNotThrow(() => normalizeGlyph(copy(made)));
@@ -81,4 +81,11 @@ test('a one-sided mirror from an older file on a turned shape is not cut on the 
 });
 test('a stack with everything hidden has nothing to flatten', () => {
   const off = way => ({ ...mirror(way), off: true }); assert.equal(canFlatten(stacked(line(), ['mirror', off('x')], ['mirror', off('y')])), false); assert.equal(canFlatten(stacked(line(), ['mirror', off('x')], ['mirror', mirror('y')])), true);
+});
+test('the mirror that a shape takes over from the icon counts before one is added', () => {
+  const made = stacked(line(), ['array', row(7, 1)], ['array', row(7, 1, 90)]); assert.equal(whyFull(made, 'array'), null); assert.equal(whyFull(made, 'array', true), 'That would be more than 200 copies.');
+  assert.doesNotThrow(() => normalizeGlyph(copy(icon(stacked(line(), ['mirror', mirror('x')], ['array', row(10, 1)], ['array', row(15, 1, 90)]))))); // a shape at the limit that took over the mirror of its icon
+});
+test('a one-sided mirror from an older file keeps its shape when it moves past a turn', () => {
+  const made = stacked(line({ transform: { flipX: true, origin: [4.5, 4.5] } }), ['mirror', mirror('y')], ['mirror', { ...mirror('x'), oneSided: 'left' }]); assert.equal(drawn(made).length, 4); assert.deepEqual(drawn(moveModifier(copy(made), 1, 0)), drawn(made));
 });

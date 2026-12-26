@@ -752,7 +752,7 @@ export function createGlyphCore(paper) {
     return out;
   }
   function joinOpen(paths, tol = 1e-3) {
-    const list = paths.slice(), endsOf = p => { const { point: a } = p.firstSegment, { point: b } = p.lastSegment; return [a.x, a.y, b.x, b.y]; }, near = (x, y, u, v) => Math.abs(x - u) <= tol && Math.hypot(x - u, y - v) <= tol, spots = list.map(endsOf); // read once: every pair is compared
+    const list = paths.slice(), endsOf = p => { if (p.closed) return [NaN, NaN, NaN, NaN]; const { point: a } = p.firstSegment, { point: b } = p.lastSegment; return [a.x, a.y, b.x, b.y]; }, near = (x, y, u, v) => Math.abs(x - u) <= tol && Math.hypot(x - u, y - v) <= tol, spots = list.map(endsOf); // read once: every pair is compared
     let changed = true;
     while (changed) {
       changed = false;
