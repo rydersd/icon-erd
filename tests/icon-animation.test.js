@@ -112,3 +112,38 @@ test('a journal entry comes back on the same keyframe, and bad keyframes are ref
   for (const animation of [[], { frames: 'x' }, { frames: [] }, { frames: [{ drawing: { layers: 'x' } }, { drawing: { layers: 'x' } }] }, { frames: Array(200).fill('a') }]) assert.throws(() => normalizeGlyph(icon({ animation })), /keyframe/);
   assert.equal(normalizeGlyph(icon()).animation, undefined);
 });
+
+// One keyframe repeats a shape with Array; in the next one the copies are shapes of their own.
+const dash = (y, more = {}) => ({ shape: 'pen', closed: false, name: 'dash', pts: [{ x: 4, y }, { x: 9, y, out: [1, 1] }, { x: 14, y }], ...more });
+const row = { kind: 'row', count: 3, rows: 2, spacing: 3, angle: 90, sweep: 360, x: 12, y: 12 };
+const shapes = (...children) => icon({ layers: [{ id: 'air', name: 'air', paint: 'stroke', node: { op: 'union', children } }] });
+const kids = glyph => glyph.layers[0].node.children, heights = glyph => kids(glyph).map(({ pts, transform }) => Math.round((pts[0].y + (transform?.y || 0)) * 1e3) / 1e3);
+
+test('an Array moves into the same shapes drawn one by one, and the loop moves back into the Array', () => {
+  const glyph = pair(shapes(dash(4, { array: row })), shapes(dash(8), dash(11, { name: 'dash 2' }), dash(14, { name: 'dash 3' })));
+  assert.deepEqual(switches(glyph), [false, false]);
+  assert.deepEqual(heights(inbetween(glyph, .25)), [6, 9, 12], 'halfway to the separate shapes'); assert.deepEqual(heights(inbetween(glyph, .75)), [6, 9, 12], 'halfway back to the Array');
+  assert.ok(kids(inbetween(glyph, .75)).every(node => !node.array)); assert.deepEqual(kids(inbetween(glyph, 0)), kids(glyph.animation.frames.length && keyframes(glyph).list[0].drawing), 'a keyframe itself is drawn as it is');
+});
+
+test('a scaled Array moves into plain shapes, each scaled around its own middle', () => {
+  const glyph = pair(shapes(dash(4, { array: row, transform: { origin: [9, 4], rotate: 0, scaleX: 1.5, scaleY: 1.5 } })), shapes(dash(4), dash(7), dash(10)));
+  assert.deepEqual(switches(glyph), [false, false]); const half = kids(inbetween(glyph, .25));
+  assert.deepEqual(half.map(({ transform }) => [transform.scaleX, transform.origin]), [[1.25, [9, 4]], [1.25, [9, 7]], [1.25, [9, 10]]]);
+});
+
+test('other shapes in the layer keep their partners when an Array is taken apart', () => {
+  const box = x => ({ shape: 'rect', x, y: 2, w: 3, h: 3, name: 'box' });
+  const glyph = pair(shapes(box(2), dash(4, { array: row }), box(18)), shapes(box(4), dash(6), dash(9), dash(12), box(20)));
+  assert.deepEqual(switches(glyph), [false, false]); const half = kids(inbetween(glyph, .25)); assert.deepEqual([half[0].x, half[4].x], [3, 19]); assert.deepEqual(half.slice(1, 4).map(({ pts }) => pts[0].y), [5, 8, 11]);
+});
+
+test('an Array around a point and a mirrored copy also move into shapes of their own', () => {
+  const around = pair(shapes(dash(4, { array: { ...row, kind: 'around', count: 2 } })), shapes(dash(4), dash(4, { transform: { rotate: 180, origin: [15, 20] } }))); assert.deepEqual(switches(around), [false, false]);
+  const copy = pair(shapes(dash(4, { array: { kind: 'mirror', count: 2, axis: 'y', x: 12, y: 12 } })), shapes(dash(5), dash(19, { transform: { flipY: true, origin: [9, 19] } }))); assert.deepEqual(switches(copy), [false, false]);
+});
+
+test('an Array and a different number of shapes still switch, and two Arrays still move as Arrays', () => {
+  const uneven = pair(shapes(dash(4, { array: row })), shapes(dash(8), dash(11))); assert.deepEqual(switches(uneven), [true, true]); assert.equal(kids(inbetween(uneven, .25)).length, 1);
+  const arrays = pair(shapes(dash(4, { array: row })), shapes(dash(8, { array: { ...row, spacing: 5 } }))); assert.deepEqual(switches(arrays), [false, false]); assert.equal(kids(inbetween(arrays, .25))[0].array.spacing, 4);
+});
