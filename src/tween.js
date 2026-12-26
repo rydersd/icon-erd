@@ -86,6 +86,10 @@ function expandedChildren(children, parent) {
 
 function blend(a, b, t, key, parentA, parentB) {
   if (FIXED.has(key)) return a;
+  if (key === 'pulses') {
+    if (!plain(a) || !plain(b)) return a;
+    return { ...a, x: blend(a.x, b.x, t, 'x'), y: blend(a.y, b.y, t, 'y'), grow: blend(a.grow, b.grow, t, 'grow') };
+  }
   if (['color', 'strokeColor', 'fillColor'].includes(key)) {
     const from = hex(a), to = hex(b);
     if (from && to) return mixHex(from, to, t);

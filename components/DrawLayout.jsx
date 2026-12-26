@@ -17,6 +17,7 @@ const PATHS = {
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
   erase: <path d="M8.500 19h11M4.500 14.500L14 5a1.800 1.800 0 0 1 2.500 0l3 3a1.800 1.800 0 0 1 0 2.500L11 19H8zM9 10l5.500 5.500" />,
   array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
+  pulses: <><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="3" /><circle cx="20" cy="12" r="2" /></>,
   lines: <><path d="M4 20 20 4" /><circle cx="12" cy="12" r="2.6" /></>,
   snap: <><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /><circle cx="12" cy="12" r="2.6" /></>,
   mirror: <><path d="M12 3v18" strokeDasharray="2 3" /><path d="M9 7L3 18h6zM15 7l6 11h-6z" /></>,
@@ -121,6 +122,7 @@ export function DrawLayout() {
         <button type="button" data-draw="align" aria-expanded="false" aria-controls="drawAlign"><Icon name="align" /><span>Align</span></button>
         <Slider name="weight" label="Thickness" />
         <button type="button" data-draw="color" aria-expanded="false" aria-controls="drawColors"><i aria-hidden="true" /><span id="drawColorName" /></button>
+        <button type="button" data-draw="pulses" aria-expanded="false" aria-controls="drawPulses" aria-pressed="false"><Icon name="pulses" /><span>Pulses</span></button>
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="group" hidden>Group</button>
         <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
@@ -152,6 +154,13 @@ export function DrawLayout() {
       <span className="spacer" />
       <button type="button" data-draw="arrayOff">Remove</button>
       <button type="button" data-draw="arrayDone">Done</button>
+    </div>
+    <div className="draw-array" id="drawPulses" role="group" aria-label="Pulses" hidden>
+      <Step value="pulseCount" label="Count" /><Step value="pulseRuns" label="Speed" /><Step value="pulseGrow" label="Growth" />
+      <span className="spacer" />
+      <button type="button" data-draw="pulsesPlay" id="drawPulsesPlay">Play</button>
+      <button type="button" data-draw="pulsesOff">Remove</button>
+      <button type="button" data-draw="pulsesDone">Done</button>
     </div>
     <div className="draw-array" id="drawAlign" role="group" aria-label="Align" hidden>
       {[['Across', ['Left', 'Center', 'Right']], ['Up and down', ['Top', 'Middle', 'Bottom']]].map(([group, ways]) => <div key={group} className="draw-kinds" role="group" aria-label={group}>

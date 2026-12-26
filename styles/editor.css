@@ -691,9 +691,9 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-selection [data-draw="corner"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .draw-selection [data-draw="corner"][aria-expanded="true"] { background: var(--panel-2); font-weight: 600; }
 .draw-dock [data-draw="corner"] svg { width: 20px; height: 20px; margin: 0; }
-.draw-selection [data-draw="array"] { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
-.draw-selection [data-draw="array"]:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--panel-2); font-weight: 600; }
-.draw-dock :is([data-draw="array"], [data-draw="align"]) svg { width: 20px; height: 20px; margin: 0; }
+.draw-selection :is([data-draw="array"], [data-draw="pulses"]) { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
+.draw-selection :is([data-draw="array"], [data-draw="pulses"]):is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--panel-2); font-weight: 600; }
+.draw-dock :is([data-draw="array"], [data-draw="pulses"], [data-draw="align"]) svg { width: 20px; height: 20px; margin: 0; }
 .draw-selection :is([data-draw="color"], [data-draw="align"]) { flex: 1 0 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border-top: 1px solid var(--border); border-radius: 0; font-size: 13px; }
 .draw-selection [data-draw="color"][aria-expanded="true"] { background: var(--panel-2); font-weight: 600; }
 .draw-selection [data-draw="color"] i { width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: 50%; background: currentColor; }
@@ -755,7 +755,7 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-edges { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); } .draw-edges[hidden] { display: none; }
 .draw-edges button { display: grid; place-content: center; justify-items: center; gap: 2px; height: 52px; padding: 0 6px; border-radius: 0; font-size: 12px; white-space: nowrap; } .draw-edges button + button { border-left: 1px solid var(--border); } .draw-dock .draw-edges svg { width: 20px; height: 20px; margin: 0; }
 #drawEdgeNote { grid-column: 1 / -1; margin: 0; padding: 0 10px 8px; color: var(--text-2); font-size: 11px; text-align: center; }
-.draw-selection[data-edges] :is([data-draw="array"], [data-draw="group"], [data-draw="flatten"]) { display: none; }
+.draw-selection[data-edges] :is([data-draw="array"], [data-draw="pulses"], [data-draw="group"], [data-draw="flatten"]) { display: none; }
 .draw-selection .slider { flex: 1 0 100%; width: auto; min-width: 0; height: 56px; padding: 0 10px; }
 .workbench[data-layout="draw"] > .draw-fit { display: block; grid-area: stage; place-self: end start; z-index: 2; margin: 8px 8px 64px; padding: 0 14px; border: 1px solid var(--border-strong); background: var(--bg); }
 .workbench[data-layout="draw"] > .draw-scrim:not([hidden]) { display: block; grid-area: 2 / 1 / -1 / -1; z-index: 3; touch-action: none; }
@@ -886,5 +886,5 @@ button.glyph-tag { background: transparent; cursor: pointer; }
   .draw-edges { flex: 1 1 330px; grid-template-columns: auto auto 1fr; align-items: center; border-bottom: 0; } .draw-edges button { display: flex; align-items: center; height: 44px; padding: 0 12px; font-size: 13px; border-radius: 10px; } .draw-edges button + button { border-left: 0; } #drawEdgeNote { grid-column: auto; padding: 0 10px 0 4px; text-align: left; }
   .draw-selection { justify-content: flex-start; } .draw-selection .slider { flex: 0 1 240px; height: 48px; }
   .draw-selection [data-draw="delete"] { flex: 0 0 auto; border-bottom: 0; border-radius: 10px; }
-  .draw-selection :is([data-draw="align"], [data-draw="corner"], [data-draw="array"], [data-draw="color"], [data-draw="group"]) { flex: 0 0 auto; padding: 0 12px; border-top: 0; border-radius: 10px; }
+  .draw-selection :is([data-draw="align"], [data-draw="corner"], [data-draw="array"], [data-draw="pulses"], [data-draw="color"], [data-draw="group"]) { flex: 0 0 auto; padding: 0 12px; border-top: 0; border-radius: 10px; }
 }

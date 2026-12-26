@@ -57,6 +57,7 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, 
 import { inspectGeometry } from './geometry-inspection.js';
 import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
 import { arrayMatrices, changeArray, newArray, roomySpacing, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
+import { changePulses, hasPulses, newPulses, pulsesAt } from './pulses.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
@@ -2383,7 +2384,7 @@ listen(cv, 'pointermove', ev => {
     if (drag.h.kind !== 'own-axis') restore(n, drag.start);
     const sp = drag.h.kind === 'pt' ? drawPt(pos, drag.s) : snapPt(pos); const raw = ap(drag.h.Mi, sp);
     drag.h.set(n, drag.start, { x: r4(raw.x), y: r4(raw.y) }, ev);
-    drag.moved = true; refresh(false); if (drag.h.kind === 'array') drawLayout.array();
+    drag.moved = true; refresh(false); if (drag.h.kind === 'array') drawLayout.array(); else if (drag.h.kind === 'pulses') drawLayout.pulses();
   } else if (drag.kind === 'tscale' || drag.kind === 'trotate' || drag.kind === 'torigin') {
     restore(n, drag.start);
     const t = n.transform; const Mpi = inv(drag.Mp);
@@ -5141,6 +5142,27 @@ function setArray(change) {
   }
   commit(); refresh(true);
 }
+/** Pulses belong to one selected, top-level shape, so their path stays in that shape's parent space. */
+function pulseTarget() {
+  const [s] = S.sel, layer = s && S.glyph.layers[s.l];
+  return S.sel.length === 1 && s?.p?.length === 1 && listsItems(layer) ? s : null;
+}
+function pulsesState() {
+  const s = pulseTarget(), node = s && getNode(s);
+  return node ? { pulses: node.pulses, selection: s, animated: !!S.glyph.animation?.on } : null;
+}
+function setPulses(change) {
+  const s = pulseTarget(); if (!s) return;
+  const node = getNode(s);
+  if (!change) {
+    delete node.pulses;
+    if (!hasPulses(S.glyph) && S.glyph.animation && keyframes(S.glyph).list.length < 2) S.glyph = setAnimated(S.glyph, false);
+  } else {
+    node.pulses = changePulses({ ...newPulses(), ...node.pulses }, typeof change === 'function' ? change(node.pulses || newPulses()) : change);
+    delete node.pulses.off; S.glyph = setAnimated(S.glyph, true);
+  }
+  commit(); refresh(true);
+}
 /** the mirrored copy of what is selected: null without a selection, otherwise its direction, or `other` for another kind of array */
 function mirrorCopy() {
   const [first] = arrayTargets(); if (!first) return null;
@@ -5188,15 +5210,28 @@ function renderCopies(parent, px) {
     const { merged, apart, near } = mirrorJoints(drawLayout.mirrorOpen);
     for (const [kind, points] of [['merged', merged], ['apart', [...apart, ...near]]]) for (const { x, y } of points) el('circle', { cx: x, cy: y, r: 6 * px, fill: kind === 'merged' ? 'var(--sel)' : 'var(--canvas-bg)', stroke: kind === 'merged' ? 'var(--canvas-bg)' : 'var(--sel)', 'stroke-width': 2, 'data-joint': kind, ...NS }, parent);
   }
-  if (!drawLayout?.arrayOpen) return;
-  const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array; if (array?.kind !== 'row' || array.off) return;
-  const b = core.rawBounds(getNode(s)); if (!b) return;
-  const M = parentMatrix(s), from = ap(core.nodeMatrix(getNode(s)), { x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 }), place = arrayMatrices(array)[1], a = ap(M, from), z = ap(M, { x: from.x + place[4], y: from.y + place[5] });
+  if (drawLayout?.arrayOpen) {
+    const targets = arrayTargets(), s = targets[0], array = s && getNode(s)?.array;
+    if (array?.kind === 'row' && !array.off) {
+      const b = core.rawBounds(getNode(s)); if (!b) return;
+      const M = parentMatrix(s), from = ap(core.nodeMatrix(getNode(s)), { x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 }), place = arrayMatrices(array)[1], a = ap(M, from), z = ap(M, { x: from.x + place[4], y: from.y + place[5] });
+      el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, ...NS }, parent);
+      el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
+      activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) {
+        const x = p.x - from.x, y = p.y - from.y, next = changeArray(start.array, { spacing: Math.round(Math.hypot(x, y) * 2) / 2, angle: Math.round(Math.atan2(y, x) * 180 / Math.PI / 15) * 15 });
+        for (const target of targets) getNode(target).array = { ...getNode(target).array, spacing: next.spacing, angle: next.angle };
+      } });
+    }
+  }
+  if (!drawLayout?.pulsesOpen) return;
+  const pulse = pulsesState(), target = pulse?.selection, pulses = pulse?.pulses;
+  if (!target || !pulses || pulses.off) return;
+  const pulseNode = getNode(target), pulseBounds = core.rawBounds(pulseNode); if (!pulseBounds) return;
+  const M = parentMatrix(target), from = ap(core.nodeMatrix(pulseNode), { x: pulseBounds[0] + pulseBounds[2] / 2, y: pulseBounds[1] + pulseBounds[3] / 2 }), a = ap(M, from), z = ap(M, { x: from.x + pulses.x, y: from.y + pulses.y });
   el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, ...NS }, parent);
-  el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-array-handle': 'true', ...NS }, parent);
-  activeHandles.push({ x: z.x, y: z.y, kind: 'array', s, Mi: inv(M), set(node, start, p) {
-    const x = p.x - from.x, y = p.y - from.y, next = changeArray(start.array, { spacing: Math.round(Math.hypot(x, y) * 2) / 2, angle: Math.round(Math.atan2(y, x) * 180 / Math.PI / 15) * 15 });
-    for (const target of targets) getNode(target).array = { ...getNode(target).array, spacing: next.spacing, angle: next.angle };
+  el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-pulse-handle': 'true', ...NS }, parent);
+  activeHandles.push({ x: z.x, y: z.y, kind: 'pulses', s: target, Mi: inv(M), set(node, start, p) {
+    node.pulses = changePulses(start.pulses, { x: p.x - from.x, y: p.y - from.y });
   } });
 }
 /** one thickness for the selected objects; that of the icon makes them follow the icon again. `live`: while the slider is dragged */
@@ -5368,11 +5403,12 @@ function modifierOf(node, kind) {
     if (node.array?.kind === 'mirror') return { node, kind, legacy: true, off: !!node.array.off, sym: legacySymmetry(node.array) };
     return null;
   }
-  return node.array && node.array.kind !== 'mirror' ? { node, kind, off: !!node.array.off, array: node.array } : null;
+  if (kind === 'array') return node.array && node.array.kind !== 'mirror' ? { node, kind, off: !!node.array.off, array: node.array } : null;
+  return node.pulses ? { node, kind, off: !!node.pulses.off, pulses: node.pulses } : null;
 }
 function modifiersFor(row) {
   const leaves = modifierLeaves(row);
-  return ['mirror', 'array'].flatMap(kind => {
+  return ['mirror', 'array', 'pulses'].flatMap(kind => {
     const entries = leaves.map(({ node }) => modifierOf(node, kind));
     if (!entries.length || entries.some(entry => !entry)) return [];
     return [{ kind, entries, off: entries.every(entry => entry.off), all: !!row.rows }];
@@ -5386,6 +5422,7 @@ function modifierNote(modifier) {
     if (!angle && mirror === 'y') return 'Top and bottom';
     return `Angled ${Math.round(axis.angle || 0)}°`;
   }
+  if (modifier.kind === 'pulses') return String(entry.pulses.count);
   const { array } = entry;
   if (array.kind === 'grid') return `Grid, ${array.count} × ${array.rows || 1}`;
   if (array.kind === 'around') return `Around, ${array.count}`;
@@ -5399,13 +5436,13 @@ function ownModifiers(modifier) {
 }
 function setModifierOff(modifier, off) {
   for (const entry of modifier.entries) {
-    const target = entry.shared ? entry.sym : entry.kind === 'array' || entry.legacy ? entry.node.array : entry.node.symmetry;
+    const target = entry.shared ? entry.sym : entry.kind === 'pulses' ? entry.node.pulses : entry.kind === 'array' || entry.legacy ? entry.node.array : entry.node.symmetry;
     if (off) target.off = true; else delete target.off;
   }
 }
 const layerActions = {
   chip: chipState, setChip: changeChip,
-  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, detach: detachCopies,
+  array: () => { const targets = arrayTargets(); return targets.length ? { array: getNode(targets[0]).array } : null; }, setArray, pulses: pulsesState, setPulses, pulsePlaying: () => !!playing, pulsePlay: () => { if (playing) stopPlaying(); else if (variantsReady()) startPlaying(); }, arrayView: () => { renderSelection(); renderAxes(symScopes()); }, detach: detachCopies,
   setIconMirror, setOwnMirrorWay, setMirrorCut, mirrorState, mirrorLabel, mirrorSelection: () => mirrorTargets().length > 0, tapMirror, selectionKey: () => JSON.stringify(S.sel), mirrorJoints, mergeAtMirror, mirrorOff, straightenMirror, flattenMirror, flatten: flattenSelection, canFlatten: () => flattenTargets().length > 0, flattenRow: row => flattenNodes([row.node]), canFlattenRow: row => !row.id && canFlatten(row.node),
   mirrorReach: () => mirrorReach(S.glyph.layers.find(layer => layer.symmetry !== false)), setMirrorReach(value) { mirrorSnap = value; try { localStorage.setItem('gw-mirror-snap', JSON.stringify(value)); } catch {} renderSelection(); },
   rounding, mirrorReachFirst: () => { const layer = S.glyph.layers.find(layer => layer.symmetry !== false); return (layer?.strokeWidth ?? strokeWeight(S.glyph)) / 2; },
@@ -5418,10 +5455,12 @@ const layerActions = {
   },
   toggleModifier(row, modifier) {
     if (modifier.icon) { setModifierOff(modifier, !modifier.off); commit(); refresh(true); return; }
+    if (modifier.kind === 'pulses') { changeLayers(() => { setModifierOff(modifier, !modifier.off); return true; }); return; }
     changeLayers(() => { setModifierOff(modifier.entries.length === core.mirrorMembers(S.glyph)?.length ? modifier : ownModifiers(modifier), !modifier.off); return true; });
   },
   removeModifier(row, modifier) {
     if (modifier.icon) { delete S.glyph.symmetry.off; setIconMirror(null); return; }
+    if (modifier.kind === 'pulses') { changeLayers(() => { for (const entry of modifier.entries) delete entry.node.pulses; if (!hasPulses(S.glyph) && S.glyph.animation && keyframes(S.glyph).list.length < 2) S.glyph = setAnimated(S.glyph, false); return true; }); return; }
     changeLayers(() => { for (const entry of ownModifiers(modifier).entries) { if (entry.kind === 'array' || entry.legacy) delete entry.node.array; else delete entry.node.symmetry; if (entry.kind === 'mirror') leftMirror(entry.node); } return true; });
   },
   rows: () => layerRows(S.glyph), rowPicture, canGroup,
@@ -5515,14 +5554,14 @@ keyframeStrip = createKeyframeStrip({ root, listen, api: {
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 /** the real-size previews run by themselves while an animated icon is on the canvas; they wait while a drag needs the time */
 let previewTimer = null; const previewStart = performance.now(), PREVIEW_STEP = 33, PREVIEW_REST = .8;
-const previewsMove = () => { const { animation } = S.glyph; return !!animation?.on && animation.frames.length > 1 && !lessMotion.matches; };
+const previewsMove = () => { const { animation } = S.glyph; return !!animation?.on && !lessMotion.matches; };
 function runPreviews() {
   if (previewTimer || !previewsMove()) return;
   previewTimer = setTimeout(() => requestAnimationFrame(time => {
     previewTimer = null; if (disposed || !previewsMove()) return;
     if (!playing && !gesture && !penDraft && !guidedRepair?.active) {
       const { seconds, repeat } = S.glyph.animation, length = seconds + (repeat === 'once' ? PREVIEW_REST : 0), at = Math.max(0, time - previewStart) / 1000 % length;
-      showMoment(inbetween(S.glyph, at / seconds));
+      showMoment(at / seconds);
     }
     runPreviews();
   }), PREVIEW_STEP);
@@ -5536,19 +5575,21 @@ function renderMomentPreviews() {
   const tiles = previewSizes().map(size => `<div class="pv">${previewSVG(size)}<span>${size}</span></div>`).join(''); for (const box of boxes) box.innerHTML = tiles;
 }
 function startPlaying() {
+  if (lessMotion.matches) { refresh(true); return; }
   playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true);
   const step = time => {
     if (!S.glyph.animation?.on) { stopPlaying(); return; }
     const { seconds, repeat } = S.glyph.animation, through = Math.max(0, time - playing.start) / 1000 / seconds;
     if (repeat === 'once' && through >= 1) { stopPlaying(); return; }
-    showMoment(inbetween(S.glyph, through % 1, { steps: lessMotion.matches }), true); playing.frame = requestAnimationFrame(step);
+    showMoment(through % 1, true); playing.frame = requestAnimationFrame(step);
   };
   playing.frame = requestAnimationFrame(step);
 }
 /** draws one moment of the animation; the icon itself is back before anything else runs */
-function showMoment(glyph, canvas = false) {
+function showMoment(progress, canvas = false) {
   const { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show } = S, weight = S.rt.weight;
   try {
+    const glyph = pulsesAt(inbetween(S.glyph, progress), progress);
     Object.assign(S, { glyph: todaysDrawing(clone(glyph)), sel: [], iso: null, anchor: null, selectedAnchors: [], sourceAnchor: null, show: { ...show, forms: false, points: false, cutters: false, original: false } });
     S.rt.weight = strokeWeight(S.glyph); S.resolved = core.resolve(S.glyph, S.rt); moment = true; if (canvas) renderCanvas(); renderPreviews();
   } finally { moment = false; Object.assign(S, { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show }); S.rt.weight = weight; }

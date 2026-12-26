@@ -17,6 +17,7 @@ const ICON = {
   delete: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   mirror: '<path d="M12 3v18M9 6l-4 6 4 6M15 6l4 6-4 6"/>',
   array: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  pulses: '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="3"/><circle cx="20" cy="12" r="2"/>',
 };
 const ACTIONS = 152; // px, as in the stylesheet: the width of Duplicate and Delete
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
@@ -56,11 +57,11 @@ export function createDrawLayers({ root, listen, api }) {
   }
   function modifierSummary(row, depth, modifiers) {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'draw-modifiers'; el.dataset.layer = 'modifiers'; el.style.setProperty('--depth', depth); el.setAttribute('aria-label', `Modifiers of ${row.name}`); el.setAttribute('aria-expanded', String(modifierOpen(row))); el.toggleAttribute('data-off', !modifiers.some(modifier => !modifier.off));
-    el.innerHTML = `${svg('open')}<span>${modifiers[0].icon ? 'Whole icon: ' : ''}${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : 'Array').join(', ')}</span>`;
+    el.innerHTML = `${svg('open')}<span>${modifiers[0].icon ? 'Whole icon: ' : ''}${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array').join(', ')}</span>`;
     return el;
   }
   function modifierLine(row, depth, modifier) {
-    const name = modifier.icon ? 'whole icon' : row.name, title = modifier.kind === 'mirror' ? 'Mirror' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
+    const name = modifier.icon ? 'whole icon' : row.name, title = modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
     const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
     el.append(main, visible); return el;
   }
@@ -112,7 +113,7 @@ export function createDrawLayers({ root, listen, api }) {
   // A slide to the left shows Duplicate and Delete, about two thirds of the row deletes. A row opens and closes without the list being drawn again, so that it can move.
   function place(el, entry, x, full = false) {
     const { row, modifier } = entry;
-    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; const items = modifier ? [['modifierDelete', 'Remove']] : [['duplicate', 'Duplicate'], ['delete', 'Delete']]; const name = modifier ? `${modifier.kind === 'mirror' ? 'Mirror' : 'Array'} of ${modifier.icon ? 'whole icon' : row.name}` : row.name; actions.append(...items.map(([action, label]) => make(action, `${label} ${name}`, `${svg(action === 'modifierDelete' ? 'delete' : action)}<span>${label}</span>`))); el.append(actions); }
+    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; const items = modifier ? [['modifierDelete', 'Remove']] : [['duplicate', 'Duplicate'], ['delete', 'Delete']]; const name = modifier ? `${modifier.kind === 'mirror' ? 'Mirror' : modifier.kind === 'pulses' ? 'Pulses' : 'Array'} of ${modifier.icon ? 'whole icon' : row.name}` : row.name; actions.append(...items.map(([action, label]) => make(action, `${label} ${name}`, `${svg(action === 'modifierDelete' ? 'delete' : action)}<span>${label}</span>`))); el.append(actions); }
     el.style.setProperty('--slide', `${x}px`); el.toggleAttribute('data-slid', true); el.toggleAttribute('data-full', full);
   }
   function shut(el) { if (!el?.hasAttribute('data-slid')) return; el.removeAttribute('data-full'); el.style.setProperty('--slide', '0px'); setTimeout(() => { if (el.style.getPropertyValue('--slide') !== '0px' || slide?.el === el) return; el.querySelector('.draw-slide')?.remove(); el.removeAttribute('data-slid'); }, 200); }

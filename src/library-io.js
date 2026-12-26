@@ -1,4 +1,5 @@
 import { validateArray } from './array.js';
+import { validatePulses } from './pulses.js';
 import {validateSolidConstruction} from './solid-construction.js';
 import {validateFusion,fusionOn} from './proximity-fusion.js';
 import {validateGradient,validateReferenceImage} from './app-icon-paint.js';
@@ -78,6 +79,7 @@ export function normalizeGlyph(input) {
     if(node.fusion!=null){validateFusion(node.fusion);if(fusionOn(node)&&(!node.children || !isUnion(node) || fusionAncestor || !unionAncestors))throw Error(`${glyph.name}: fusion needs a union group without nested fusion`);}
     validateSymmetry(node.symmetry);
     if (node.array != null) try { validateArray(node.array); } catch (error) { throw new Error(`${glyph.name}: ${error.message}`); }
+    if (node.pulses != null) try { validatePulses(node.pulses); } catch (error) { throw new Error(`${glyph.name}: ${error.message}`); }
     if(node.symmetryStage!=null && node.symmetryStage!=='layer')throw Error(`${glyph.name}: invalid symmetry stage`);
     if(node.component != null) {
       if(linkedAncestor)throw new Error(`${glyph.name}: nested shared forms are unsupported`);

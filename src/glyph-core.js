@@ -4,6 +4,7 @@ import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
 import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
 import {arrayMatrices} from './array.js';
+import { pulsePlaces } from './pulses.js';
 import {cornerOf,cutBack,joinOf} from './corner-treatment.js';
 import {listsItems} from './layer-objects.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
@@ -331,6 +332,23 @@ export function createGlyphCore(paper) {
     const all = united.length > 1 ? new paper.CompoundPath({ children: united.flatMap(item => item.children ? item.children.slice() : [item]), insert: false }) : united[0];
     return { closed: all || null, open: joinOpen(dedupeOpen(open)) };
   }
+  function applyPulsePlace(r, place) {
+    if (!place) return r;
+    const saved = Array.isArray(place.middle) ? { x: place.middle[0], y: place.middle[1] } : place.middle;
+    const middle = saved || resultBounds(r)?.center || new paper.Point(0, 0), scale = place.scale ?? 1;
+    return applyMatrix(r, new paper.Matrix(scale, 0, 0, scale, place.x + middle.x * (1 - scale), place.y + middle.y * (1 - scale)));
+  }
+  function applyPulses(r, pulses) {
+    const places = pulsePlaces(pulses, 0); if (!places.length) return r;
+    const middle = resultBounds(r)?.center || new paper.Point(0, 0), closed = [], open = [];
+    for (const place of places) {
+      const copy = applyPulsePlace({ closed: r.closed?.clone({ insert: false }) || null, open: r.open.map(path => path.clone({ insert: false })) }, { ...place, middle });
+      if (copy.closed) closed.push(copy.closed);
+      for (const path of copy.open) { path.data = { ...path.data, apart: 'pulses' }; open.push(path); }
+    }
+    const all = closed.length > 1 ? new paper.CompoundPath({ children: closed.flatMap(item => item.children ? item.children.slice() : [item]), insert: false }) : closed[0];
+    return { closed: all || null, open };
+  }
   function evalNode(n) {
     if (!n || n.hidden) return EMPTY();
     let r = evalRaw(n);
@@ -341,6 +359,8 @@ export function createGlyphCore(paper) {
     }
     r = applyArray(r, n.array);
     if (n.foldMatrix) applyMatrix(r, n.foldMatrix);
+    r = applyPulsePlace(r, n.pulsePlace);
+    r = applyPulses(r, n.pulses);
     return r;
   }
   // ---------- fillet: round the sharp corners of a boolean result ----------
