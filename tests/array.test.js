@@ -7,6 +7,9 @@ import { arrayMatrices, changeArray, newArray, ownCopy, validateArray } from '..
 import { listsItems } from '../src/layer-objects.js';
 import { booleanOff, booleanOn } from '../src/layer-groups.js';
 import { createEraser } from '../src/erase.js';
+import { componentTarget } from '../src/component-creation.js';
+import { createMirrorLine } from '../src/mirror-line.js';
+import { between } from '../src/tween.js';
 
 new paper.Project(); const core = createGlyphCore(paper), clone = structuredClone;
 const box = (x, y, w, h = w, more = {}) => ({ shape: 'rect', name: 'box', x, y, w, h, ...more }), pen = (pts, more = {}) => ({ shape: 'pen', closed: false, name: 'line', pts: pts.map(([x, y]) => ({ x, y })), ...more });
@@ -82,4 +85,12 @@ test('an Array that is off repeats nothing, keeps its settings, and is saved', (
   const array = { kind: 'row', count: 3, spacing: 5, angle: 90 };
   assert.equal(arrayMatrices(array).length, 3); assert.equal(arrayMatrices({ ...array, off: true }), null);
   assert.doesNotThrow(() => validateArray({ ...array, off: true })); assert.throws(() => validateArray({ ...array, off: 'yes' }));
+});
+test('a hidden Array counts as none for the tools, and leaves the layer one object', () => {
+  const off = { ...newArray([4, 4, 2, 2], { x: 12, y: 12 }), off: true }, line = (pts, more = {}) => ({ shape: 'pen', closed: false, pts: pts.map(([x, y]) => ({ x, y })), ...more });
+  const layer = { id: 'a', node: { op: 'union', children: [line([[4, 4], [6, 4]]), line([[4, 8], [6, 8]])], symmetry: { mirror: 'x', rotate: 1 } } }; assert.equal(listsItems(layer), false); layer.node.symmetry.off = true; assert.equal(listsItems(layer), false);
+  const nested = { name: 'one', layers: [{ id: 'a', node: { op: 'union', children: [{ op: 'union', children: [line([[4, 4], [6, 4]]), line([[4, 8], [6, 8]])], array: off }] } }] }; assert.deepEqual(componentTarget(nested, { l: 0, p: [0, 0] }, core).selection.p, [0, 0]);
+  const sym = { mirror: 'x', rotate: 1, oneSided: 'left' }, open = array => ({ name: 'one', symmetry: sym, layers: [{ id: 'a', node: { op: 'union', children: [line([[6, 4], [11.8, 4]], array ? { array } : {})] } }] }), near = glyph => createMirrorLine(core, paper).joints(glyph, () => 1).near.length; assert.equal(near(open()), 1); assert.equal(near(open(off)), 1);
+  const long = line([[6, 4], [15, 4]], { array: off }); assert.equal(createMirrorLine(core, paper).trim(long, ({ x }) => x - 12, [1, 0, 0, 1, 0, 0]), true);
+  const pair = array => ({ layers: [{ id: 'a', node: line([[4, 4], [6, 4]], { array }) }] }), { off: _, ...on } = off; assert.equal(between(pair(on), pair(off), .5).all, false); assert.equal(between(pair(on), pair(on), .5).all, true);
 });

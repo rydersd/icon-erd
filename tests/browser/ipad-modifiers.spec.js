@@ -95,3 +95,12 @@ test('an older mirror for some shapes is shown under those, and its eye is only 
 test('the eye of an older mirror that is only for this layer changes nothing else about the drawing', async ({ page }) => {
   await boot(page, icon([{ ...BODY, mirrored: true }, HANDLE], { symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', settled: true, only: true } })); const { nodes, icon: own } = await state(page); await line(page, 'body').tap(); await button(page, 'Hide Mirror of body').tap(); expect((await state(page)).boxes[0]).toEqual([[5, 4, 5, 7]]); await button(page, 'Show Mirror of body').tap(); const now = await state(page); expect([now.nodes, now.icon]).toEqual([nodes, own]);
 });
+test('a Boolean group shows its own modifiers, and their eyes leave the group as it is', async ({ page }) => {
+  await boot(page, { ...icon([HANDLE]), layers: [{ id: 'l0', name: 'body', paint: 'stroke', node: { op: 'union', name: 'body', children: [BODY, pen('grip', [[7, 9], [7, 12]])], symmetry: MIRROR, array: ARRAY } }] });
+  const read = () => page.evaluate(() => { const { S } = window.__gw; return { node: S.glyph.layers[0].node, d: S.resolved.map(({ d }) => d) }; }), names = () => page.locator('.draw-row').evaluateAll(all => all.map(e => e.textContent)), before = await read(), had = await names();
+  await line(page, 'body').tap(); for (const kind of ['Mirror', 'Array']) { await button(page, `Hide ${kind} of body`).tap(); expect((await read()).d).not.toEqual(before.d); expect(await names()).toEqual(had); await button(page, `Show ${kind} of body`).tap(); expect(await read()).toEqual(before); }
+});
+test('a hidden mirror of the whole icon stays hidden when a shape gets an Array or a mirror', async ({ page }) => {
+  const source = icon([BODY, HANDLE], { symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', settled: true, off: true } }); await boot(page, source, false); await pick(page, 0); await button(page, 'Array').tap(); let now = await state(page); expect(now.icon.off).toBe(true); expect(now.boxes.map(all => all.length)).toEqual([3, 1]);
+  await boot(page, source, false); await pick(page, 0); await button(page, 'Mirror').tap(); now = await state(page); expect(now.icon.off).toBe(true); expect(now.boxes).toEqual([at([5, 19], [4]), at([7], [19])]); expect(now.nodes[0].symmetry).toMatchObject({ mirror: 'x', half: true });
+});

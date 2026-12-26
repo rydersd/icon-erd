@@ -1,4 +1,5 @@
 /** Mirror-line geometry in the coordinate space supplied by its caller. */
+import { hasArray } from './array.js';
 import { carryLooks } from './corner-treatment.js';
 import { penPath, slicePen } from './pen-slice.js';
 
@@ -26,7 +27,7 @@ export function createMirrorLine(core, paper) {
   }
   /** Shortens an open path whose ends are past the line to where it meets the line. `matrix`: from the path to the icon. */
   function trim(node, cut, matrix) {
-    if (!cut || node?.shape !== 'pen' || node.closed || node.pts.length < 2 || node.array) return false;
+    if (!cut || node?.shape !== 'pen' || node.closed || node.pts.length < 2 || hasArray(node)) return false;
     const path = penPath(paper, node), shown = path.clone({ insert: false }); shown.transform(new paper.Matrix(...matrix));
     const past = [shown.firstSegment, shown.lastSegment].map(({ point }) => cut(point) > ON); if (!past.some(Boolean)) return false;
     // The line is where the distance changes its sign; two points on either side of it show where it runs.
@@ -57,7 +58,7 @@ export function createMirrorLine(core, paper) {
         for (const { point } of [path.firstSegment, path.lastSegment]) if (lines.some(({ of }) => Math.abs(of(point)) <= ON) && !on.some(p => Math.hypot(p.x - point.x, p.y - point.y) <= ON)) on.push({ x: point.x, y: point.y });
       }
       core.eachFold(part, new paper.Matrix(), (n, space) => {
-        if (n.shape !== 'pen' || n.closed || n.array || n.beforeMirror || n.pts.length < 2) return n;
+        if (n.shape !== 'pen' || n.closed || hasArray(n) || n.beforeMirror || n.pts.length < 2) return n;
         const cut = cutOff(glyph, layer, n), M = space.clone().append(core.spaceOf(n));
         for (const index of [0, n.pts.length - 1]) {
           const at = M.transform(new paper.Point(n.pts[index].x, n.pts[index].y)), d = Math.min(...lines.map(({ of }) => Math.abs(of(at)))); if (d <= ON || d >= reach(layer) || cut?.(at) > 0) continue;
@@ -78,7 +79,7 @@ export function createMirrorLine(core, paper) {
       for (const { point } of [path.firstSegment, path.lastSegment]) if (lines.some(({ of }) => Math.abs(of(point)) <= ON) && !on.some(p => Math.hypot(p.x - point.x, p.y - point.y) <= ON)) { const shown = M.transform(point); on.push({ x: shown.x, y: shown.y }); }
     }
     core.eachFold(source, new paper.Matrix(), (part, space) => {
-      if (part.shape !== 'pen' || part.closed || part.array || part.beforeMirror || part.pts.length < 2) return part;
+      if (part.shape !== 'pen' || part.closed || hasArray(part) || part.beforeMirror || part.pts.length < 2) return part;
       const actual = part === source ? node : part, at = space.clone().append(core.spaceOf(part));
       for (const index of [0, part.pts.length - 1]) {
         const raw = at.transform(new paper.Point(part.pts[index].x, part.pts[index].y)), shown = M.transform(raw), d = Math.min(...lines.map(({ of }) => Math.abs(of(raw)))); if (d <= ON || d >= reach || cut?.(shown) > ON) continue;

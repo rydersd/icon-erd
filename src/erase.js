@@ -3,7 +3,7 @@
  * lines and outlines are divided where the eraser crossed them, solids and Boolean groups get a shape that cuts.
  * Whatever is rubbed on a mirrored half or another copy changes the real shape, once.
  */
-import { arrayMatrices } from './array.js';
+import { arrayMatrices, hasArray } from './array.js';
 import { OPERAND_KEYS, isUnion, setOperation } from './boolean-ops.js';
 import { carryLooks } from './corner-treatment.js';
 import { pinOrigin } from './layer-objects.js';
@@ -100,7 +100,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   }
   /** with a one-sided mirror: the part of a shape beyond the middle does not show, so a piece of it must not either */
   function settle(unit) {
-    const sym = glyph.symmetry, side = unit.layer.symmetry === false || unit.node.array || core.leftAlone(unit.node, sym) ? null : core.oneSide(sym); if (!side) return () => {};
+    const sym = glyph.symmetry, side = unit.layer.symmetry === false || hasArray(unit.node) || core.leftAlone(unit.node, sym) ? null : core.oneSide(sym); if (!side) return () => {};
     const axis = core.axisOf(sym), place = unit.places[0];
     const middle = pen => { const path = pathOf(pen); path.transform(place); path.rotate(-(axis.angle || 0), [axis.x, axis.y]); return core.pastMirror({ ...sym, axis: { ...axis, angle: 0 } }, path.bounds.center); };
     if (!unit.node.beforeMirror && middle(unit.pen) > 1e-3) {

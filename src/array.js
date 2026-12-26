@@ -46,6 +46,8 @@ export function arrayMatrices(array) {
   }
   return out.length > 1 ? out : null;
 }
+/** a hidden Array counts as none for the tools */
+export const hasArray = node => !!node?.array && !node.array.off;
 export const repeats = node => !!arrayMatrices(node?.array);
 
 /** the spacing at which the copies do not touch, for the size of the shape and the way the array goes */

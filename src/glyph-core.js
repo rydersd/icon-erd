@@ -3,7 +3,7 @@ import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {gradientSVG,referenceSVG} from './app-icon-paint.js';
 import {paintColors} from './library-output.js';
 import {OPERAND_KEYS,isMixed,operationOf} from './boolean-ops.js';
-import {arrayMatrices} from './array.js';
+import {arrayMatrices, hasArray} from './array.js';
 import {cornerOf,cutBack,joinOf} from './corner-treatment.js';
 import {listsItems} from './layer-objects.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
@@ -556,7 +556,7 @@ export function createGlyphCore(paper) {
   /** calls visit for each form that is folded as a whole: a shape, or a group with symmetry of its own */
   function eachFold(node, space, visit, path = []) {
     if (!node || node.hidden) return node;
-    if (node.shape || node.array || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
+    if (node.shape || hasArray(node) || node.symmetry && symmetryGroup(node.symmetry).length > 1) return visit(node, space, path);
     const inner = space.clone().append(new paper.Matrix(...nodeMatrix(node)));
     let changed = false;
     const children = (node.children || []).map((child, i) => { const next = eachFold(child, inner, visit, path.concat(i)); changed ||= next !== child; return next; });
