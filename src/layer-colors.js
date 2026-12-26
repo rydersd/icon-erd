@@ -15,7 +15,7 @@ export function colorParts(layer) {
 export function setColorPart(layer, part, choice) {
   if (!['line', 'fill'].includes(part)) return false;
   const before = colorParts(layer), next = { line: before.line && { ...before.line }, fill: before.fill && { ...before.fill } };
-  if (before.linked && part === 'fill') next.line = choice && { ...choice };
+  if (before.linked && part === 'fill' && choice) next.line = { ...choice };
   next[part] = choice && { ...choice };
   if (!next.line && !next.fill) return false;
   if (same(before.line, next.line) && same(before.fill, next.fill)) return false;

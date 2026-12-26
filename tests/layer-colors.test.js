@@ -37,3 +37,6 @@ test('line and fill follow their tokens, and a missing one is reported', () => {
 test('in one color the area behind a line is lighter, and nothing else is', () => {
   assert.deepEqual(paints(svg(set({}, ['fill', ACCENT]), { mono: true })), { fill: '#000000', stroke: '#000000', faint: '0.35' }); assert.equal(paints(svg(set({}, ['line', ACCENT]), { mono: true })).faint, null); assert.equal(paints(svg(set({ paint: 'both' }, ['fill', ACCENT]), { mono: true })).faint, null, 'a solid in one color'); assert.equal(paints(svg(layer({ paint: 'fill', color: '#ff7900' }), { mono: true })).faint, null); assert.equal(paints(svg(layer({ paint: 'both' }), { mono: true })).faint, null);
 });
+test('taking the fill or the line from a solid of one color leaves the other in that color', () => {
+  for (const color of [{}, ACCENT]) for (const [part, paint] of [['fill', 'stroke'], ['line', 'fill']]) { const solid = layer({ paint: 'both', ...(color.color ? { color: color.color, colorToken: color.token } : {}) }); assert.equal(setColorPart(solid, part, null), true); assert.equal(solid.paint, paint); assert.deepEqual([solid.color, solid.colorToken], [color.color, color.token]); }
+});
