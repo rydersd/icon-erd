@@ -88,8 +88,8 @@ test('an app icon fill and its gradient stops take tokens', async ({ page }) => 
   await expect(page.locator('#appIconStudio').getByLabel('Fill color', { exact: true })).toBeDisabled();
   await page.getByLabel('App icon fill type').selectOption('linear');
   await page.getByLabel('Stop 1 token', { exact: true }).selectOption({ label: 'color.brand' });
-  await link(page, tokens('#00aa00'));
-  expect((await layer(page)).fillGradient.stops[0]).toMatchObject({ color: '#00aa00', token: 'color.brand' });
+  await page.getByRole('button', { name: 'Add gradient stop' }).click(); await link(page, tokens('#00aa00'));
+  const { stops } = (await layer(page)).fillGradient; expect(stops).toHaveLength(3); expect(stops.filter(stop => stop.token === 'color.brand').map(stop => stop.color)).toEqual(['#00aa00', '#00aa00']);
   await page.getByLabel('Stop 1 token', { exact: true }).selectOption('');
   await expect(page.getByLabel('Stop 1 color', { exact: true })).toBeEnabled();
   expect((await layer(page)).fillGradient.stops[0].token).toBeUndefined();

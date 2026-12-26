@@ -2,6 +2,7 @@ import {validateSolidConstruction} from './solid-construction.js';
 import {fuseArea,strokeArea} from './proximity-fusion.js';
 import {strokeWeight,layerStyleGlyph} from './stroke-weight.js';
 import {joinOf} from './corner-treatment.js';
+import {shownColor} from './color-tokens.js';
 import paper from 'paper';
 import {offset} from 'paperjs-offset';
 
@@ -26,7 +27,7 @@ export function generateSolid(glyph,core,{edge='outside',holes='preserve'}={}) {
       if(part.fusion){try{const fused=fuseArea(area,part.fusion.recipe);area.remove();area=fused.item;}catch(error){area?.remove();result?.remove();throw error;}}
       if(area)result=combine(result,area);
     }
-    if(result){layers.push({id:layer.id,name:layer.name,role:layer.role,color:layer.color,...(layer.colorToken?{colorToken:layer.colorToken}:{}),paint:'fill',symmetry:false,opacity:layer.opacity,node:{shape:'path',d:result.pathData}});result.remove();}
+    if(result){layers.push({id:layer.id,name:layer.name,role:layer.role,...shownColor(layer),paint:'fill',symmetry:false,opacity:layer.opacity,node:{shape:'path',d:result.pathData}});result.remove();}
   }
   if(!layers.length)throw new Error('No drawable solid geometry');
   const construction=validateSolidConstruction(glyph.solidConstruction);
