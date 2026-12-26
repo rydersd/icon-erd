@@ -52,6 +52,10 @@ test('a solid form is refused, not guessed', () => {
   const disc = circle(12, 12, 8), drop = path([[12, 3, null, [3, 4]], [18, 15, [0, -4], [0, 8]], [6, 15, [0, 8], [0, -4]]], true), star = new paper.Path.Star({ center: [12, 12], points: 5, radius1: 9, radius2: 4, insert: false }), wedge = path([[3, 11.8], [21, 8], [21, 16], [3, 12.2]], true), box = rounded(4, 4, 16, 16, 2);
   for (const [name, shape] of Object.entries({ disc, drop, star, wedge, box, 'disc with a hole': disc.subtract(circle(12, 12, 2), { insert: false }), dot: circle(12, 12, 1) })) assert.equal(traceCenterlines(shape.pathData), null, name);
 });
+test('a line with a solid arrowhead is refused, the head must not turn into a cross', () => {
+  const head = path([[14, 7.5], [20, 12], [14, 16.5]], true), shaft = bar(path([[4, 12], [15, 12]]), W); assert.equal(traceCenterlines(shaft.unite(head, { insert: false }).pathData), null);
+  const arc = fat(path([[4, 12, null, [0, -9]], [18, 12, [0, -9], null]])), tip = path([[14.6, 11.5], [21.4, 11.5], [18, 16]], true); assert.equal(traceCenterlines(arc.unite(tip, { insert: false }).pathData), null);
+});
 test('nothing, a broken path and a hair line are refused without an error', () => { for (const d of ['', 'M0 0', 'M2 2L20 2', 'M3 3L20 3L20 3.02L3 3.02Z']) assert.equal(traceCenterlines(d), null); });
 test('the same outline always gives the same lines, moved ones included', () => {
   const lines = [path([[4, 5], [16, 5]]), path([[10, 5], [10, 18]])], d = ink(lines, W); assert.deepEqual(traceCenterlines(d), traceCenterlines(d)); lines.forEach(p => p.translate([3.37, 1.21])); back(lines, { most: 4 });
