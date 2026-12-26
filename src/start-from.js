@@ -1,6 +1,7 @@
 import paper from 'paper';
 import { createGlyphCore } from './glyph-core.js';
 import { traceCenterlines } from './auto-centerline.js';
+import { colorParts } from './layer-colors.js';
 import { itemsOf, listsItems, pinOrigin } from './layer-objects.js';
 
 const clone = value => structuredClone(value);
@@ -27,6 +28,11 @@ const parts = d => {
 const nameItems = layers => { let count = 0; const used = new Set(); const name = node => { let next = node.name || `Part ${++count}`; while (used.has(next)) next = `Part ${++count}`; used.add(next); node.name = next; for (const child of node.children || []) name(child); }; for (const layer of layers) for (const child of layer.node?.children || [layer.node]) if (child) name(child); };
 const layerLike = (layer, id, node, paint = layer.paint) => ({ ...clone(layer), id: id(), paint, node });
 
+/** a line drawn in the color the area had */
+function inLineColor(layer, source) {
+  const { fill } = colorParts({ ...source, paint: 'fill' }); for (const key of ['color', 'colorToken', 'fillColor', 'fillToken', 'strokeColor', 'strokeToken', 'fillGradient']) delete layer[key];
+  if (fill.color) layer.color = fill.color; if (fill.token) layer.colorToken = fill.token;
+}
 /** Rebuild an original reference as editable lines where its outline proves it was a stroke. */
 export function layersFromOriginal(reference, newId) {
   const made = [], resolved = core.resolve({ ...clone(reference), layers: reference?.layers || [] }, { skipFusion: true }); let lines = 0, solids = 0;
@@ -43,6 +49,7 @@ export function layersFromOriginal(reference, newId) {
     if (refused && ['subtract', 'intersect'].includes(source.node?.op)) { made.push(layerLike({ ...source, name: label }, newId, clone(source.node))); continue; }
     if (solidNodes.length) made.push(layerLike({ ...source, name: label }, newId, { op: 'union', children: solidNodes }, 'fill'));
     if (lineNodes.length) made.push(layerLike({ ...source, name: solidNodes.length ? `${label} lines` : label }, newId, { op: 'union', children: lineNodes }, 'stroke'));
+    if (lineNodes.length) inLineColor(made.at(-1), source);
   }
   nameItems(made); return { layers: made, lines, solids };
 }

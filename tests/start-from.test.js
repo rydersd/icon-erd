@@ -57,3 +57,6 @@ test('an operand of a turned Boolean is copied where it is seen', () => {
 test('copied groups become groups of their own', () => {
   const group = { id: 'g', name: 'Set' }, source = icon([layer('a', 'A', [box(2, 2, 4)], { group }), layer('b', 'B', [box(8, 8, 4)], { group })]), next = pastedLayers(source, copiedLayers(source), newId); assert.equal(next.layers[2].group.id, next.layers[3].group.id); assert.notEqual(next.layers[2].group.id, 'g');
 });
+test('a line from a colored area is drawn in that color', () => {
+  const [made] = layersFromOriginal({ layers: [{ id: 'a', name: 'Art', paint: 'fill', fillColor: '#ff0000', fillToken: 'icon.heat', node: bar(4, 11, 16, 1.6) }] }, newId).layers; assert.deepEqual([made.paint, made.color, made.colorToken, made.fillColor], ['stroke', '#ff0000', 'icon.heat', undefined]);
+});
