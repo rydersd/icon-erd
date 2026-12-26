@@ -72,6 +72,7 @@ import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
 import { MOST_FRAMES, addFrame, inbetween, keyframes, moveFrame, removeFrame, samePulses, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
 import { createAppSync } from './app-sync.js';
 import { createIconSheet } from './icon-sheet.js';
+import { copiedLayers, layersFromOriginal, pastedLayers } from './start-from.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
 import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
 import { createVariantStrip } from './variant-strip.js';
@@ -182,6 +183,9 @@ let iconSheet = null; // what a hold on an icon offers; see icon-sheet.js
 let keyframeStrip = null, playing = null, moment = false; // the keyframes under the variants; see keyframe-strip.js
 let variantStrip = null; // the variants under the drawing; see variant-strip.js
 let drawLayout = null; // the iPad draw layout; see draw-layout.js
+let copiedIcon = null, copyGeneration = 0, copyIgnored = 0;
+const copyAnswered = new Map();
+function answerCopiedHere() { if (copiedIcon && S.glyph?.name !== copiedIcon.name) copyAnswered.set(S.glyph.name, copyGeneration); }
 let gesture = null; // the press that owns the canvas; see beginGesture
 function isEdited(g) { const o = ORIG.get(g.name); return !o || JSON.stringify(o) !== JSON.stringify(g); }
 function setSaveState(state, detail) {
@@ -310,6 +314,7 @@ function publish(peerHistory, libraryBefore) {
   if(S.glyph.solidReview)S.glyph.solidReview.stale=S.glyph.solidReview.sourceSignature!==sourceSignature(S.glyph,core);
   ensureLayerNames(S.glyph);
   if (JSON.stringify(S.glyph) === lastSnap && !peerHistory.length && libraryBefore===undefined) return;
+  answerCopiedHere();
   const before = lastSnap ? JSON.parse(lastSnap) : clone(S.glyph);
   keepWork(before, S.glyph);
   const timeline = iconTimeline(before.name, lastSnap || JSON.stringify(before));
@@ -1887,12 +1892,16 @@ function pullArm(node, { h, start }, pos, ev) {
 let tapped = null; // { s, i, turned, t, x, y }: the point tapped last
 const retractedHandles = new Map();
 const TAP_AGAIN = 400;
-const retractedKey = (s, i, node) => `${S.glyph.name}:${treeKey(s)}:${i}:${node.pts.length}`;
+const retractedKey = (s, i, node) => `${S.glyph.name}:${treeKey(s)}:${node.name}:${i}:${node.pts.length}`;
+/** still the same shape: one of the other points is where it was, on the canvas or as seen from this one */
+const samePlace = (was, now, i) => was.some((p, k) => k !== i && (Math.hypot(p.x - now[k].x, p.y - now[k].y) < 1e-3 || Math.hypot(p.x - was[i].x - now[k].x + now[i].x, p.y - was[i].y - now[k].y + now[i].y) < 1e-3));
+const places = node => node.pts.map(({ x, y }) => ({ x, y }));
 function togglePointHandles() {
   changePoints((node, i, to, back, { s }) => {
     const point = node.pts[i], key = retractedKey(s, i, node);
-    if (point.in || point.out) { retractedHandles.set(key, { ...(point.in ? { in: clone(point.in) } : {}), ...(point.out ? { out: clone(point.out) } : {}), ...(point.broken ? { broken: true } : {}) }); makeCorner(node, i); return; }
-    const saved = retractedHandles.get(key); if (saved) Object.assign(point, clone(saved)); else makeSmooth(node, i);
+    if (point.in || point.out) { retractedHandles.set(key, { ...(point.in ? { in: clone(point.in) } : {}), ...(point.out ? { out: clone(point.out) } : {}), ...(point.broken ? { broken: true } : {}), places: places(node) }); makeCorner(node, i); return; }
+    const saved = retractedHandles.get(key); if (saved && samePlace(saved.places, places(node), i)) { const { places, ...handles } = clone(saved); Object.assign(point, handles); return; }
+    const { corner, r } = point, tagged = node.roundingAnchors && [...node.roundingAnchors]; makeSmooth(node, i); if (corner) point.corner = corner; if (r != null) point.r = r; if (tagged) node.roundingAnchors = tagged; // the corner setting stays
   });
 }
 function noteTap(own, ev) {
@@ -2644,6 +2653,7 @@ function shapeStroke(shape, from, to) {
   return { shape, x: r4(Math.min(a.x, a.x + dx)), y: r4(Math.min(a.y, a.y + dy)), w: r4(Math.abs(dx)), h: r4(Math.abs(dy)), r: shape === 'rect' ? [0, 0, 0, 0] : 0 };
 }
 function strokeDown(pos, ev) {
+  answerCopiedHere(); drawLayout?.sync();
   const shape = drawLayout?.shape;
   if (shape && shape !== 'pen') {
     const from = drawPt(pos, null);
@@ -5047,6 +5057,7 @@ listen(document, 'keydown', e => {
   }
   if (drawLayout?.pasting) { drawLayout.key(e); return; }
   if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+  if (drawLayout?.on && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && S.sel.length && (t === cv || t?.closest?.('#canvas'))) { e.preventDefault(); copyIcon(S.glyph, true); notice(`Copied ${copiedIcon.layers.length} ${copiedIcon.layers.length === 1 ? 'layer' : 'layers'}.`); refresh(true); return; }
   if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openGestureSheet(); return; }
   const key = shortcutFromEvent(e), action = Object.keys(shortcuts).find(action => shortcuts[action] === key);
   if (action === 'libraryPlace') { e.preventDefault(); if (!document.querySelector('dialog[open], .floating-panel:not([hidden])')) setPlace(inLibraryPlace ? 'icon' : 'library'); return; }
@@ -5697,16 +5708,36 @@ function stopPlaying() { if (!playing) return; cancelAnimationFrame(playing.fram
 // touching anything but the row, or a key outside it, goes back to the drawing first
 for (const type of ['pointerdown', 'keydown']) listen(root, type, event => { if (playing && !keyframeStrip.row.contains(event.target) && event.target.id !== 'drawPulsesPlay') stopPlaying(); }, true);
 // ---------- an icon as a whole: copy, paste, duplicate, rename ----------
-let copiedIcon = null;
+const copiedHere = () => !!copiedIcon && S.glyph?.name !== copiedIcon.name && !copyIgnored && copyAnswered.get(S.glyph.name) !== copyGeneration;
+const copyIcon = (glyph, selected = false) => { copiedIcon = { name: glyph.name, layers: copiedLayers(glyph, selected ? S.sel : null).layers, selected, drawing: isDrawn(glyph) ? clone(wholeDrawing(glyph)) : null, original: glyph.redrawReference ? clone(glyph.redrawReference) : null }; copyGeneration++; copyIgnored = 0; copyAnswered.clear(); };
 const iconNamed = name => name === S.glyph.name ? S.glyph : S.lib[idx(name)];
 const openIcon = name => { finishPen(); if (name !== S.glyph.name) selectLibraryIcon(name, {}); };
+function addCopiedLayers() {
+  if (!copiedIcon) return;
+  if (!isDrawn(S.glyph)) S.glyph.layers = []; const first = S.glyph.layers.length; S.glyph = pastedLayers(S.glyph, copiedIcon, () => crypto.randomUUID()); S.sel = copiedIcon.layers.map((_, index) => ({ l: first + index, p: null })); S.iso = null; S.anchor = null; S.selectedAnchors = [];
+  answerCopiedHere(); commit(); refresh(true);
+}
+function pasteStart() {
+  if (!copiedIcon) return;
+  if (isDrawn(S.glyph) || copiedIcon.selected) { addCopiedLayers(); return; }
+  const { drawing, original } = copiedIcon;
+  if (!drawing) { S.glyph.redrawReference = clone(original); answerCopiedHere(); commit(); renderAll(); return; }
+  answerCopiedHere(); showDrawing({ ...iconOf(S.glyph), ...clone(drawing) });
+}
+function startOriginal() {
+  if (!S.glyph.redrawReference || isDrawn(S.glyph)) return;
+  const made = layersFromOriginal(S.glyph.redrawReference, () => crypto.randomUUID()); S.glyph.layers = made.layers; S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; answerCopiedHere(); commit(); refresh(true);
+  notice(`${[[made.lines, 'line'], [made.solids, 'solid shape']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`).join(', ')}.`);
+}
 iconSheet = createIconSheet({ root, listen, api: {
-  about(name) { const glyph = iconNamed(name), drawn = isDrawn(glyph); return { copied: copiedIcon, drawn, copyable: drawn || !!glyph.redrawReference, removable: !glyph.source?.meaning && S.lib.length > 1 }; },
+  about(name) { const glyph = iconNamed(name), drawn = isDrawn(glyph); return { copied: copiedIcon, drawn, copyable: drawn || !!glyph.redrawReference, selected: name === S.glyph.name && S.sel.length > 0, removable: !glyph.source?.meaning && S.lib.length > 1 }; },
   taken: name => idx(name) >= 0,
-  copy(name) { finishPen(); const glyph = iconNamed(name); copiedIcon = { name, drawing: isDrawn(glyph) ? clone(wholeDrawing(glyph)) : null, original: glyph.redrawReference ? clone(glyph.redrawReference) : null }; },
+  copy(name) { finishPen(); copyIcon(iconNamed(name)); refresh(true); },
+  copySelected(name) { finishPen(); copyIcon(iconNamed(name), true); notice(`Copied ${copiedIcon.layers.length} ${copiedIcon.layers.length === 1 ? 'layer' : 'layers'}.`); refresh(true); },
   /** the drawing that was there goes to a free variant, so a paste never loses one */
   paste(name) {
     if (!copiedIcon) return; openIcon(name); drawLayout.closeList(); const { drawing, original } = copiedIcon;
+    if (copiedIcon.selected) { addCopiedLayers(); return; }
     if (!drawing) { S.glyph.redrawReference = clone(original); commit(); renderAll(); return; }
     const kept = shownVariants(S.glyph), taken = new Set(kept.saved.map(({ slot }) => slot)); let glyph = S.glyph, slot = 0; while (taken.has(slot)) slot++;
     if (isDrawn(glyph) && !kept.from) { glyph = saveVariant(glyph, slot); delete glyph.variants.from; } // the canvas gets another drawing
@@ -5726,6 +5757,8 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   holdIcon: (name, x, y, from) => iconSheet.show(name, x, y, from), newIcon(details) { iconSheet.rename(iconSheet.create(details)); },
   level: () => ({ objects: 'object', edges: 'edge', anchors: 'anchor' })[areaOf], ...layerActions, align: { count: () => S.sel.length ? alignItems().length : 0, run: alignSelection }, wave: { count: () => waveTargets().length, run: evenWaves }, points: pointActions, edges: { count: () => chosenEdges().length, note: () => edgeNote, parallel: () => alignEdges(makeParallel), square: () => alignEdges(makeSquare) },
   busy: () => !!(guidedRepair?.active || guidedRepair?.busy),
+  start: () => ({ paste: copiedHere(), original: !!S.glyph.redrawReference && !isDrawn(S.glyph), name: copiedIcon?.name, layers: copiedIcon?.layers.length || 0, busy: iconSheet?.open || !!playing || drag?.kind === 'stroke' }),
+  startPaste: pasteStart, startOriginal, startLater() { copyIgnored = copyGeneration; refresh(true); },
   changed(on) {
     if (gesture) cancelGesture();
     touchRules.fingersSelect = on; if (!on) uprightCanvas();

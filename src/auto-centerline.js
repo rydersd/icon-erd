@@ -9,10 +9,11 @@ const EIGHT = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, 
 // ---------- the outline ----------
 /** the outline as straight pieces, with its mean thickness; null when it holds no area */
 function readOutline(d) {
-  if (!d) return null;
+  if (typeof d !== 'string' || !d || /nan|infinity/i.test(d)) return null;
   const path = new paper.CompoundPath({ pathData: d, fillRule: 'evenodd', insert: false });
   try {
     const rings = path.children.filter(ring => ring.segments.length > 1).map(ring => { ring.closed = true; ring.flatten(.01); return ring.segments.map(({ point }) => ({ x: point.x, y: point.y })); }), sides = [];
+    const spots = rings.flat(); let least = Infinity, most = -Infinity; for (const { x, y } of spots) { least = Math.min(least, x, y); most = Math.max(most, x, y); } if (!(most - least < 300) || spots.length > 6000) return null; // icons are 24 wide; more would take too long
     let area = 0, length = 0;
     for (const ring of rings) { const inside = rings.filter(other => other !== ring && holds(other, ring[0])).length; let own = 0; ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], l = far(a, b); if (l < 1e-6) return; own += cross(a, b) / 2; length += l; sides.push({ a, b, l, u: unit(sub(b, a)) }); }); area += Math.abs(own) * (inside % 2 ? -1 : 1); }
     return area > .02 && length > 0 ? { sides, rings, length, mean: 2 * area / length } : null;
@@ -117,6 +118,8 @@ function fit(points, w, closed, lined) {
  */
 export function traceCenterlines(d) {
   const ink = readOutline(d); if (!ink || ink.mean > 4.5 || ink.mean < .15) return null;
+  // a hole narrower than what is around it is a hole in a solid, not the inside of a line
+  if (ink.rings.some(ring => { const xs = ring.map(p => p.x), ys = ring.map(p => p.y); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < ink.mean * .8; })) return null;
   const { sides } = ink, skeleton = thin(ink, Math.min(.2, Math.max(.06, ink.mean / 10))), measure = i => { const p = skeleton.at(i), { point, away } = nearest(sides, p); if (away < 1e-4) return null; const d = unit(sub(p, point)), chord = away + reach(sides, p, d); return Number.isFinite(chord) ? { ...along(point, d, chord / 2), chord, away, raw: p } : null; };
   let list = links(skeleton).map(link => ({ ...link, spots: link.path.map(measure) })); const chords = list.flatMap(link => link.spots.filter(Boolean).map(p => p.chord)); if (chords.length < 4) return null;
   const w = median(chords); if (w > 5) return null; const good = p => p && Math.abs(p.chord - p.wide) < p.wide * .08; // a part may have lines of two thicknesses, as a magnifier with a thick handle

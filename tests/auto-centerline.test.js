@@ -63,3 +63,7 @@ test('the same outline always gives the same lines, moved ones included', () => 
 test('a whole icon is ready within 60 ms', () => {
   const parts = [ink([circle(12, 12, 10)], W), ink([path([[12, 6], [12, 18]]), path([[6, 12], [18, 12]])], W), ...[2, 7, 12, 17].map(y => ink([path([[2, y], [22, y]])], 1.2))]; const ms = Math.min(...[1, 2, 3].map(() => { const t = performance.now(); assert.ok(parts.every(traceCenterlines)); return performance.now() - t; })); assert.ok(ms < 60, `${ms.toFixed(0)} ms`);
 });
+test('a square with a small hole is solid, and broken or huge input is refused without an error', () => {
+  assert.equal(traceCenterlines(rounded(3, 3, 9, 9, .1).subtract(rounded(6.5, 6.5, 2, 2, .1), { insert: false }).pathData), null);
+  for (const d of ['M0 0L NaN 5L5 5Z', 42, null, {}]) assert.equal(traceCenterlines(d), null); const t = performance.now(); assert.equal(traceCenterlines('M0 0H1000000V2H0Z'), null); assert.ok(performance.now() - t < 60);
+});

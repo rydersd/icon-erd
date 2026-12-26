@@ -112,6 +112,11 @@ export function DrawLayout() {
         <Tool action="lines" label="Snap lines" />
       </div>
     </div>
+    <div className="draw-start" id="drawStart" role="group" aria-label="Start" hidden>
+      <button type="button" data-draw="startPaste" className="main" />
+      <button type="button" data-draw="startOriginal" className="main">Start from original</button>
+      <button type="button" data-draw="startLater">Not now</button>
+    </div>
     <div className="draw-dock">
       <div className="draw-previews" id="drawPreviews">
         <button type="button" data-draw="previews" aria-label="Hide previews" aria-expanded="true"><span>Real size</span><Icon name="previews" /></button>

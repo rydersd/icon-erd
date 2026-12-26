@@ -31,3 +31,8 @@ test('it does nothing a second time, and only takes a wave', () => {
 test('marks on the points stay', () => {
   const node = drawn(); node.pts[1].corner = { style: 'round', size: 1 }; node.array = { kind: 'row', count: 3 }; evenWave(node, ID); assert.deepEqual(node.pts[1].corner, { style: 'round', size: 1 }); assert.equal(node.array.count, 3);
 });
+test('a level wave stays level, wherever it begins and however short it is', () => {
+  const at = ys => line(ys.map((y, i) => [2 + i * 3, y])); for (const ys of [[12, 8, 16, 8, 16, 12], [12, 8, 16, 12], [8, 16, 8, 16, 8, 16], [8, 16, 8, 16], [16, 8, 16, 8, 16], [12, 8, 16, 8, 16, 8, 12]]) {
+    const node = at(ys); assert.equal(isWave(node, ID), true, String(ys)); evenWave(node, ID); node.pts.forEach((p, i) => near(p.y, ys[i], .01)); near(node.pts[0].x, 2); near(node.pts.at(-1).x, 2 + (ys.length - 1) * 3);
+  }
+});
