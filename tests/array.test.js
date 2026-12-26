@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import paper from 'paper/dist/paper-core.js';
 import { createGlyphCore } from '../src/glyph-core.js';
 import { normalizeGlyph } from '../src/library-io.js';
-import { arrayMatrices, changeArray, newArray, ownCopy } from '../src/array.js';
+import { arrayMatrices, changeArray, newArray, ownCopy, validateArray } from '../src/array.js';
 import { listsItems } from '../src/layer-objects.js';
 import { booleanOff, booleanOn } from '../src/layer-groups.js';
 import { createEraser } from '../src/erase.js';
