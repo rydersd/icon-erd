@@ -20,7 +20,7 @@ test('a pulse enters at the start, leaves at the end, and fades where it is cut 
 });
 test('several pulses are evenly spaced, the end of the loop is its start, and Reverse runs the other way', () => {
   const key = spans => spans.map(s => [s.from, s.to, s.opacity].map(v => v.toFixed(6)).join()).sort(); for (const runs of [1, 2, 3]) for (const count of [1, 3, 8]) assert.deepEqual(key(pulseSpans({ ...ALONG, count, runs }, 1)), key(pulseSpans({ ...ALONG, count, runs }, 0)));
-  const two = pulseSpans({ ...ALONG, count: 2 }, .3); near(Math.abs(two[1].to - two[0].to), .65); const [there] = pulseSpans(ALONG, .4), [back] = pulseSpans({ ...ALONG, reverse: true }, .4); near(back.from, 1 - there.to); near(back.to, 1 - there.from); assert.deepEqual(pulseSpans({ ...ALONG, off: true }, .4), []);
+  const two = pulseSpans({ ...ALONG, count: 2 }, .3); near(Math.abs(two[1].from - two[0].from), .65); const [there] = pulseSpans(ALONG, .4), [back] = pulseSpans({ ...ALONG, reverse: true }, .4); near(back.from, 1 - there.to); near(back.to, 1 - there.from); assert.deepEqual(pulseSpans({ ...ALONG, off: true }, .4), []);
 });
 test('the drawing and the still icon are the line as it was drawn, once', () => {
   assert.deepEqual(drawn(icon(line({ pulses: ALONG }))).map(l => l.d), drawn(icon(line())).map(l => l.d)); assert.deepEqual(core.pulsesOf(line({ pulses: ALONG })), [[1, 0, 0, 1, 0, 0]]);
