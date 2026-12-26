@@ -57,7 +57,7 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, formatShortcut, restoreShortcuts, 
 import { inspectGeometry } from './geometry-inspection.js';
 import { OPERAND_KEYS, isCutter, isUnion, operationOf, setGroupOperation, setOperation, OPERATIONS } from './boolean-ops.js';
 import { arrayMatrices, changeArray, newArray, roomySpacing, ownCopy, placeArray, translateNode as translateRecipe } from './array.js';
-import { changePulses, hasPulses, newPulses, pulsesAt } from './pulses.js';
+import { changePulses, hasPulses, newPulses, pulsesAt, pulsing } from './pulses.js';
 import { closesAt, fitStroke, recognize, smoothJoin } from './freehand.js';
 import { reshape } from './reshape.js';
 import { createPositioner } from './shape-position.js';
@@ -67,7 +67,7 @@ import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
-import { addFrame, inbetween, keyframes, moveFrame, removeFrame, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
+import { addFrame, inbetween, keyframes, moveFrame, removeFrame, samePulses, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
 import { createAppSync } from './app-sync.js';
 import { createIconSheet } from './icon-sheet.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
@@ -299,6 +299,7 @@ function commit(peerHistory = [], libraryBefore) {
 const libraryColors = () => colorTokens(S.libraryProperties?.source?.document);
 const tokenColored = glyph => applyTokenColors(glyph, libraryColors().colors);
 function publish(peerHistory, libraryBefore) {
+  S.glyph = samePulses(S.glyph);
   if (penDraft) penDraft.turned = false;
   if (S.glyph.symmetry?.oneSided && !S.glyph.symmetry.off && !core.oneSide(S.glyph.symmetry)) core.stopOneSided(S.glyph); // it became another symmetry
   if(guidedRepair?.active){ensureLayerNames(S.glyph);guidedRepair.recordCommit();updateHistoryBtns();return;}
@@ -1408,12 +1409,12 @@ function measurementObjectBounds() {
       let transform = ancestor.transform;
       // An implicit pivot belongs to the complete ancestor, not just this selected child.
       if (transform && !transform.origin) {
-        const geometry = core.evalNode({ ...ancestor, transform: undefined, array: undefined });
+        const geometry = core.evalNode({ ...ancestor, transform: undefined, array: undefined, pulses: undefined });
         const items = [...(geometry.closed ? [geometry.closed] : []), ...geometry.open];
         const bounds = items.reduce((bounds, item) => bounds ? bounds.unite(item.bounds) : item.bounds.clone(), null);
         if (bounds) transform = { ...transform, origin: [bounds.center.x, bounds.center.y] };
       }
-      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, array: ancestor.array, deform: ancestor.deform, hidden: ancestor.hidden };
+      node = { op: 'union', children: [node], transform, symmetry: ancestor.symmetry, array: ancestor.array, pulses: ancestor.pulses, deform: ancestor.deform, hidden: ancestor.hidden };
     }
     return { ...layer, node };
   });
@@ -2054,6 +2055,7 @@ function copyMaps(s, moved = null) {
     if (mirror && !mirror.legacy) { const from = fullMatrix(own), back = inv(from), places = core.symmetryMatrices(mirror.sym); local.splice(0, 1, ...places.map(place => moved && k >= moved.length ? ID : mul(mul(from, place), back))); }
     const places = arrayMatrices(node?.array);
     if (places) { const from = parentMatrix(own), back = inv(from), arrays = places.map(place => moved && k > moved.length ? ID : mul(mul(from, place), back)), before = local.slice(); local.splice(0, local.length, ...arrays.flatMap(array => before.map(symmetry => mul(array, symmetry)))); }
+    if (pulsing(node)) { const from = parentMatrix(own), back = inv(from), pulses = core.pulsesOf(node).map(place => moved && k > moved.length ? ID : mul(mul(from, place), back)), before = local.slice(); local.splice(0, local.length, ...pulses.flatMap(pulse => before.map(inner => mul(pulse, inner)))); }
     maps = maps.flatMap(outer => local.map(inner => mul(outer, inner)));
   }
   return maps;
@@ -4401,16 +4403,16 @@ function mirrorTargets() {
 const replaceNode = (s, node) => { const parent = s.p.length ? getParent(s) : null; if (parent) parent.children[s.p.at(-1)] = node; else layerOf(s).node = node; };
 const transferToWrapper = node => {
   const wrapper = { op: 'union', children: [node] };
-  for (const key of ['name', 'array', 'edge', 'hidden', ...OPERAND_KEYS]) if (node[key] != null) { wrapper[key] = node[key]; delete node[key]; }
+  for (const key of ['name', 'array', 'pulses', 'edge', 'hidden', ...OPERAND_KEYS]) if (node[key] != null) { wrapper[key] = node[key]; delete node[key]; }
   return wrapper;
 };
-/** Put a simple mirror on every selected object. Old mirror Arrays become an uncut mirror without changing the drawing. */
-function materializeOwnMirrors({ way = null } = {}) {
+/** Put a simple mirror on every selected object. Old mirror Arrays become an uncut mirror without changing the drawing. `hidden`: a hidden mirror of the icon becomes one of the object, hidden too. */
+function materializeOwnMirrors({ way = null, hidden = false } = {}) {
   const made = [];
   for (const target of mirrorTargets()) {
     let { node, s } = target, own = itemMirror(node, true); if (own && !own.legacy) { made.push({ s, node, sym: own.sym }); continue; }
     for (const ancestor of [...ancestorsOf(s), node]) pinOrigin(ancestor, core.rawBounds);
-    const old = own?.legacy ? legacySymmetry(node.array) : null, icon = S.glyph.symmetry, turns = icon && (icon.mirror || (icon.rotate || 1) > 1), inherits = !old && !way && !!turns && !core.leftAlone(node, icon), simple = ['x', 'y'].includes(icon?.mirror) && (icon.rotate || 1) <= 1, followsIcon = !old && (inherits || simple);
+    const old = own?.legacy ? legacySymmetry(node.array) : null, icon = S.glyph.symmetry, turns = icon && (hidden || !icon.off) && (icon.mirror || (icon.rotate || 1) > 1), inherits = !old && !way && !!turns && !core.leftAlone(node, icon), simple = ['x', 'y'].includes(icon?.mirror) && (icon.rotate || 1) <= 1, followsIcon = !old && (inherits || simple);
     if (old) delete node.array;
     const wrap = unevenScale(node) || !!node.symmetry || !!old && !!node.transform;
     if (wrap) { node = transferToWrapper(node); replaceNode(s, node); }
@@ -4420,7 +4422,7 @@ function materializeOwnMirrors({ way = null } = {}) {
     const axis = old ? old.axis : localAxis(chosen, space, sourceAxis, sourceAxis.angle);
     // a shape that leaves the icon's mirror for one of its own looks the same at first
     const like = inherits ? { mirror: icon.mirror, rotate: icon.rotate || 1, ...(core.oneSide(icon) || icon.half ? { half: true } : {}), ...(icon.join === false ? { join: false } : {}) } : { mirror: chosen, rotate: 1, ...(old ? {} : { half: true }) };
-    node.symmetry = { ...like, axis };
+    node.symmetry = { ...like, axis, ...(inherits && icon.off ? { off: true } : {}) };
     made.push({ s, node, sym: node.symmetry });
   }
   S.sel = made.map(({ node }) => locate(S.glyph, node)).filter(Boolean); S.anchor = null; S.selectedAnchors = [];
@@ -4445,7 +4447,7 @@ function tapMirror() {
   if (!targets.length) { const on = !!S.glyph.symmetry?.mirror && !S.glyph.symmetry?.off; if (S.glyph.symmetry?.off) { delete S.glyph.symmetry.off; commit(); refresh(true); return 'icon'; } setIconMirror(on ? null : 'x'); return on ? false : 'icon'; }
   if (all && own.every(item => item?.sym?.off)) { for (let i = 0; i < own.length; i++) { if (own[i].legacy) delete targets[i].node.array.off; else delete own[i].sym.off; } commit(); refresh(true); return 'own'; }
   if (all) { removeOwnMirrors(); commit(); refresh(true); return false; }
-  const sym = S.glyph.symmetry, shown = sym?.mirror && targets.every(({ node }) => !core.leftAlone(node, sym));
+  const sym = S.glyph.symmetry, shown = sym?.mirror && !sym.off && targets.every(({ node }) => !core.leftAlone(node, sym));
   if (shown) { for (const { node } of targets) { keepOut(node); clearMirrorMarks(node); } commit(); refresh(true); return false; }
   groupMirrorTargets(targets);
   materializeOwnMirrors({ way: ['x', 'y'].includes(sym?.mirror) ? sym.mirror : 'x' }); commit(); refresh(true); return 'own';
@@ -5124,10 +5126,10 @@ function arrayTargets() {
 function setArray(change) {
   if (change) {
     const icon = S.glyph.symmetry, needsOwn = mirrorTargets().some(({ node }) => itemMirror(node)?.legacy || icon?.mirror && !core.leftAlone(node, icon));
-    if (needsOwn) materializeOwnMirrors();
+    if (needsOwn) materializeOwnMirrors({ hidden: true });
   }
   const targets = arrayTargets(); if (!targets.length) return;
-  const sizeOf = node => { if (!itemMirror(node)) return core.rawBounds(node); const { closed, open } = core.evalNode({ ...node, array: undefined }), b = [...(closed ? [closed] : []), ...open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); return b && [b.x, b.y, b.width, b.height]; }; // with both halves
+  const sizeOf = node => { if (!itemMirror(node)) return core.rawBounds(node); const { closed, open } = core.evalNode({ ...node, array: undefined, pulses: undefined }), b = [...(closed ? [closed] : []), ...open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); return b && [b.x, b.y, b.width, b.height]; }; // with both halves
   const bounds = targets.map(s => sizeOf(getNode(s))).filter(Boolean).map(b => new paper.Rectangle(...b)).reduce((all, b) => all ? all.unite(b) : b, null), had = getNode(targets[0]).array;
   for (const s of targets) {
     const node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds); // the copies must not move the middle it turns around
@@ -5144,21 +5146,24 @@ function setArray(change) {
 }
 /** Pulses belong to one selected, top-level shape, so their path stays in that shape's parent space. */
 function pulseTarget() {
-  const [s] = S.sel, layer = s && S.glyph.layers[s.l];
-  return S.sel.length === 1 && s?.p?.length === 1 && listsItems(layer) ? s : null;
+  const [s] = S.sel, layer = s && S.glyph.layers[s.l], items = itemsOf(layer), list = listsItems(layer); if (S.sel.length !== 1 || !items.length) return null;
+  if (s.p === null) return items.length === 1 ? { l: s.l, p: list ? [0] : [] } : null;
+  return s.p.length === (list ? 1 : 0) ? s : null;
 }
 function pulsesState() {
   const s = pulseTarget(), node = s && getNode(s);
   return node ? { pulses: node.pulses, selection: s, animated: !!S.glyph.animation?.on } : null;
 }
 function setPulses(change) {
-  const s = pulseTarget(); if (!s) return;
-  const node = getNode(s);
+  if (!pulseTarget()) return;
+  if (change && mirrorTargets().some(({ node }) => S.glyph.symmetry?.mirror && !core.leftAlone(node, S.glyph.symmetry))) materializeOwnMirrors({ hidden: true }); // the mirror of the icon would cut the pulses
+  const s = pulseTarget(), node = getNode(s); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds); // the pulses must not move the middle it turns around
   if (!change) {
     delete node.pulses;
     if (!hasPulses(S.glyph) && S.glyph.animation && keyframes(S.glyph).list.length < 2) S.glyph = setAnimated(S.glyph, false);
   } else {
-    node.pulses = changePulses({ ...newPulses(), ...node.pulses }, typeof change === 'function' ? change(node.pulses || newPulses()) : change);
+    const { closed, open } = core.evalNode({ ...node, pulses: undefined }), M = parentMatrix(s), right = Math.max(...[...(closed ? [closed] : []), ...open].flatMap(({ bounds: b }) => [b.topLeft, b.topRight, b.bottomLeft, b.bottomRight]).map(corner => ap(M, corner).x)), pulses = node.pulses || newPulses(Number.isFinite(right) ? 24 - right : 10);
+    node.pulses = changePulses(pulses, typeof change === 'function' ? change(pulses) : change);
     delete node.pulses.off; S.glyph = setAnimated(S.glyph, true);
   }
   commit(); refresh(true);
@@ -5176,7 +5181,7 @@ function detachCopies() {
     const ownMirror = itemMirror(node), own = ownMirror && !ownMirror.legacy && !ownMirror.sym.half; let places = own ? core.symmetryMatrices(ownMirror.sym) : arrayMatrices(node.array); if (!places) continue;
     const s = locate(S.glyph, node); for (const ancestor of ancestorsOf(s)) pinOrigin(ancestor, core.rawBounds);
     if (own && node.transform) { const T = core.nodeMatrix(node), Ti = inv(T); places = places.map(place => mul(mul(T, place), Ti)); }
-    const raw = core.evalNode({ ...node, symmetry: undefined, transform: undefined, array: undefined }), bounds = [...(raw.closed ? [raw.closed] : []), ...raw.open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); if (!bounds) continue;
+    const raw = core.evalNode({ ...node, symmetry: undefined, transform: undefined, array: undefined, pulses: undefined }), bounds = [...(raw.closed ? [raw.closed] : []), ...raw.open].reduce((all, item) => all ? all.unite(item.bounds) : item.bounds, null); if (!bounds) continue;
     if (own) delete node.symmetry; else delete node.array;
     const copies = places.slice(1).map(place => ownCopy(node, place, [bounds.center.x, bounds.center.y], translateNode)), parent = s.p.length ? getParent(s) : null;
     if (S.glyph.symmetry?.mirror) for (const part of [node, ...copies]) keepOut(part);
@@ -5227,11 +5232,13 @@ function renderCopies(parent, px) {
   const pulse = pulsesState(), target = pulse?.selection, pulses = pulse?.pulses;
   if (!target || !pulses || pulses.off) return;
   const pulseNode = getNode(target), pulseBounds = core.rawBounds(pulseNode); if (!pulseBounds) return;
-  const M = parentMatrix(target), from = ap(core.nodeMatrix(pulseNode), { x: pulseBounds[0] + pulseBounds[2] / 2, y: pulseBounds[1] + pulseBounds[3] / 2 }), a = ap(M, from), z = ap(M, { x: from.x + pulses.x, y: from.y + pulses.y });
+  const M = parentMatrix(target), from = ap(core.nodeMatrix(pulseNode), { x: pulseBounds[0] + pulseBounds[2] / 2, y: pulseBounds[1] + pulseBounds[3] / 2 }), a = ap(M, from), end = ap(M, { x: from.x + pulses.x, y: from.y + pulses.y });
+  // an end beyond the canvas has its handle where the path leaves it
+  const reach = Math.min(1, ...['x', 'y'].map(k => { const way = end[k] - a[k]; return way > 0 ? (23.5 - a[k]) / way : way < 0 ? (.5 - a[k]) / way : 1; })), part = reach > 0 ? reach : 1, z = { x: a.x + (end.x - a.x) * part, y: a.y + (end.y - a.y) * part };
   el('path', { d: `M${a.x} ${a.y}L${z.x} ${z.y}`, stroke: 'var(--sel)', 'stroke-width': 1.5, ...NS }, parent);
   el('circle', { cx: z.x, cy: z.y, r: 8 * px, fill: 'var(--sel)', stroke: 'var(--canvas-bg)', 'stroke-width': 2, 'data-pulse-handle': 'true', ...NS }, parent);
   activeHandles.push({ x: z.x, y: z.y, kind: 'pulses', s: target, Mi: inv(M), set(node, start, p) {
-    node.pulses = changePulses(start.pulses, { x: p.x - from.x, y: p.y - from.y });
+    node.pulses = changePulses(start.pulses, { x: Math.round((p.x - from.x) * 2) / 2, y: Math.round((p.y - from.y) * 2) / 2 });
   } });
 }
 /** one thickness for the selected objects; that of the icon makes them follow the icon again. `live`: while the slider is dragged */
@@ -5395,7 +5402,7 @@ function editPicture(reference) {
   S.sel = made.map((_, i) => ({ l: kept.length + i, p: [0] })); setTool('select'); commit(); refresh(true);
 }
 const hiddenByMirror = node => !!node && (node.beforeMirror === true || !!node.children?.length && node.children.every(hiddenByMirror));
-const modifierLeaves = row => row.rows ? row.rows.flatMap(modifierLeaves) : [row];
+const modifierLeaves = row => row.rows && !row.boolean ? row.rows.flatMap(modifierLeaves) : [row];
 function modifierOf(node, kind) {
   if (kind === 'mirror') {
     if (node.symmetry?.mirror) return { node, kind, legacy: false, off: !!node.symmetry.off, sym: node.symmetry };
@@ -5411,7 +5418,7 @@ function modifiersFor(row) {
   return ['mirror', 'array', 'pulses'].flatMap(kind => {
     const entries = leaves.map(({ node }) => modifierOf(node, kind));
     if (!entries.length || entries.some(entry => !entry)) return [];
-    return [{ kind, entries, off: entries.every(entry => entry.off), all: !!row.rows }];
+    return [{ kind, entries, off: entries.every(entry => entry.off), all: !!row.rows && !row.boolean }];
   });
 }
 function modifierNote(modifier) {
@@ -5431,7 +5438,7 @@ function modifierNote(modifier) {
 /** shapes that share an older mirror get one each, so that a change is only about these */
 function ownModifiers(modifier) {
   if (!modifier.entries.some(entry => entry.shared)) return modifier; const nodes = modifier.entries.map(({ node }) => node), chosen = S.sel.map(s => getNodeOrNull(s)), off = modifier.off;
-  S.sel = nodes.map(node => locate(S.glyph, node)).filter(Boolean); const made = materializeOwnMirrors(); if (off) for (const { sym } of made) sym.off = true;
+  S.sel = nodes.map(node => locate(S.glyph, node)).filter(Boolean); const made = materializeOwnMirrors({ hidden: true }); if (off) for (const { sym } of made) sym.off = true;
   S.sel = chosen.map(node => node && locate(S.glyph, made[nodes.indexOf(node)]?.node || node)).filter(Boolean); return { ...modifier, entries: made.map(({ node }) => modifierOf(node, 'mirror')) };
 }
 function setModifierOff(modifier, off) {
@@ -5554,7 +5561,7 @@ keyframeStrip = createKeyframeStrip({ root, listen, api: {
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 /** the real-size previews run by themselves while an animated icon is on the canvas; they wait while a drag needs the time */
 let previewTimer = null; const previewStart = performance.now(), PREVIEW_STEP = 33, PREVIEW_REST = .8;
-const previewsMove = () => { const { animation } = S.glyph; return !!animation?.on && !lessMotion.matches; };
+const previewsMove = () => { const { animation } = S.glyph; return !!animation?.on && (animation.frames.length > 1 || hasPulses(S.glyph)) && !lessMotion.matches; };
 function runPreviews() {
   if (previewTimer || !previewsMove()) return;
   previewTimer = setTimeout(() => requestAnimationFrame(time => {
@@ -5575,8 +5582,7 @@ function renderMomentPreviews() {
   const tiles = previewSizes().map(size => `<div class="pv">${previewSVG(size)}<span>${size}</span></div>`).join(''); for (const box of boxes) box.innerHTML = tiles;
 }
 function startPlaying() {
-  if (lessMotion.matches) { refresh(true); return; }
-  playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true);
+  playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true); drawLayout?.pulses();
   const step = time => {
     if (!S.glyph.animation?.on) { stopPlaying(); return; }
     const { seconds, repeat } = S.glyph.animation, through = Math.max(0, time - playing.start) / 1000 / seconds;
@@ -5589,14 +5595,14 @@ function startPlaying() {
 function showMoment(progress, canvas = false) {
   const { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show } = S, weight = S.rt.weight;
   try {
-    const glyph = pulsesAt(inbetween(S.glyph, progress), progress);
+    const now = inbetween(S.glyph, progress, { steps: lessMotion.matches }), glyph = lessMotion.matches ? now : pulsesAt(now, progress);
     Object.assign(S, { glyph: todaysDrawing(clone(glyph)), sel: [], iso: null, anchor: null, selectedAnchors: [], sourceAnchor: null, show: { ...show, forms: false, points: false, cutters: false, original: false } });
     S.rt.weight = strokeWeight(S.glyph); S.resolved = core.resolve(S.glyph, S.rt); moment = true; if (canvas) renderCanvas(); renderPreviews();
   } finally { moment = false; Object.assign(S, { glyph: own, resolved, sel, iso, anchor, selectedAnchors, sourceAnchor, show }); S.rt.weight = weight; }
 }
 function stopPlaying() { if (!playing) return; cancelAnimationFrame(playing.frame); playing = null; keyframeStrip.playing(false); refresh(true); }
 // touching anything but the row, or a key outside it, goes back to the drawing first
-for (const type of ['pointerdown', 'keydown']) listen(root, type, event => { if (playing && !keyframeStrip.row.contains(event.target)) stopPlaying(); }, true);
+for (const type of ['pointerdown', 'keydown']) listen(root, type, event => { if (playing && !keyframeStrip.row.contains(event.target) && event.target.id !== 'drawPulsesPlay') stopPlaying(); }, true);
 // ---------- an icon as a whole: copy, paste, duplicate, rename ----------
 let copiedIcon = null;
 const iconNamed = name => name === S.glyph.name ? S.glyph : S.lib[idx(name)];

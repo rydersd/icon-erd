@@ -4,7 +4,9 @@ import paper from 'paper/dist/paper-core.js';
 import { createGlyphCore } from '../src/glyph-core.js';
 import { normalizeGlyph } from '../src/library-io.js';
 import { changePulses, hasPulses, newPulses, pulsesAt, pulsePlaces, validatePulses } from '../src/pulses.js';
-import { inbetween, setAnimated } from '../src/icon-animation.js';
+import { addFrame, inbetween, keyframes, samePulses, setAnimated } from '../src/icon-animation.js';
+import { createEraser } from '../src/erase.js';
+import { createFlattener } from '../src/flatten.js';
 
 new paper.Project(); const core = createGlyphCore(paper), near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 const dash = (more = {}) => ({ shape: 'pen', name: 'air', closed: false, pts: [{ x: 4, y: 12 }, { x: 6, y: 12 }], ...more }), PULSES = { count: 4, runs: 1, grow: 0, x: 8, y: 0 };
@@ -45,4 +47,30 @@ test('they run with one keyframe and along with several', () => {
 });
 test('a moment with 8 pulses is worked out within 4 ms', () => {
   const glyph = icon(dash({ pulses: { ...PULSES, count: 8 } })); for (let i = 0; i < 50; i++) pulsesAt(glyph, i / 50); const start = performance.now(); for (let i = 0; i < 100; i++) core.resolve(pulsesAt(glyph, i / 100)); assert.ok((performance.now() - start) / 100 < 4);
+});
+test('the first moment is the still icon, whatever the layer is made of', () => {
+  const round = layers => layers.flatMap(({ d }) => new paper.CompoundPath(d).children.map(({ bounds: b }) => [b.x, b.y, b.width, b.height].map(v => (Math.round(v * 100) / 100 || 0).toFixed(2)).join())).sort(), two = [dash(), dash({ name: 'low', pts: [{ x: 4, y: 15 }, { x: 5, y: 17 }] })];
+  const layer = node => ({ ...icon(dash()), layers: [{ id: 'l0', name: 'air', paint: 'stroke', node }] }), mirror = { mirror: 'x', rotate: 1, half: true, axis: { x: 9, y: 12, angle: 0 } }, turned = { rotate: 90, origin: [12, 12] };
+  const cases = {
+    'a turned layer': layer({ op: 'union', transform: turned, children: [dash({ pulses: PULSES })] }), 'one of two shapes': layer({ op: 'union', transform: turned, children: [dash({ pulses: { ...PULSES, grow: 1 } }), two[1]] }),
+    'a group with a mirror': layer({ op: 'union', children: two, symmetry: mirror, pulses: PULSES }), 'a plain group': layer({ op: 'union', children: two, pulses: PULSES }), 'a Boolean group': layer({ op: 'subtract', children: [{ shape: 'rect', x: 3, y: 3, w: 5, h: 5 }, { shape: 'rect', x: 4, y: 4, w: 2, h: 2 }], pulses: { ...PULSES, count: 2, x: 12 } }),
+    'left alone by the mirror of the icon': { ...icon(dash({ unmirrored: true, keepsOut: true, pulses: PULSES })), symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', settled: true } }, 'in the mirror of the icon': { ...icon(dash({ pulses: { ...PULSES, x: 0, y: 6 } })), symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', settled: true } },
+  };
+  for (const [name, glyph] of Object.entries(cases)) { const moment = pulsesAt(glyph, 0); assert.ok(moment.layers.length > glyph.layers.length, name); assert.deepEqual(round(drawn(moment)), round(drawn(glyph)), name); assert.ok(round(drawn(glyph)).length > 1, name); }
+});
+test('solid pulses that overlap stay solid', () => {
+  const glyph = icon({ shape: 'circle', name: 'dot', cx: 6, cy: 12, r: 3, pulses: { ...PULSES, count: 2, x: 6 } }); glyph.layers[0].paint = 'fill'; const [layer] = drawn(glyph), path = new paper.CompoundPath({ pathData: layer.d, fillRule: layer.fillRule || 'nonzero' }); assert.ok(path.contains([7.5, 12])); assert.ok(path.contains([4, 12])); assert.ok(path.contains([11, 12]));
+});
+test('corner marks and outlines belong to the shape, not to its pulses', () => {
+  const corner = { shape: 'pen', name: 'v', closed: false, pts: [{ x: 4, y: 10 }, { x: 6, y: 12 }, { x: 4, y: 14 }], roundingAnchors: [1], pulses: { ...PULSES, count: 2 } }; assert.deepEqual(core.cornerPoints(corner, true).map(p => [p.x, p.y]), [[6, 12], [10, 12]]); assert.equal((core.form(corner, []).d.match(/M/g) || []).length, 1);
+});
+test('Flatten and Erase leave Pulses on what remains', () => {
+  const mirrored = dash({ symmetry: { mirror: 'x', rotate: 1, half: true, axis: { x: 9, y: 12, angle: 0 } }, pulses: PULSES }), { nodes } = createFlattener(core, paper).flat(mirrored); assert.equal(nodes.length, 2); for (const node of nodes) assert.deepEqual(node.pulses, PULSES);
+  const glyph = icon(dash({ pts: [{ x: 4, y: 4 }, { x: 4, y: 20 }], pulses: { ...PULSES, count: 2 } })); glyph.layers.pop(); const eraser = createEraser(glyph, core, paper); eraser.add({ x: 8, y: 12 }); eraser.apply(); const left = glyph.layers.flatMap(layer => layer.node.children); assert.equal(left.length, 2); for (const node of left) assert.deepEqual(node.pulses, { ...PULSES, count: 2 });
+});
+test('a layer has the same Pulses in every keyframe, and nothing else of the other keyframes changes', () => {
+  let glyph = addFrame(setAnimated(icon(dash()), true)); glyph.layers[0].node.children[0].pts[1].x = 7; glyph = addFrame(glyph); glyph.layers[0].node.children[0].pulses = PULSES; const before = keyframes(glyph).list.map(({ drawing }) => structuredClone(drawing)), next = samePulses(glyph), after = keyframes(next).list.map(({ drawing }) => drawing);
+  assert.equal(after.length, 3); after.forEach((drawing, i) => { const node = drawing.layers[0].node.children[0]; assert.deepEqual(node.pulses, PULSES); const { pulses, ...rest } = node, { pulses: _, ...had } = before[i].layers[0].node.children[0]; assert.deepEqual(rest, had); assert.deepEqual(drawing.layers[1], before[i].layers[1]); });
+  assert.equal(samePulses(next), next, 'nothing to do the second time'); for (const p of [.1, .4, .8]) assert.equal(pulsesAt(inbetween(next, p), p).layers.length, 5);
+  const without = structuredClone(next); delete without.layers[0].node.children[0].pulses; assert.ok(keyframes(samePulses(without)).list.every(({ drawing }) => !hasPulses(drawing))); const still = icon(dash()); assert.equal(samePulses(still), still);
 });

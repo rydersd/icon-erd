@@ -37,8 +37,9 @@ export function createFlattener(core, paper) {
   }
   /** `nodes` take the place of a node, in the space of its parent; copies become shapes of their own unless `whole`. `loops`: see separate */
   function flat(node, whole = false) {
-    const keep = Object.fromEntries([...OPERAND_KEYS, 'edge'].filter(key => node[key] != null).map(key => [key, node[key]]));
-    const made = pieces(core.evalNode(node), cornersOf(node), { name: node.name, apart: !whole && (!!node.array && !node.array.off || turns(node.symmetry)), keep: whole ? {} : keep });
+    const bare = { ...node, pulses: undefined };
+    const keep = Object.fromEntries([...OPERAND_KEYS, 'edge', 'pulses'].filter(key => node[key] != null).map(key => [key, node[key]]));
+    const made = pieces(core.evalNode(bare), cornersOf(bare), { name: node.name, apart: !whole && (!!node.array && !node.array.off || turns(node.symmetry)), keep: whole ? {} : keep });
     if (!whole) return made; if (made.nodes.length === 1) return { nodes: [Object.assign(made.nodes[0], structuredClone(keep))], loops: [] };
     return { nodes: made.nodes.length ? [{ op: 'union', ...(node.name ? { name: node.name } : {}), children: made.nodes, ...structuredClone(keep) }] : [], loops: [] };
   }

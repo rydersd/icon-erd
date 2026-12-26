@@ -17,7 +17,7 @@ const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '.1' };
 const TOOLS = { object: 'select', edge: 'edge', anchor: 'direct', draw: 'pen', erase: 'erase' };
 /** the numbers of the Array strip: which arrangements have it, its step and its unit */
 const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
-const PULSE_STEPS = { pulseCount: { key: 'count', step: 1 }, pulseRuns: { key: 'runs', step: 1, unit: '×' }, pulseGrow: { key: 'grow', step: .25, unit: '%' } };
+const PULSE_STEPS = { pulseCount: { key: 'count', step: 1, unit: '' }, pulseRuns: { key: 'runs', step: 1, unit: '×' }, pulseGrow: { key: 'grow', step: .25, unit: '%' } };
 
 /** on by itself for a touch screen of iPad size, off once the full editor was chosen; `choice` is what was remembered */
 export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? choice === 'draw' : coarse);

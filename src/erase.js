@@ -3,7 +3,7 @@
  * lines and outlines are divided where the eraser crossed them, solids and Boolean groups get a shape that cuts.
  * Whatever is rubbed on a mirrored half or another copy changes the real shape, once.
  */
-import { arrayMatrices } from './array.js';
+import { arrayMatrices, hasArray } from './array.js';
 import { OPERAND_KEYS, isUnion, setOperation } from './boolean-ops.js';
 import { carryLooks } from './corner-treatment.js';
 import { pinOrigin } from './layer-objects.js';
@@ -13,7 +13,7 @@ import { strokeWeight } from './stroke-weight.js';
 
 export const RADIUS = 1;
 const STEPS = 16, SHORTEST = .35;
-const PLACE = ['transform', 'symmetry', 'symmetryStage', 'array', ...OPERAND_KEYS];
+const PLACE = ['transform', 'symmetry', 'symmetryStage', 'array', 'pulses', ...OPERAND_KEYS];
 const toSegment = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy); };
 const omit = (node, keys) => Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)));
 
@@ -22,8 +22,8 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   const pathOf = node => penPath(paper, node);
   const images = node => node.symmetry && !node.symmetry.off && (node.symmetry.mirror || node.symmetry.rotate > 1) ? core.symmetryMatrices(node.symmetry).map(matrix) : [identity()];
   /** every place where the inside of a node shows, from its own space to the canvas */
-  const inside = (node, places) => { const own = matrix(core.nodeMatrix(node)), copies = images(node), repeats = (arrayMatrices(node.array) || [[1, 0, 0, 1, 0, 0]]).map(matrix); return places.flatMap(place => repeats.flatMap(repeat => copies.map(copy => place.clone().append(repeat).append(own).append(copy)))); };
-  const plain = node => omit(node, ['transform', 'symmetry', 'symmetryStage', 'array']);
+  const inside = (node, places) => { const own = matrix(core.nodeMatrix(node)), copies = images(node), repeats = (arrayMatrices(node.array) || [[1, 0, 0, 1, 0, 0]]).map(matrix), pulses = core.pulsesOf(node).map(matrix); return places.flatMap(place => pulses.flatMap(pulse => repeats.flatMap(repeat => copies.map(copy => place.clone().append(pulse).append(repeat).append(own).append(copy))))); };
+  const plain = node => omit(node, ['transform', 'symmetry', 'symmetryStage', 'array', 'pulses']);
   const partsOf = item => item ? item.children || [item] : [];
 
   function sample(paths, places) {
@@ -100,7 +100,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   }
   /** with a one-sided mirror: the part of a shape beyond the middle does not show, so a piece of it must not either */
   function settle(unit) {
-    const sym = glyph.symmetry, side = unit.layer.symmetry === false || unit.node.array || core.leftAlone(unit.node, sym) ? null : core.oneSide(sym); if (!side) return () => {};
+    const sym = glyph.symmetry, side = unit.layer.symmetry === false || hasArray(unit.node) || core.leftAlone(unit.node, sym) ? null : core.oneSide(sym); if (!side) return () => {};
     const axis = core.axisOf(sym), place = unit.places[0];
     const middle = pen => { const path = pathOf(pen); path.transform(place); path.rotate(-(axis.angle || 0), [axis.x, axis.y]); return core.pastMirror({ ...sym, axis: { ...axis, angle: 0 } }, path.bounds.center); };
     if (!unit.node.beforeMirror && middle(unit.pen) > 1e-3) {
@@ -114,7 +114,7 @@ export function createEraser(glyph, core, paper, radius = RADIUS) {
   function divide(unit) {
     const { layer, parent, node } = unit, settled = settle(unit), pieces = kept(unit).map(span => piece(unit, span)).filter(Boolean);
     pinOrigin(node, core.rawBounds);
-    const base = (node.name || 'Line').replace(/ \d+$/, ''), rest = { ...omit(unit.pen, ['pts', 'closed', 'roundingAnchors', 'from']), ...Object.fromEntries(['transform', 'array'].filter(key => node[key]).map(key => [key, node[key]])) };
+    const base = (node.name || 'Line').replace(/ \d+$/, ''), rest = { ...omit(unit.pen, ['pts', 'closed', 'roundingAnchors', 'from']), ...Object.fromEntries(['transform', 'array', 'pulses'].filter(key => node[key]).map(key => [key, node[key]])) };
     const nodes = pieces.map(({ pts, tags }, i) => { const next = { ...structuredClone(rest), shape: 'pen', closed: false, pts, name: pieces.length > 1 ? `${base} ${i + 1}` : node.name }; if (Array.isArray(unit.pen.roundingAnchors) && (tags.length || !unit.pen.roundingAnchors.length)) next.roundingAnchors = tags; settled(next); return next; });
     replace(layer, parent, node, nodes);
   }

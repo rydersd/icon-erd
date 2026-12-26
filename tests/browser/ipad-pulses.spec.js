@@ -29,7 +29,7 @@ test('count, speed and growth are steps, and Remove takes Pulses away', async ({
 });
 test('Play shows the pulses moving on the canvas, and the drawing is back afterwards', async ({ page }) => {
   await boot(page, icon([{ ...AIR, pulses: PULSES }, BODY])); await pick(page, 0); await button(page, 'Pulses').tap(); const before = await state(page), canvas = () => page.locator('#canvas').evaluate(e => e.innerHTML); await strip(page).getByRole('button', { name: 'Play', exact: true }).tap(); const one = await canvas(); await expect.poll(async () => await canvas() !== one).toBe(true); expect(await page.locator('#canvas [opacity]').count()).toBeGreaterThan(0);
-  await strip(page).getByRole('button', { name: 'Stop', exact: true }).tap(); expect((await state(page)).drawn).toEqual(before.drawn); expect((await state(page)).pulses).toEqual(PULSES);
+  await strip(page).getByRole('button', { name: 'Stop', exact: true }).tap(); await expect(strip(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible(); await page.waitForTimeout(150); const still = await canvas(); await page.waitForTimeout(150); expect(await canvas()).toBe(still); expect((await state(page)).drawn).toEqual(before.drawn); expect((await state(page)).pulses).toEqual(PULSES);
 });
 test('Layers shows Pulses after Mirror and Array, with an eye', async ({ page }) => {
   await boot(page, icon([{ ...AIR, array: { kind: 'row', count: 2, rows: 1, spacing: 3, angle: 90, sweep: 360, x: 12, y: 12 }, pulses: PULSES }, BODY])); await button(page, 'Layers').tap(); await expect(button(page, 'Modifiers of air')).toContainText('Array, Pulses'); await button(page, 'Modifiers of air').tap(); await button(page, 'Hide Pulses of air').tap(); let now = await state(page); expect(now.pulses).toEqual({ ...PULSES, off: true }); expect(now.drawn).toEqual([2, 1]);
@@ -43,4 +43,16 @@ test.describe('Reduce Motion', () => { test.use({ contextOptions: { reducedMotio
 }); });
 for (const [name, viewport] of [['landscape', { width: 1194, height: 750 }], ['portrait', { width: 834, height: 1110 }]]) test(`the strip and its row fit, ${name}`, async ({ page }) => {
   await page.setViewportSize(viewport); await boot(page); await pick(page, 0); await button(page, 'Pulses').tap(); const wrong = await page.evaluate(() => [...document.querySelectorAll('#drawPulses button, .draw-dock button')].filter(e => e.offsetParent).map(e => [e.getAttribute('aria-label') || e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.left < -.5 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || r.top < -.5 || r.height < 43.5).map(([label]) => label)); expect(wrong).toEqual([]);
+});
+test('Pulses on a shape in the mirror of the icon, and on a whole Boolean group, keep the drawing', async ({ page }) => {
+  await boot(page, icon([AIR, BODY], { symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', settled: true } })); await pick(page, 0); expect((await state(page)).drawn).toEqual([2, 2]); await button(page, 'Pulses').tap(); expect((await state(page)).drawn).toEqual([6, 2]); await button(page, 'Undo').tap(); expect((await state(page)).drawn).toEqual([2, 2]);
+  const both = { op: 'union', name: 'puff', children: [AIR, pen('low', [[4, 15], [4, 17]])], symmetry: { mirror: 'x', rotate: 1, half: true, axis: { x: 6, y: 12, angle: 0 } } }; await boot(page, { ...icon([BODY]), layers: [{ id: 'l0', name: 'puff', paint: 'stroke', node: both }] }); await page.evaluate(() => { const w = window.__gw; w.setTool('select'); w.S.sel = [{ l: 0, p: [] }]; w.refresh(true); }); await button(page, 'Pulses').tap(); expect((await state(page)).drawn).toEqual([12]); await expect(strip(page)).toBeVisible();
+});
+test('an animated icon without Pulses and with one keyframe does not redraw its previews', async ({ page }) => {
+  await boot(page, icon([AIR, BODY], { animation: { on: true, seconds: .5, repeat: 'loop', ease: 'smooth', at: 0, frames: ['a'] } })); const count = await page.evaluate(() => new Promise(done => { let n = 0; const seen = new MutationObserver(list => { n += list.length; }); seen.observe(document.querySelector('#drawLight'), { childList: true, subtree: true }); setTimeout(() => done(n), 500); })); expect(count).toBe(0);
+});
+test('the strip reads well, and near the edge the path is short enough to hold its end', async ({ page }) => {
+  await boot(page, icon([pen('air', [[19, 11], [22, 13]]), BODY])); await pick(page, 0); await button(page, 'Pulses').tap(); expect(await strip(page).locator('output').allTextContents()).toEqual(['3', '1×', '0%']); expect((await state(page)).pulses).toMatchObject({ x: 3, y: 0 });
+  const inside = () => page.evaluate(() => { const b = document.querySelector('[data-pulse-handle]').getBoundingClientRect(), c = document.querySelector('#canvas').getBoundingClientRect(); return b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom; }); expect(await inside()).toBe(true);
+  await page.evaluate(() => { const w = window.__gw; w.S.glyph.layers[0].node.children[0].pulses.x = 30; w.refresh(true); }); expect(await inside()).toBe(true);
 });

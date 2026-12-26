@@ -1,7 +1,12 @@
+/** Pulses: a shape streams out along a straight path. Every moment follows from the time in the loop, so nothing is simulated or stored. */
+import { itemsOf, listsItems } from './layer-objects.js';
+
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const round = value => Math.round(value * 1e4) / 1e4;
 const active = pulses => !!pulses && !pulses.off;
+export const pulsing = node => active(node?.pulses);
 
+/** where each pulse is, and how visible, at `progress` (0 to 1) through the loop */
 export function pulsePlaces(pulses, progress) {
   if (!active(pulses)) return [];
   const { count, runs, grow, x, y } = pulses;
@@ -12,13 +17,18 @@ export function pulsePlaces(pulses, progress) {
   });
 }
 
-const topItems = layer => layer.node?.children || (layer.node ? [layer.node] : []);
-
-export function hasPulses(glyph) {
-  return glyph?.layers?.some(layer => topItems(layer).some(node => active(node.pulses))) || false;
+/** the places as matrices, growing about `middle`; null without pulses. A single moment has its own `place`. */
+export function pulseMatrices(pulses, middle) {
+  if (!active(pulses)) return null;
+  return (pulses.place ? [pulses.place] : pulsePlaces(pulses, 0)).map(({ x, y, scale }) => [scale, 0, 0, scale, x + middle.x * (1 - scale), y + middle.y * (1 - scale)]);
 }
 
-export const newPulses = () => ({ count: 3, runs: 1, grow: 0, x: 10, y: 0 });
+export function hasPulses(glyph) {
+  return glyph?.layers?.some(layer => itemsOf(layer).some(pulsing)) || false;
+}
+
+/** `room`: how far it is from the shape to the right edge */
+export const newPulses = (room = 10) => ({ count: 3, runs: 1, grow: 0, x: clamp(Math.floor(room), 3, 10), y: 0 });
 
 export function changePulses(pulses, change) {
   const next = { ...pulses, ...change };
@@ -39,29 +49,14 @@ export function validatePulses(pulses) {
     || pulses.off != null && typeof pulses.off !== 'boolean') throw Error('invalid pulses');
 }
 
-const pulseId = (ids, layer, index) => {
-  let id = `${layer.id}-pulse-${index + 1}`, copy = 2;
-  while (ids.has(id)) id = `${layer.id}-pulse-${index + 1}-${copy++}`;
-  ids.add(id); return id;
-};
-const pulseNode = (node, place) => {
-  const child = structuredClone(node);
-  delete child.pulses;
-  return { op: 'union', children: [child], pulsePlace: place };
-};
-
-/** The transient drawing for one animated moment. `pulsePlace` is interpreted by the geometry core after Arrays. */
+/** One moment: a layer of its own for each pulse, because each has its own opacity. Without pulses it is the glyph itself. */
 export function pulsesAt(glyph, progress) {
   if (!hasPulses(glyph)) return glyph;
-  const next = structuredClone(glyph), ids = new Set(next.layers.map(layer => layer.id)), layers = [];
-  for (const layer of next.layers) {
-    const items = topItems(layer), pulsed = items.filter(node => active(node.pulses));
-    if (!pulsed.length) { layers.push(layer); continue; }
-    for (const node of pulsed) for (const [index, place] of pulsePlaces(node.pulses, progress).entries()) {
-      layers.push({ ...layer, id: pulseId(ids, layer, index), opacity: (layer.opacity ?? 1) * place.opacity, node: pulseNode(node, place) });
-    }
-    const other = items.filter(node => !pulsed.includes(node));
-    if (other.length) layers.push({ ...layer, node: layer.node?.children ? { ...layer.node, children: other } : other[0] });
-  }
-  return { ...next, layers };
+  const ids = new Set(glyph.layers.map(layer => layer.id)), idFor = (layer, name) => { let id = `${layer.id}-${name}`; while (ids.has(id)) id += '-'; ids.add(id); return id; };
+  return { ...glyph, layers: glyph.layers.flatMap(layer => {
+    const items = itemsOf(layer), list = listsItems(layer), still = items.filter(node => !pulsing(node)); if (still.length === items.length) return [layer];
+    const holding = node => list ? { ...layer.node, children: [node] } : node;
+    const moving = items.flatMap((node, at) => !pulsing(node) ? [] : pulsePlaces(node.pulses, progress).map((place, i) => ({ ...layer, id: idFor(layer, `pulse-${at}-${i}`), opacity: (layer.opacity ?? 1) * place.opacity, node: holding({ ...node, pulses: { ...node.pulses, place } }) })));
+    return [...moving, ...(still.length ? [{ ...layer, node: { ...layer.node, children: still } }] : [])];
+  }) };
 }

@@ -123,7 +123,7 @@ export function booleanOff(glyph, node, boundsOf) {
   pinOrigin(node, boundsOf); if (root) pinOrigin(root, boundsOf);
   const ids = layerIds(glyph), id = newId(new Set(glyph.layers.map(other => other.group?.id)), 'group'), name = node.name || layer.name || 'Group', style = styleOf(layer);
   const { children, op, boolean, combine, ownStyle, ownLayer, name: _, fillet, mirrored, unmirrored, keepsOut, ...effects } = node;
-  const wrapped = effects.transform || effects.symmetry || effects.array;
+  const wrapped = effects.transform || effects.symmetry || effects.array || effects.pulses;
   const operations = children.map((child, i) => operationOf(node, i));
   ids.delete(layer.id);
   const layers = children.map((child, i) => {

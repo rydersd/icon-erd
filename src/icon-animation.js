@@ -1,6 +1,7 @@
 // Animated icons. `glyph.animation` is { on, seconds, repeat, ease, frames: [id], at }: the drawing on the canvas is keyframe
 // `at`, and the others are in the drawing store. Keyframe 1 is the icon wherever it stands still.
 import { clone, drawingById, drawingOf, iconOf, keep, keepRead } from './drawing-store.js';
+import { itemsOf } from './layer-objects.js';
 import { between, EASES } from './tween.js';
 
 export const REPEATS = ['loop', 'back', 'once'];
@@ -48,6 +49,20 @@ export function moveFrame(glyph, from, to) {
   order.splice(to, 0, ...order.splice(from, 1)); return { ...glyph, animation: { ...now, at: order.indexOf(now.at), frames: order.map(index => now.frames[index]) } };
 }
 export const setTiming = (glyph, { seconds = glyph.animation.seconds, repeat = glyph.animation.repeat, ease = glyph.animation.ease }) => ({ ...glyph, animation: { ...glyph.animation, seconds: within(seconds), repeat, ease } });
+
+/** Pulses run through the whole loop, so a layer has those of the drawing on the canvas in every keyframe; the same glyph when it has them already */
+export function samePulses(glyph) {
+  const { animation } = glyph; if (!(animation?.frames.length > 1)) return glyph;
+  const frames = animation.frames.map((id, index) => {
+    const drawing = index === animation.at ? null : drawingById(id); if (!drawing) return id; let copy = null;
+    for (const layer of glyph.layers) {
+      const at = drawing.layers.findIndex(other => other.id === layer.id), items = itemsOf(layer), others = itemsOf(drawing.layers[at]);
+      items.forEach((node, i) => { if (!others[i] || same(node.pulses, others[i].pulses)) return; copy ||= clone(drawing); const own = itemsOf(copy.layers[at])[i]; if (node.pulses) own.pulses = clone(node.pulses); else delete own.pulses; });
+    }
+    return copy ? keep(copy) : id;
+  });
+  return frames.every((id, index) => id === animation.frames[index]) ? glyph : { ...glyph, animation: { ...animation, frames } };
+}
 
 /** the icon as it stands still */
 export function still(glyph) {

@@ -50,7 +50,7 @@ function filled(node, many) {
 }
 const NO = Symbol('does not match');
 /** a difference here means there is no way between the two */
-const MAKEUP = new Set(['shape', 'op', 'kind', 'axis', 'closed', 'paint', 'pts', 'children', 'symmetry', 'array']);
+const MAKEUP = new Set(['shape', 'op', 'kind', 'axis', 'closed', 'paint', 'pts', 'children', 'symmetry', 'array', 'off']);
 /** these count or name something, so they have no halfway */
 const WHOLE = new Set(['count', 'rows', 'columns', 'sides', 'points']), FIXED = new Set(['roundingAnchors', 'component']);
 const START = { in: () => [0, 0], out: () => [0, 0], rotate: () => 0, scaleX: () => 1, scaleY: () => 1, opacity: () => 1, transform: ({ origin }) => ({ rotate: 0, scaleX: 1, scaleY: 1, ...(origin ? { origin } : {}) }) };

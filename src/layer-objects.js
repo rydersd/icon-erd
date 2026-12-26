@@ -1,12 +1,13 @@
 /** Whole objects of a layer: what a tap picks and what Solid and thickness act on. */
 import { isUnion } from './boolean-ops.js';
 
-const mirrored = symmetry => !!symmetry && !symmetry.off && (!!symmetry.mirror || (symmetry.rotate || 1) > 1);
+/** also while it is hidden: an eye must not take an object apart */
+const mirrored = symmetry => !!symmetry && (!!symmetry.mirror || (symmetry.rotate || 1) > 1);
 
 /** true when the layer only lists its items, so each item is an object of its own; any other layer is one object */
 export function listsItems(layer) {
   const node = layer?.node;
-  return !!node?.children && isUnion(node) && !node.component && !node.fusion && !node.deform?.length && !node.array && !mirrored(node.symmetry);
+  return !!node?.children && isUnion(node) && !node.component && !node.fusion && !node.deform?.length && !node.array && !node.pulses && !mirrored(node.symmetry);
 }
 export const itemsOf = layer => listsItems(layer) ? layer.node.children : layer?.node ? [layer.node] : [];
 export const objectPath = (layer, path) => listsItems(layer) ? path.slice(0, 1) : [];

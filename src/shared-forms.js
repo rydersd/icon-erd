@@ -3,7 +3,7 @@ import { OPERAND_KEYS } from './boolean-ops.js';
 // Shared forms keep an editable projection in each icon. IDs bind those projections;
 // commits publish geometry to every instance, retaining its placement and local styling.
 const clone = value => JSON.parse(JSON.stringify(value));
-const LOCAL = ['name', 'transform', 'array', 'hidden', 'edge', 'component', ...OPERAND_KEYS];
+const LOCAL = ['name', 'transform', 'array', 'pulses', 'hidden', 'edge', 'component', ...OPERAND_KEYS];
 const round = n => Math.round(n * 10000) / 10000;
 export function formsIn(glyph) {
   const forms = [];

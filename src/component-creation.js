@@ -1,4 +1,5 @@
 import {formsIn,makeComponent} from './shared-forms.js';
+import {hasArray} from './array.js';
 const active=sym=>sym && sym!==false && !sym.off && (sym.mirror || sym.rotate>1);
 const nodeAt=(glyph,s)=>s.p.reduce((node,i)=>node.children[i],glyph.layers[s.l].node);
 export function componentTarget(glyph,selection,core) {
@@ -7,7 +8,7 @@ export function componentTarget(glyph,selection,core) {
   if(layer.symmetry!==false && active(glyph.symmetry)){p=[];captureSymmetry=true;}
   else for(let i=0;i<p.length;i++){
     const ancestor=nodeAt(glyph,{l:selection.l,p:p.slice(0,i)});
-    if(active(ancestor.symmetry)||ancestor.array||core.hasTransform(ancestor.transform)){p=p.slice(0,i);break;}
+    if(active(ancestor.symmetry)||hasArray(ancestor)||core.hasTransform(ancestor.transform)){p=p.slice(0,i);break;}
   }
   const target={l:selection.l,p},node=nodeAt(glyph,target);
   const linkedAncestor=formsIn(glyph).some(f=>f.l===target.l && f.node.component && f.p.length<=p.length && f.p.every((v,i)=>p[i]===v));

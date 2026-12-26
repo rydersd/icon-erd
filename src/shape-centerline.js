@@ -15,7 +15,7 @@ export function centerlineSource(glyph,selection,core) {
   for(const ancestor of ancestors.reverse()) {
     let transform=structuredClone(ancestor.transform);
     if(transform&&!transform.origin){const geometry=core.evalNode({...ancestor,transform:undefined,array:undefined}),items=[...(geometry.closed?[geometry.closed]:[]),...geometry.open];const b=items.reduce((bounds,item)=>bounds?bounds.unite(item.bounds):item.bounds.clone(),null);if(b)transform.origin=[b.center.x,b.center.y];for(const item of items)item.remove();}
-    node={op:'union',children:[node],transform,symmetry:structuredClone(ancestor.symmetry),symmetryStage:ancestor.symmetryStage,array:structuredClone(ancestor.array),deform:structuredClone(ancestor.deform),hidden:ancestor.hidden};
+    node={op:'union',children:[node],transform,symmetry:structuredClone(ancestor.symmetry),symmetryStage:ancestor.symmetryStage,array:structuredClone(ancestor.array),pulses:structuredClone(ancestor.pulses),deform:structuredClone(ancestor.deform),hidden:ancestor.hidden};
   }
   return {...structuredClone(glyph),name,layers:[{...structuredClone(layer),node}]};
 }
