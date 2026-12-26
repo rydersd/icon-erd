@@ -82,3 +82,8 @@ test('a layer has the same Pulses in every keyframe, and nothing else of the oth
   assert.equal(samePulses(next), next, 'nothing to do the second time'); for (const p of [.1, .4, .8]) assert.equal(pulsesAt(inbetween(next, p), p).layers.length, 5);
   const without = structuredClone(next); delete without.layers[0].node.children[0].pulses; assert.ok(keyframes(samePulses(without)).list.every(({ drawing }) => !hasPulses(drawing))); const still = icon(dash()); assert.equal(samePulses(still), still);
 });
+test('keyframes match shapes by name before place, also after a rename or another kind of shape, and share a drawing', () => {
+  const two = names => { const glyph = icon(dash({ name: names[0] })); glyph.layers[0].node.children.push(dash({ name: names[1], pts: [{ x: 4, y: 15 }, { x: 5, y: 17 }] })); return glyph; }, kids = glyph => glyph.layers[0].node.children, with2 = change => { const glyph = addFrame(addFrame(setAnimated(two(['A', 'B']), true))); change(kids(glyph)); return samePulses(glyph); }, stored = glyph => keyframes(glyph).list.map(({ drawing }) => kids(drawing).map(node => `${node.name}${node.pulses ? '+' : ''}`).join());
+  assert.deepEqual(stored(with2(all => { all.reverse(); all[0].pulses = PULSES; })), ['A,B+', 'A,B+', 'B+,A']); const renamed = with2(all => { all[0].name = 'Air'; all[0].pulses = PULSES; }); assert.deepEqual(stored(renamed), ['A+,B', 'A+,B', 'Air+,B']); assert.equal(new Set(renamed.animation.frames.slice(0, 2)).size, 1, 'one new drawing for both');
+  kids(renamed)[0] = { shape: 'rect', name: 'Air', x: 4, y: 11, w: 2, h: 2 }; assert.deepEqual(stored(samePulses(renamed)), ['A,B', 'A,B', 'Air,B']);
+});

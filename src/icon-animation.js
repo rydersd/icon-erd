@@ -49,21 +49,22 @@ export function moveFrame(glyph, from, to) {
 }
 export const setTiming = (glyph, { seconds = glyph.animation.seconds, repeat = glyph.animation.repeat, ease = glyph.animation.ease }) => ({ ...glyph, animation: { ...glyph.animation, seconds: within(seconds), repeat, ease } });
 
-/** the shapes that are in both of two drawings of a layer; where one has more than the other, only those with a name of their own count */
+/** the shapes that are in both of two drawings of a layer: by name, and by place where neither has the name of the other */
 function pairs(a, b) {
-  if (!a || !b || (a.shape || 'group') !== (b.shape || 'group')) return []; const from = a.children || [], to = b.children || [], only = (all, { name }) => name && all.filter(node => node.name === name).length === 1;
-  return [[a, b], ...from.flatMap((node, i) => pairs(node, from.length === to.length ? to[i] : only(from, node) && only(to, node) && to.find(other => other.name === node.name)))];
+  if (!a || !b) return []; const from = a.children || [], to = b.children || [], named = (all, { name }) => name ? all.filter(node => node.name === name) : [];
+  const partner = (node, i) => { const there = named(to, node); if (there.length === 1 && named(from, node).length === 1) return there[0]; return from.length === to.length && (node.name === to[i].name || !there.length && !named(from, to[i]).length) ? to[i] : null; };
+  return [[a, b], ...from.flatMap((node, i) => pairs(node, partner(node, i)))];
 }
 /** Pulses run through the whole loop, so a layer has those of the drawing on the canvas in every keyframe; the same glyph when it has them already */
 export function samePulses(glyph) {
   const { animation } = glyph; if (!(animation?.frames.length > 1)) return glyph;
-  const frames = animation.frames.map((id, index) => {
-    const drawing = index === animation.at ? null : drawingById(id); if (!drawing) return id; let copy = null;
+  const made = new Map(), frames = animation.frames.map((id, index) => {
+    const drawing = index === animation.at ? null : drawingById(id); if (!drawing) return id; if (made.has(id)) return made.get(id); let copy = null;
     for (const layer of glyph.layers) {
       const at = drawing.layers.findIndex(other => other.id === layer.id); if (at < 0 || pairs(layer.node, drawing.layers[at].node).every(([node, other]) => same(node.pulses, other.pulses))) continue;
       copy ||= clone(drawing); for (const [node, own] of pairs(layer.node, copy.layers[at].node)) if (node.pulses) own.pulses = clone(node.pulses); else delete own.pulses;
     }
-    return copy ? keep(copy) : id;
+    made.set(id, copy ? keep(copy) : id); return made.get(id);
   });
   return frames.every((id, index) => id === animation.frames[index]) ? glyph : { ...glyph, animation: { ...animation, frames } };
 }
