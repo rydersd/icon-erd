@@ -22,7 +22,7 @@ test('every pair of line and fill can be set, in either order, and reads back', 
     assert.deepEqual([parts.line, parts.fill], [line, fill], note); assert.equal(l.paint, !fill ? 'stroke' : !line ? 'fill' : 'both', note); normalizeGlyph(icon(l));
   } }
 });
-test('an accent area behind a normal line is drawn in two colors', () => { assert.deepEqual(paints(svg(set({}, ['fill', ACCENT]))), { fill: '#ff7900', stroke: '#000', faint: null }); assert.deepEqual(paints(svg(set({ paint: 'both' }, ['line', ACCENT]))), { fill: '#000', stroke: '#ff7900', faint: null }); });
+test('an accent area behind a normal line is drawn in two colors', () => { const AUTO = paints(svg(layer({ paint: 'stroke' }))).stroke; assert.deepEqual(paints(svg(set({}, ['fill', ACCENT]))), { fill: '#ff7900', stroke: AUTO, faint: null }); assert.deepEqual(paints(svg(set({ paint: 'both' }, ['line', ACCENT]))), { fill: AUTO, stroke: '#ff7900', faint: null }); });
 test('a solid keeps one color until its line gets a color of its own', () => {
   const l = set({ paint: 'both' }, ['fill', ACCENT]); assert.deepEqual([colorParts(l).line, colorParts(l).fill], [ACCENT, ACCENT]); setColorPart(l, 'line', AUTO); assert.deepEqual([colorParts(l).line, colorParts(l).fill, colorParts(l).linked], [AUTO, ACCENT, false]); setColorPart(l, 'fill', HEAT); assert.deepEqual([colorParts(l).line, colorParts(l).fill], [AUTO, HEAT]);
 });

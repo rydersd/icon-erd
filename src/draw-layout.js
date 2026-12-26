@@ -127,34 +127,54 @@ export function createDrawLayout({ root, S, listen, api }) {
   const iconWay = way => { const now = S.glyph.symmetry?.mirror || ''; return now === 'xy' ? way === 'x' ? 'y' : 'x' : now === way ? null : way; };
   const reach = createSlider(options.querySelector('[data-slider="mirrorSnap"]'), { listen, step: .05, change: value => { api.setMirrorReach(value); syncMirror(); } });
   const weight = createSlider($('drawSelection').querySelector('[data-slider="weight"]'), { listen, step: .25, change: api.thickness, settle: api.thicknessSet });
-  const colorStrip = $('drawColors'), colorChoices = colorStrip.querySelector('[data-colors]'), colorInput = colorStrip.querySelector('input[type="color"]');
+  const colorStrip = $('drawColors'), colorChoices = colorStrip.querySelector('[data-colors]'), colorInput = colorStrip.querySelector('input[type="color"]'); let colorPart = 'line', colorSelection = '';
   const colorInputValue = value => /^#[0-9a-f]{6}$/i.test(value) ? value : /^#[0-9a-f]{3}$/i.test(value) ? `#${[...value.slice(1)].map(part => part + part).join('')}` : '#000000';
+  const sameChoice = (a, b) => !!a === !!b && (!a || a.token === b.token && a.color === b.color);
+  const colorLabel = (choice, state, names) => state.mixed ? 'Mixed' : state.none ? 'None' : choice?.token ? names[choice.token] || choice.token : choice?.color ? 'Custom' : 'Automatic';
   function syncColors() {
     const state = api.color(); if (!state) colorOpen = false;
     colorStrip.hidden = !colorOpen; button('color').setAttribute('aria-expanded', String(colorOpen));
     if (!state) return;
-    const { colors, names } = api.colors(), label = state.mixed ? 'Mixed' : state.token ? state.names[state.token] || names[state.token] || state.token : state.color ? 'Custom' : 'Automatic', swatch = button('color').querySelector('i');
-    $('drawColorName').textContent = label; swatch.style.background = state.mixed || !state.color ? 'currentColor' : state.color;
+    const { colors, names, accent } = api.colors(), line = state.line, fill = state.fill, key = api.selectionKey();
+    if (colorSelection !== key) { colorSelection = key; colorPart = !fill.none && !fill.mixed ? 'fill' : 'line'; }
+    if (colorPart === 'fill' && !state.fillPossible) colorPart = 'line';
+    const chosen = state[colorPart], label = line.mixed || fill.mixed ? 'Mixed' : !fill.none && !sameChoice(line, fill) ? '2 colors' : colorLabel(fill.none ? line : fill, fill.none ? line : fill, names), swatch = button('color').querySelector('i');
+    $('drawColorName').textContent = label; swatch.style.background = 'currentColor';
+    const [lineChip, fillChip] = swatch.querySelectorAll('b'), lineColor = line.color || 'currentColor', fillColor = fill.color || 'currentColor';
+    lineChip.style.background = lineColor; fillChip.style.background = fillColor; swatch.style.setProperty('--line-color', lineColor); swatch.toggleAttribute('data-two', label === '2 colors');
     if (!colorOpen) return;
-    const entries = Object.entries(colors), of = JSON.stringify([colors, names]);
+    for (const part of colorStrip.querySelectorAll('[data-color-part]')) {
+      const value = part.dataset.colorPart, chosenState = state[value], label = colorLabel(chosenState, chosenState, names);
+      part.setAttribute('aria-checked', String(value === colorPart)); part.setAttribute('aria-label', `${value === 'line' ? 'Line' : 'Fill'}, ${label}`); part.disabled = value === 'fill' && !state.fillPossible;
+      part.querySelector('i').style.background = chosenState?.color || 'currentColor';
+    }
+    const entries = [[accent.token, accent.color], ...Object.entries(colors).filter(([token]) => token !== accent.token)], of = JSON.stringify([entries, names]);
     // The buttons are made again only for other tokens, so that a choice keeps the focus and the place in the list.
     if (colorChoices.dataset.of !== of) {
       colorChoices.dataset.of = of;
       colorChoices.replaceChildren(...entries.map(([token, color]) => {
-        const choice = document.createElement('button'); choice.type = 'button'; choice.dataset.colorToken = token; choice.textContent = choice.title = names[token]; choice.setAttribute('aria-label', names[token]); choice.style.background = color; return choice;
+        const name = token === accent.token ? 'Accent' : names[token] || token, choice = document.createElement('button'); choice.type = 'button'; choice.dataset.colorToken = token; choice.textContent = choice.title = name; choice.setAttribute('aria-label', name); choice.style.background = color; return choice;
       }));
     }
-    for (const choice of colorChoices.children) choice.setAttribute('aria-pressed', String(!state.mixed && state.token === choice.dataset.colorToken));
-    const automatic = colorStrip.querySelector('[data-color="automatic"]'); automatic.setAttribute('aria-pressed', String(!state.mixed && !state.token && !state.color));
-    colorInput.value = colorInputValue(state.color);
+    for (const choice of colorChoices.children) choice.setAttribute('aria-pressed', String(!chosen.mixed && !chosen.none && chosen.token === choice.dataset.colorToken));
+    const automatic = colorStrip.querySelector('[data-color="automatic"]');
+    automatic.setAttribute('aria-pressed', String(!chosen.mixed && !chosen.none && !chosen.token && !chosen.color));
+    colorInput.value = colorInputValue(chosen.color);
+    const none = colorStrip.querySelector('[data-color="none"]'); none.hidden = colorPart === 'line' ? fill.none : line.none; none.setAttribute('aria-pressed', String(chosen.none));
     const note = $('drawColorNote');
-    if (entries.length) note.replaceChildren();
+    if (Object.keys(colors).length) note.replaceChildren();
     else { const link = document.createElement('button'); link.type = 'button'; link.dataset.draw = 'linkColors'; link.textContent = 'Link tokens file'; note.replaceChildren('No color tokens. ', link); }
   }
-  listen(colorChoices, 'click', event => { const choice = event.target.closest('[data-color-token]'); if (!choice) return; const { colors } = api.colors(), token = choice.dataset.colorToken; api.setColor({ color: colors[token], token }); });
-  listen(colorStrip.querySelector('[data-color="automatic"]'), 'click', () => api.setColor({}));
-  listen(colorInput, 'input', () => api.setColor({ color: colorInput.value }, true));
+  listen(colorChoices, 'click', event => { const choice = event.target.closest('[data-color-token]'); if (!choice) return; const { colors, accent } = api.colors(), token = choice.dataset.colorToken; api.setColor({ color: colors[token] || accent.color, token }, colorPart); });
+  listen(colorStrip.querySelector('[data-color="automatic"]'), 'click', () => api.setColor({}, colorPart));
+  listen(colorStrip.querySelector('[data-color="none"]'), 'click', () => api.setColor(null, colorPart));
+  listen(colorInput, 'input', () => api.setColor({ color: colorInput.value }, colorPart, true));
   listen(colorInput, 'change', () => api.colorSet());
+  for (const part of colorStrip.querySelectorAll('[data-color-part]')) listen(part, 'click', () => { if (!part.disabled) { colorPart = part.dataset.colorPart; syncColors(); } });
+  listen(colorStrip.querySelector('[role="radiogroup"]'), 'keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault(); const parts = [...colorStrip.querySelectorAll('[data-color-part]:not(:disabled)')], at = parts.findIndex(part => part.dataset.colorPart === colorPart), next = parts[(at + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1) + parts.length) % parts.length]; colorPart = next.dataset.colorPart; next.focus(); syncColors();
+  });
   listen($('drawColorNote'), 'click', event => { if (event.target.closest('[data-draw="linkColors"]')) $('tokensFile').click(); });
   const some = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
   function syncMirror() {
@@ -220,7 +240,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; if (!api.array()?.array || api.array()?.array?.kind === 'mirror') api.startArray(); else if (api.array().array.off) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     pulses: () => { if (pulsesOpen) { closePulses(); return; } closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = alignOpen = false; const state = api.pulses(); if (!state?.pulses || state.pulses.off || !state.animated || state.line && !state.pulses.along) api.setPulses({}); else api.arrayView(); syncArray(); }, pulsesOff: () => { closePulses(); api.setPulses(null); }, pulsesDone: () => closePulses(), pulsesPlay: () => { api.pulsePlay(); syncPulses(); },
-    color: () => { colorOpen = !colorOpen; if (colorOpen) { arrayOpen = mirrorOpen = alignOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, colorDone: () => { colorOpen = false; syncArray(); api.arrayView(); },
+    color: () => { colorOpen = !colorOpen; if (colorOpen) { colorSelection = ''; arrayOpen = mirrorOpen = alignOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, colorDone: () => { colorOpen = false; syncArray(); api.arrayView(); },
     delete: api.remove, align: () => { alignOpen = !alignOpen; if (alignOpen) { arrayOpen = mirrorOpen = colorOpen = pulsesOpen = false; closeCorners(); } syncArray(); api.arrayView(); }, alignDone: () => { alignOpen = false; syncArray(); api.arrayView(); },
     previews: () => { const hide = !$('drawPreviews').hasAttribute('data-closed'); $('drawPreviews').toggleAttribute('data-closed', hide); button('previews').setAttribute('aria-expanded', String(!hide)); button('previews').setAttribute('aria-label', hide ? 'Show previews' : 'Hide previews'); },
   };
@@ -282,7 +302,10 @@ export function createDrawLayout({ root, S, listen, api }) {
       // Filled artwork has no line. The slider keeps the pointer while it is dragged.
       $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 4, limit: 8 });
     },
-    previews() { const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles; },
+    previews() {
+      const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles;
+      const mono = $('drawMono'); mono.hidden = !api.monochrome(); if (!mono.hidden) mono.innerHTML = `<small>One color</small>${PREVIEW_SIZES.map(size => `<span>${api.preview(size, true)}</span>`).join('')}`;
+    },
     /** the selection or the shapes changed */
     layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('flatten').hidden = !api.canFlatten(); button('flatten').title = api.flattenTitle();
       const { own, exceptions } = api.rounding.state(), corner = button('corner'), name = own?.corner ? 'Corner rounding' : 'Line end'; corner.hidden = !own?.corner && !own?.end; corner.setAttribute('aria-expanded', String(corners.open === 'own')); corner.querySelector('span').textContent = name; corner.toggleAttribute('data-own', !!(own?.corner?.own || own?.end?.own));

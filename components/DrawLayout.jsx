@@ -115,7 +115,7 @@ export function DrawLayout() {
     <div className="draw-dock">
       <div className="draw-previews" id="drawPreviews">
         <button type="button" data-draw="previews" aria-label="Hide previews" aria-expanded="true"><span>Real size</span><Icon name="previews" /></button>
-        <div className="draw-sizes light" id="drawLight" /><div className="draw-sizes dark" id="drawDark" />
+        <div className="draw-sizes light" id="drawLight" /><div className="draw-sizes dark" id="drawDark" /><div className="draw-sizes dark" id="drawMono" hidden />
       </div>
       <div className="draw-selection" id="drawSelection" role="group" aria-label="Selection" hidden>
         <button type="button" data-draw="delete"><Icon name="delete" /><span>Delete</span></button>
@@ -126,7 +126,7 @@ export function DrawLayout() {
         </div>
         <button type="button" data-draw="align" aria-expanded="false" aria-controls="drawAlign"><Icon name="align" /><span>Align</span></button>
         <Slider name="weight" label="Thickness" />
-        <button type="button" data-draw="color" aria-expanded="false" aria-controls="drawColors"><i aria-hidden="true" /><span id="drawColorName" /></button>
+        <button type="button" data-draw="color" aria-expanded="false" aria-controls="drawColors"><i aria-hidden="true"><b /><b /></i><span id="drawColorName" /></button>
         <button type="button" data-draw="pulses" aria-expanded="false" aria-controls="drawPulses" aria-pressed="false">Pulses</button>
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
         <button type="button" data-draw="group" hidden>Group</button>
@@ -178,9 +178,14 @@ export function DrawLayout() {
       <button type="button" data-draw="alignDone">Done</button>
     </div>
     <div className="draw-array" id="drawColors" role="group" aria-label="Color options" hidden>
+      <div className="draw-kinds draw-color-parts" role="radiogroup" aria-label="Part">
+        <button type="button" role="radio" data-color-part="line" aria-checked="false"><i aria-hidden="true" />Line</button>
+        <button type="button" role="radio" data-color-part="fill" aria-checked="false"><i aria-hidden="true" />Fill</button>
+      </div>
       <button type="button" data-color="automatic" aria-pressed="false">Automatic</button>
       <div data-colors />
       <label className="draw-color-custom"><input type="color" aria-label="Custom" />Custom</label>
+      <button type="button" data-color="none" aria-pressed="false" hidden>None</button>
       <span id="drawColorNote" aria-live="polite" />
       <span className="spacer" />
       <button type="button" data-draw="colorDone">Done</button>

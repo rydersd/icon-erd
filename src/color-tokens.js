@@ -63,7 +63,7 @@ export const tokenPaint = (token, hex) => `var(${cssTokenName(token)}, ${hex})`;
 /** every place an icon keeps a color: [owner, color key, token key] */
 function* paints(glyph) {
   function* styled(style) {
-    yield [style, 'color', 'colorToken']; yield [style, 'fillColor', 'fillToken'];
+    yield [style, 'color', 'colorToken']; yield [style, 'fillColor', 'fillToken']; yield [style, 'strokeColor', 'strokeToken'];
     for (const stop of style.fillGradient?.stops || []) yield [stop, 'color', 'token'];
   }
   function* nodes(node) { if (node?.ownStyle) yield* styled(node.ownStyle); for (const child of node?.children || []) yield* nodes(child); }
@@ -81,7 +81,7 @@ export function applyTokenColors(glyph, colors) {
 
 /** the color a layer is seen in, with its token, for a shape that is made from it: a fill can have a color of its own */
 export function shownColor(layer) {
-  const [color, token] = layer.paint === 'fill' && layer.fillColor ? [layer.fillColor, layer.fillToken] : [layer.color, layer.colorToken];
+  const [color, token] = layer.paint === 'fill' && layer.fillColor ? [layer.fillColor, layer.fillToken] : [layer.paint === 'stroke' && layer.strokeColor ? layer.strokeColor : layer.color, layer.paint === 'stroke' && layer.strokeToken ? layer.strokeToken : layer.colorToken];
   return { ...(color ? { color } : {}), ...(token ? { colorToken: token } : {}) };
 }
 

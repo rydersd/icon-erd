@@ -927,7 +927,7 @@ export function createGlyphCore(paper) {
       for (const cap in byCap) parts.push({ d: byCap[cap].join(''), cap });
       for (const key of ['joins', 'ends']) if (r[key]?.length) for (const part of parts) part[key] = r[key];
       const raw = {
-        strokeWidth: layer.strokeWidth, strokeCap:layer.strokeCap,strokeJoin:layer.strokeJoin,rounding:layer.rounding,endRounding:layer.endRounding, id: layer.id, name: layer.name, role: layer.role || 'primary', paint: layer.paint || 'stroke', color: layer.color || null, fillColor:layer.fillColor || null,strokeColor:layer.strokeColor || null,colorToken:layer.colorToken || null,fillToken:layer.fillToken || null,fillGradient:layer.fillGradient || null,
+        strokeWidth: layer.strokeWidth, strokeCap:layer.strokeCap,strokeJoin:layer.strokeJoin,rounding:layer.rounding,endRounding:layer.endRounding, id: layer.id, name: layer.name, role: layer.role || 'primary', paint: layer.paint || 'stroke', color: layer.color || null, fillColor:layer.fillColor || null,strokeColor:layer.strokeColor || null,colorToken:layer.colorToken || null,fillToken:layer.fillToken || null,strokeToken:layer.strokeToken || null,fillGradient:layer.fillGradient || null,
         opacity: layer.opacity == null ? 1 : layer.opacity, visible: layer.visible !== false,
         d: parts.map(p => p.d).join(''), parts, error: r.error || null,
       };
@@ -1018,6 +1018,7 @@ export function createGlyphCore(paper) {
         const a = [`d="${part.d}"`];
         a.push(`fill="${fill ? esc(part.fusion ? paint.stroke : paint.fill) : 'none'}"`);
         if (fill) a.push('fill-rule="nonzero"');
+        if (fill && L.paint === 'both' && (opts.mono || glyph.output?.profile === 'menu-bar' || glyph.output?.colorMode === 'single') && (L.fillColor !== L.strokeColor || L.fillToken !== L.strokeToken)) a.push('fill-opacity="0.35"');
         if (stroke) {
           a.push(`stroke="${esc(paint.stroke)}"`);
           const style = strokeStyle(styled, opts, part);

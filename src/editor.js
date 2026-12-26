@@ -50,6 +50,7 @@ import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
 import { applyTokenColors, colorTokenNames, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
+import { colorParts, setColorPart } from './layer-colors.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
 import { clearOwn, cornerLook, cutBack, endLook, exceptionsOf, iconCorner, iconEnds, joinOf, setIconCorner, setIconEnds, setOwn } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
@@ -297,9 +298,11 @@ function commit(peerHistory = [], libraryBefore) {
   publish(peerHistory, libraryBefore);
   if (gesture) gesture.start = gestureState();
 }
-/** the colors of the linked tokens file */
-const libraryColors = () => colorTokens(S.libraryProperties?.source?.document);
-const tokenColored = glyph => applyTokenColors(glyph, libraryColors().colors);
+/** The host's colors are a palette only; linked library tokens remain the source of artwork updates. */
+let appColors = { colors: {}, skipped: 0 };
+const linkedColors = () => colorTokens(S.libraryProperties?.source?.document);
+const libraryColors = () => S.libraryProperties?.source ? linkedColors() : appColors;
+const tokenColored = glyph => applyTokenColors(glyph, linkedColors().colors);
 function publish(peerHistory, libraryBefore) {
   S.glyph = samePulses(S.glyph);
   if (penDraft) penDraft.turned = false;
@@ -3953,7 +3956,7 @@ function renderInspector() {
 
 // ---------- previews ----------
 const SIZES = [12, 16, 20, 24, 32, 48];
-function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved) {
+function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved, mono=false) {
   const designspace=S.libraryProperties?.designspace,profile=S.libraryProperties?.output?.profile;
   const evaluated=designspace?atSize(glyph,designspace,pointSize(profile,size)):glyph;
   const previewResolved=evaluated===glyph?resolved:core.resolve(evaluated,S.rt),W=designspace?strokeWeight(evaluated):S.rt.weight;
@@ -3962,14 +3965,16 @@ function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved) {
     if (!L.visible || !L.d) continue;
     const styled=layerStyleGlyph(evaluated,L);
     const col = L.color || core.ROLE_VARS[L.role] || 'currentColor';
-    const colors=paintColors(L,evaluated,{colors:core.ROLE_VARS,fallback:col});
-    const gradient=gradientSVG(L,evaluated,`preview-${evaluated.name}-${size}-${extraClass}-${layerIndex}`);if(gradient){defs.push(gradient.defs);colors.fill=gradient.fill;}
+    const colors=paintColors(L,evaluated,{colors:core.ROLE_VARS,fallback:col,mono});
+    if (mono) colors.fill = colors.stroke = 'var(--tile-dark-fg)';
+    const gradient=gradientSVG(L,evaluated,`preview-${evaluated.name}-${size}-${extraClass}-${layerIndex}`,mono);if(gradient){defs.push(gradient.defs);colors.fill=gradient.fill;}
     for (const part of L.parts) {
       let d = part.d, w = L.strokeWidth ?? W;
       if (S.rt.hint && size <= 20) { const h = core.hintD(d, size, w, part.fusion?'fill':L.paint); d = h.d; w = h.weight; }
       const stroke = !part.fusion && L.paint !== 'fill', fill = !!part.fusion || L.paint !== 'stroke';
       const style = core.strokeStyle(styled, S.rt, part);
-      parts.push(`<path d="${d}" fill="${fill ? (part.fusion ? colors.stroke : colors.fill) : 'none'}"${stroke ? ` stroke="${colors.stroke}" style="stroke-width:${S.rt.hint && size <= 20 || L.strokeWidth!=null || designspace ? w : 'var(--icon-stroke-width)'};stroke-linecap:${style.runtimeCap};stroke-linejoin:${style.runtimeJoin}"` : ''}${L.opacity !== 1 ? ` opacity="${L.opacity}"` : ''}/>`);
+      const faint = fill && L.paint === 'both' && mono && (L.fillColor !== L.strokeColor || L.fillToken !== L.strokeToken) ? ' fill-opacity="0.35"' : '';
+      parts.push(`<path d="${d}" fill="${fill ? (part.fusion ? colors.stroke : colors.fill) : 'none'}"${faint}${stroke ? ` stroke="${colors.stroke}" style="stroke-width:${S.rt.hint && size <= 20 || L.strokeWidth!=null || designspace ? w : 'var(--icon-stroke-width)'};stroke-linecap:${style.runtimeCap};stroke-linejoin:${style.runtimeJoin}"` : ''}${L.opacity !== 1 ? ` opacity="${L.opacity}"` : ''}/>`);
       if (stroke) parts.push(core.strokeTipsSVG(styled, d, { mode: S.rt.hint && size <= 20 ? 'baked' : 'runtime', weight: w, fixedWidth:L.strokeWidth!=null || !!designspace, color: colors.stroke, opacity: L.opacity, layerIndex, part }));
     }
   }
@@ -5130,7 +5135,9 @@ function toggleSolid() {
     const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
     // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
     for (const own of ownLayers(S.glyph, layer, chosen, core.rawBounds)) {
-      if (solid) { own.paint = 'stroke'; if (paint === 'fill') own.solidPaint = 'fill'; } else { own.paint = own.solidPaint === 'fill' ? 'fill' : 'both'; delete own.solidPaint; }
+      const parts = colorParts(own);
+      if (solid) { setColorPart(own, 'line', parts.line || parts.fill); setColorPart(own, 'fill', null); if (paint === 'fill') own.solidPaint = 'fill'; }
+      else { setColorPart(own, 'fill', parts.line); if (own.solidPaint === 'fill') setColorPart(own, 'line', null); delete own.solidPaint; }
     }
     return true;
   });
@@ -5338,27 +5345,28 @@ function setThickness(weight, live) {
 /** the one color shown by the selected objects, or Mixed when they do not agree */
 function selectedColor() {
   if (!pickedLayer()) return null;
-  const values = [...targetObjects().keys()].map(layer => ({ token: layer.colorToken, color: layer.color }));
-  const first = values[0], mixed = values.some(value => value.token !== first.token || value.color !== first.color);
-  return { ...first, mixed, names: colorTokenNames([...Object.keys(libraryColors().colors), ...values.map(value => value.token).filter(Boolean)]) };
+  const targets = [...targetObjects().entries()];
+  const state = part => {
+    const values = targets.map(([layer, items]) => part === 'fill' && !items.some(item => encloses(layer, item)) ? null : colorParts(layer)[part]);
+    const first = values[0], mixed = values.some(value => JSON.stringify(value) !== JSON.stringify(first));
+    return { ...(first || {}), none: first === null, mixed };
+  };
+  const tokens = targets.flatMap(([layer]) => [colorParts(layer).line, colorParts(layer).fill]).filter(Boolean).map(value => value.token).filter(Boolean);
+  return { line: state('line'), fill: state('fill'), fillPossible: targets.some(([layer, items]) => items.some(item => encloses(layer, item))), names: colorTokenNames([...Object.keys(libraryColors().colors), ...tokens]) };
 }
 /** one color for the selected objects; live picker updates wait for its change event to make one undo step */
-function setColor(choice, live = false) {
+function setColor(choice, part = 'line', live = false) {
   changeObjects((layer, items) => {
-    const same = layer.colorToken === choice.token && layer.color === choice.color;
-    if (same) return false;
-    for (const own of ownLayers(S.glyph, layer, items, core.rawBounds)) {
-      if (choice.token) { own.colorToken = choice.token; own.color = choice.color; }
-      else if (choice.color) { delete own.colorToken; own.color = choice.color; }
-      else { delete own.colorToken; delete own.color; }
-    }
-    return true;
+    const chosen = part === 'fill' ? items.filter(item => encloses(layer, item)) : items;
+    if (!chosen.length) return false;
+    let changed = false; for (const own of ownLayers(S.glyph, layer, chosen, core.rawBounds)) if (setColorPart(own, part, choice)) changed = true;
+    return changed;
   }, live);
 }
 /** a new path is a line on top of the rest: the top layer takes it only if it is a plain outline; returns the id of a layer added for it */
 function drawInOutline() {
   const l = S.glyph.layers.findLastIndex(layer => layer.visible !== false), layer = S.glyph.layers[l];
-  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.color && !layer.colorToken && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
+  if (layer && layer.symmetry !== false && (layer.paint || 'stroke') === 'stroke' && layer.strokeWidth == null && !layer.color && !layer.colorToken && !layer.fillColor && !layer.fillToken && !layer.strokeColor && !layer.strokeToken && !layer.group && (!layer.node || listsItems(layer))) { pinOrigin(layer.node, core.rawBounds); S.sel = [{ l, p: null }]; return null; }
   addLayer(false); return S.glyph.layers.at(-1).id;
 }
 /** objects as selections; an object of a plain group brings the whole group */
@@ -5755,9 +5763,17 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   guides() { S.show.keylines = S.show.safe = !S.show.keylines; renderGrid(); syncToggles(); },
   fit: () => $('zoomFit').onclick(), grid() { renderGrid(); syncToggles(); },
   remove() { if (!(S.tool === 'direct' && deleteAnchor())) del(); }, thickness: setThickness, thicknessSet: () => { commit(); refresh(true); },
-  color: selectedColor, colors: () => ({ colors: libraryColors().colors, names: colorTokenNames(Object.keys(libraryColors().colors)) }), setColor, colorSet: () => { commit(); refresh(true); },
+  color: selectedColor, colors: () => {
+    const colors = libraryColors().colors, accentToken = Object.keys(colors).find(token => token === 'icon.accent') || Object.keys(colors).find(token => token.split('.').at(-1).toLowerCase() === 'accent');
+    return { colors, names: colorTokenNames(Object.keys(colors)), accent: accentToken ? { token: accentToken, color: colors[accentToken] } : { token: 'icon.accent', color: DEFAULT_OUTPUT.accentColor } };
+  }, setColor, colorSet: () => { commit(); refresh(true); },
   selection: () => pickedLayer() ? { weight: [...targetObjects().keys()].map(layerWeight).find(weight => weight != null) ?? null, icon: strokeWeight(S.glyph) } : null,
-  preview: size => previewSVG(size, 'draw'),
+  preview: (size, mono = false) => previewSVG(size, 'draw', S.glyph, S.resolved, mono),
+  monochrome: () => {
+    const colors = new Set();
+    for (const layer of S.glyph.layers) for (const part of [colorParts(layer).line, colorParts(layer).fill]) if (part) colors.add(part.token ? `token:${part.token}` : part.color || 'automatic');
+    return colors.size > 1;
+  },
 } });
 const resizeObserver = new ResizeObserver(() => { if (!S.glyph || disposed) return; renderGrid(); renderRulers(); renderSelection(); });
 resizeObserver.observe(cv);
@@ -5783,6 +5799,9 @@ window.__gw = { S, core, refresh, group, addShape, commit, setTool, setOrigin, g
 const ready = (async () => {
   await loadSaved();
   if (disposed) return;
+  if (globalThis.iconApp && !S.libraryProperties?.source) {
+    try { const response = await fetch('design-tokens.json'); if (response.ok) appColors = colorTokens(await response.json()); } catch {}
+  }
   try {
     for(const g of JSON.parse(localStorage.getItem('gw-open-pending-components') || '[]')) { const glyph=normalizeGlyph(g);if(deletedIcons.has(glyph.name))continue;const at=idx(glyph.name);if(at>=0){S.lib[at]=glyph;queueSave(glyph.name);} }
     const journal = localStorage.getItem('gw-open-pending-glyph');

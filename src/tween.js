@@ -96,6 +96,7 @@ function blend(a, b, t, key, parentA, parentB) {
   }
   if (key === 'colorToken' && (a !== b || hex(parentA?.color) !== hex(parentB?.color))) return undefined;
   if (key === 'fillToken' && (a !== b || hex(parentA?.fillColor) !== hex(parentB?.fillColor))) return undefined;
+  if (key === 'strokeToken' && (a !== b || hex(parentA?.strokeColor) !== hex(parentB?.strokeColor))) return undefined;
   if (a === undefined && b !== undefined && START[key]) a = START[key](b);
   if (b === undefined && a !== undefined && START[key]) b = START[key](a);
   if (typeof a === 'number' && typeof b === 'number') return WHOLE.has(key) ? Math.round(a + (b - a) * t) : a + (b - a) * t;
