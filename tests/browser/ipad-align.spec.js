@@ -36,6 +36,15 @@ test('edges align as wholes: each keeps its length and angle', async ({ page }) 
   await boot(page, [pen('p', [[4, 4], [6, 10]]), pen('q', [[10, 7], [14, 18]])]); await button(page, 'Edge').tap(); await tap(page, 5, 7); await tap(page, 12, 12.5); await button(page, 'Align').tap(); await button(page, 'Align top').tap();
   expect((await state(page)).nodes).toEqual([[[4, 4], [6, 10]], [[10, 4], [14, 15]]]); await button(page, 'Align left').tap(); expect((await state(page)).nodes).toEqual([[[4, 4], [6, 10]], [[4, 4], [8, 15]]]);
 });
+test('Keep together moves the selected anchors as one, to the icon, and they keep their places', async ({ page }) => {
+  await boot(page, [pen('p', [[4, 4], [9, 6], [15, 5], [20, 12]])]); await button(page, 'Anchor').tap(); await anchors(page, [[0, 0], [0, 1], [0, 2]]); await button(page, 'Align').tap(); await box(page, 'Keep together').check(); await expect(note(page)).toHaveText('Moves as one, to the icon.');
+  const { undo } = await state(page); await button(page, 'Align left').tap(); let now = await state(page); expect(now.nodes[0]).toEqual([[0, 4], [5, 6], [11, 5], [20, 12]]); expect(now.undo).toBe(undo + 1); await button(page, 'Align middle').tap(); expect((await state(page)).nodes[0]).toEqual([[0, 11], [5, 13], [11, 12], [20, 12]]);
+  await box(page, 'Distribute').check(); await expect(box(page, 'Keep together')).not.toBeChecked(); await box(page, 'Keep together').check(); await expect(box(page, 'Distribute')).not.toBeChecked(); await expect(button(page, 'Align left')).toBeEnabled();
+  await page.reload(); await page.waitForFunction(() => window.__gw?.ready); await pick(page, [0]); await button(page, 'Align').tap(); await expect(box(page, 'Keep together')).toBeChecked();
+});
+test('Keep together also moves objects and edges as one', async ({ page }) => {
+  await boot(page); await button(page, 'Object').tap(); await pick(page, [0, 1, 2]); await button(page, 'Align').tap(); await box(page, 'Keep together').check(); await button(page, 'Align center').tap(); expect((await state(page)).nodes).toEqual([[5, 4], [13, 10], [10, 18]]);
+});
 for (const [width, height] of [[1376, 1000], [1194, 750], [1032, 1300], [834, 1110]]) test(`the Align strip fits at ${width} wide`, async ({ page }) => {
   await page.setViewportSize({ width, height }); await boot(page); await button(page, 'Object').tap(); await pick(page, [0, 1]); await button(page, 'Align').tap(); await box(page, 'Distribute').check();
   const bad = await page.evaluate(() => { const el = document.querySelector('#drawAlign'), room = el.getBoundingClientRect(); return [...(el.scrollWidth > el.clientWidth + 1 ? ['strip'] : []), ...[...el.querySelectorAll('button, label, #drawAlignNote')].filter(b => { const r = b.getBoundingClientRect(); return r.right > room.right + .5 || r.left < room.left - .5 || b.tagName !== 'SPAN' && r.height < 43.9 || b.tagName === 'BUTTON' && r.width < 43.9; }).map(b => b.textContent || b.getAttribute('aria-label'))]; }); expect(bad).toEqual([]);

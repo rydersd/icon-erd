@@ -18,3 +18,8 @@ test('distribute spreads three or more evenly by that edge; the outermost stay',
   assert.deepEqual(alignMoves(THREE, 'left', { distribute: true }).map(m => m.dx), [0, 0, -1]); assert.deepEqual(alignMoves(THREE, 'middle', { distribute: true }).map(m => m.dy), [0, -.5, 0]);
   assert.deepEqual(alignMoves(THREE.slice(0, 2), 'left', { distribute: true }), null); const odd = [box(0, 0, 1, 1), box(3.4, 0, 4, 1), box(7.5, 0, 9, 1)]; assert.deepEqual(alignMoves(odd, 'left', { distribute: true, pixel: true }).map(m => m.dx), [0, .6, .5]);
 });
+test('kept together, things move as one to the frame and keep their places', () => {
+  assert.deepEqual(alignMoves(THREE, 'left', { together: true, frame: FRAME }), Array(3).fill({ dx: -4, dy: 0 })); assert.deepEqual(alignMoves(THREE, 'center', { together: true, frame: FRAME }), Array(3).fill({ dx: 1, dy: 0 }));
+  assert.deepEqual(alignMoves(THREE, 'bottom', { together: true, frame: FRAME }), Array(3).fill({ dx: 0, dy: 4 }));
+  const some = [box(4.3, 0, 8.3, 1), box(6.4, 2, 7, 3)]; assert.deepEqual(alignMoves(some, 'middle', { together: true, pixel: true, frame: box(0, 0, 24, 23) }).map(m => m.dy), [10.5, 10.5]);
+});
