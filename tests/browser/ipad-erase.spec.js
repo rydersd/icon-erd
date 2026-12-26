@@ -49,12 +49,12 @@ test('erasing in the mirrored half changes the real shape', async ({ page }) => 
   await boot(page, icon([pen('side', [[4, 4], [4, 20]])])); await button(page, 'Mirror').tap(); await button(page, 'Erase').tap(); await stroke(page, 'pen', [[18, 12], [22, 12]]); const now = await state(page); expect(now.nodes).toEqual([['side 1', 'side 2']]); expect(now.d[0].match(/M/g).length).toBe(4);
 });
 
-test('Array repeats the selection; the strip changes it, Off removes it', async ({ page }) => {
+test('Array repeats the selection; the strip changes it, Remove takes it away', async ({ page }) => {
   await boot(page, icon([DOT, BOX])); await button(page, 'Object').tap(); await tap(page, 5, 3.5); const before = await state(page); await button(page, 'Array').tap(); let now = await state(page); expect(now.arrays[0][0]).toMatchObject({ kind: 'row', count: 3, spacing: 4.5, angle: 0 }); expect(now.d[0].match(/M/g).length).toBe(3); expect(now.undo).toBe(before.undo + 1);
   await expect(page.locator('#gSel [data-copy]')).toHaveCount(2); await button(page, 'More: Count').tap(); await button(page, 'Less: Spacing').tap(); now = await state(page); expect(now.arrays[0][0]).toMatchObject({ count: 4, spacing: 4 }); await expect(page.locator('#draw-count')).toHaveText('4');
   await button(page, 'Grid').tap(); await expect(button(page, 'More: Rows')).toBeVisible(); expect((await state(page)).d[0].match(/M/g).length).toBe(8);
   await button(page, 'Around').tap(); await expect(button(page, 'More: Rows')).toBeHidden(); await expect(page.locator('#draw-sweep')).toHaveText('360°'); expect((await state(page)).d[0].match(/M/g).length).toBe(4);
-  await button(page, 'Done').tap(); await expect(page.locator('#drawArray')).toBeHidden(); expect((await state(page)).arrays[0][0].kind).toBe('around'); await button(page, 'Array').tap(); await expect(page.locator('#drawArray')).toBeVisible(); await button(page, 'Off').tap(); expect((await state(page)).d).toEqual(before.d); expect((await state(page)).arrays[0]).toEqual([null]);
+  await button(page, 'Done').tap(); await expect(page.locator('#drawArray')).toBeHidden(); expect((await state(page)).arrays[0][0].kind).toBe('around'); await button(page, 'Array').tap(); await expect(page.locator('#drawArray')).toBeVisible(); await button(page, 'Remove').tap(); expect((await state(page)).d).toEqual(before.d); expect((await state(page)).arrays[0]).toEqual([null]);
 });
 
 test('a copy is tapped and dragged like the original, and Erase on it changes them all', async ({ page }) => {
@@ -65,7 +65,7 @@ test('a copy is tapped and dragged like the original, and Erase on it changes th
 });
 
 test('the handle of a row sets spacing and direction in one step', async ({ page }) => {
-  await boot(page, icon([DOT, BOX])); await button(page, 'Object').tap(); await tap(page, 5, 3.5); await button(page, 'Array').tap(); const { undo } = await state(page); await expect(page.locator('[data-array-handle]')).toHaveCount(1); await stroke(page, 'touch', [[9.5, 5], [5, 11]]); const now = await state(page); expect(now.arrays[0][0]).toMatchObject({ spacing: 6, angle: 90 }); expect(now.undo).toBe(undo + 1); await expect(page.locator('#draw-angle')).toHaveText('90°');
+  await boot(page, icon([DOT, BOX])); await button(page, 'Object').tap(); await tap(page, 5, 3.5); await button(page, 'Array').tap(); const { undo } = await state(page); await expect(page.locator('[data-array-handle]')).toHaveCount(1); await stroke(page, 'touch', [[9.5, 5], [5, 11]]); const now = await state(page); expect(now.arrays[0][0]).toMatchObject({ spacing: 6, angle: 90 }); expect(now.undo).toBe(undo + 1); await expect(button(page, 'Vertical')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the strip closes when something else is selected, and undo keeps it in step', async ({ page }) => {
@@ -75,7 +75,7 @@ test('the strip closes when something else is selected, and undo keeps it in ste
 test('the rail and the strip fit in both orientations, every control at least 44 px, and the strip does not cover the canvas', async ({ page }) => {
   for (const viewport of [{ width: 1194, height: 750 }, { width: 834, height: 1110 }]) {
     await page.setViewportSize(viewport); await boot(page, icon([DOT, BOX])); await button(page, 'Object').tap(); await tap(page, 5, 3.5); await button(page, 'Array').tap();
-    for (const kind of ['Row', 'Grid', 'Around']) { await button(page, kind).tap(); expect(await page.locator(':is(#drawArray, .draw-rail, #drawSelection) button:visible').evaluateAll(all => all.filter(b => { const r = b.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9 || r.right > innerWidth + .1 || r.bottom > innerHeight || r.top < 52; }).map(b => b.textContent + b.getAttribute('aria-label')))).toEqual([]); expect(await page.locator('#drawArray').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true); }
+    for (const kind of ['Linear', 'Grid', 'Around']) { await button(page, kind).tap(); expect(await page.locator(':is(#drawArray, .draw-rail, #drawSelection) button:visible').evaluateAll(all => all.filter(b => { const r = b.getBoundingClientRect(); return r.width < 43.9 || r.height < 43.9 || r.right > innerWidth + .1 || r.bottom > innerHeight || r.top < 52; }).map(b => b.textContent + b.getAttribute('aria-label')))).toEqual([]); expect(await page.locator('#drawArray').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true); }
     const strip = await page.locator('#drawArray').boundingBox(), art = await page.locator('#canvas').boundingBox(); expect(art.y + art.height).toBeLessThanOrEqual(strip.y + 1);
   }
 });

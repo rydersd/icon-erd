@@ -34,7 +34,7 @@ const own = page => page.evaluate(() => window.__gw.S.glyph.layers.flatMap(layer
 test('Mirror with shapes selected mirrors only those, as a group; what is drawn later stays single', async ({ page }) => {
   await boot(page); await area(page).tap(); await stroke(page, [[2, 2.5], [6, 9]]); const before = await state(page); await button(page, 'Mirror').tap(); let now = await state(page); expect(now.sym?.mirror ?? null).toBe(null); expect((await own(page)).filter(Boolean)).toEqual(['x', 'x']); expect(now.undo).toBe(before.undo + 1); expect(now.subpaths).toBe(5); expect(now.groups.filter(Boolean)).toEqual(['Mirror']); expect(now.sel).toEqual(['a', 'b']);
   await expect(page.locator('#drawMirrorOf')).toHaveText('2 layers'); await button(page, 'Draw').tap(); await stroke(page, [[4, 14], [16, 14]]); now = await state(page); expect(now.subpaths).toBe(6); expect(now.names).toHaveLength(4);
-  await button(page, 'Layers').tap(); await expect(page.getByRole('group', { name: 'Mirror', exact: true }).filter({ has: page.locator('[data-layer]') })).toContainText('Mirrored');
+  await button(page, 'Layers').tap(); await expect(button(page, 'Modifiers of Mirror')).toContainText('Mirror');
 });
 test('with nothing selected Mirror is for the whole icon; with a shape selected for that shape, and another shape gets its own', async ({ page }) => {
   await boot(page); await button(page, 'Mirror').tap(); let now = await state(page); expect(now.sym.mirror).toBe('x'); expect(now.subpaths).toBe(6); await button(page, 'Mirror').tap();

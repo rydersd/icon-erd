@@ -77,3 +77,9 @@ test('a mirrored copy is an array of two; a detached copy of any array draws the
     const near = (a, b) => a.map((line, i) => line.split(/[ ,]/).every((v, k) => Math.abs(v - b[i].split(/[ ,]/)[k]) < .02)).every(Boolean); const before = lines(icon([node], {}, 'stroke')), after = lines(icon([{ ...node, array: undefined }, ...copies], {}, 'stroke')); assert.equal(after.length, before.length); assert.ok(near(before, after), JSON.stringify([array, transform, before, after])); assert.equal(copies[0].name, 'line copy'); assert.equal(copies[0].array, undefined);
   }
 });
+
+test('an Array that is off repeats nothing, keeps its settings, and is saved', () => {
+  const array = { kind: 'row', count: 3, spacing: 5, angle: 90 };
+  assert.equal(arrayMatrices(array).length, 3); assert.equal(arrayMatrices({ ...array, off: true }), null);
+  assert.doesNotThrow(() => validateArray({ ...array, off: true })); assert.throws(() => validateArray({ ...array, off: 'yes' }));
+});
