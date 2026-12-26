@@ -60,3 +60,18 @@ test('copied groups become groups of their own', () => {
 test('a line from a colored area is drawn in that color', () => {
   const [made] = layersFromOriginal({ layers: [{ id: 'a', name: 'Art', paint: 'fill', fillColor: '#ff0000', fillToken: 'icon.heat', node: bar(4, 11, 16, 1.6) }] }, newId).layers; assert.deepEqual([made.paint, made.color, made.colorToken, made.fillColor], ['stroke', '#ff0000', 'icon.heat', undefined]);
 });
+const boundsOf = layer => { const path = new paper.CompoundPath(layer.d); return ['x', 'y', 'width', 'height'].map(k => Math.round(path.bounds[k] * 100) / 100); }, bent = (x, y, more = {}) => ({ shape: 'pen', name: `p${x}`, closed: false, pts: [{ x, y }, { x: x + 5, y: y + 1 }, { x: x + 4, y: y + 7 }], ...more });
+const pasted = (copied, more) => boundsOf(core.resolve(pastedLayers(icon([layer('z', 'z', [bent(3, 20)])], more), copied, newId))[1]);
+test('a turned layer keeps its place in an icon with a mirror, also when it has a mirror itself', () => {
+  for (const own of [{}, { symmetry: { mirror: 'x', axis: { x: 14, y: 12, angle: 0 } } }]) for (const symmetry of [undefined, { mirror: 'x', rotate: 1 }]) {
+    const from = icon([{ id: 'a', name: 'a', paint: 'stroke', node: { op: 'union', name: 'g', transform: { rotate: 30 }, ...own, children: [bent(3, 3), bent(9, 5)] } }], symmetry ? { symmetry } : {}), was = boundsOf(core.resolve(from)[0]);
+    assert.deepEqual(pasted(copiedLayers(from)), was, 'plain icon'); assert.deepEqual(pasted(copiedLayers(from), { symmetry: { mirror: 'x', rotate: 1 } }), was, 'icon with a mirror');
+  }
+});
+test('a shape from a turned group with a mirror of its own is copied where it is seen', () => {
+  const group = children => icon([layer('a', 'a', [{ op: 'union', name: 'g', transform: { rotate: 30 }, symmetry: { mirror: 'x', axis: { x: 14, y: 12, angle: 0 } }, children }])]), from = group([bent(3, 3), bent(9, 5)]);
+  assert.deepEqual(pasted(copiedLayers(from, [{ l: 0, p: [0, 0] }, { l: 0, p: [0, 1] }])), boundsOf(core.resolve(from)[0]));
+});
+test('what a half that is mirrored cuts away stays away in the copy', () => {
+  const from = icon([layer('a', 'a', [bent(3, 3), bent(15, 15)])], { symmetry: { mirror: 'x', rotate: 1, half: true } }); assert.deepEqual(pasted(copiedLayers(from)), boundsOf(core.resolve(from)[0]));
+});

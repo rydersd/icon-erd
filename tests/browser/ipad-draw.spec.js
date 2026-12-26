@@ -216,8 +216,13 @@ test('zooming with two fingers offers a way back to the whole icon', async ({ pa
 
 test.describe('a Mac', () => {
   test.use({ viewport: { width: 1500, height: 1100 }, hasTouch: false });
-  test('keeps the full editor and gets no extra control', async ({ page }) => {
+  test('starts in the full editor and offers the draw layout, which is remembered', async ({ page }) => {
     await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready);
-    await expect(workbench(page)).not.toHaveAttribute('data-layout', 'draw'); await expect(page.locator('#drawLayoutBtn')).toBeHidden(); await expect(page.locator('.draw-rail')).toBeHidden();
+    await expect(workbench(page)).not.toHaveAttribute('data-layout', 'draw'); await expect(page.locator('.draw-rail')).toBeHidden(); await page.locator('#drawLayoutBtn').click(); await expect(workbench(page)).toHaveAttribute('data-layout', 'draw');
+    await page.reload(); await page.waitForFunction(() => window.__gw?.ready); await expect(workbench(page)).toHaveAttribute('data-layout', 'draw'); await page.getByRole('button', { name: 'All tools', exact: true }).click(); await expect(workbench(page)).not.toHaveAttribute('data-layout', 'draw');
+  });
+  test('the app starts in the draw layout until All tools is chosen', async ({ page }) => {
+    await page.addInitScript(() => { window.iconApp = { name: 'Spurious Icon', open: async () => [], save: async () => {} }; }); await page.goto('/'); await page.waitForFunction(() => window.__gw?.ready); await expect(workbench(page)).toHaveAttribute('data-layout', 'draw');
+    await page.getByRole('button', { name: 'All tools', exact: true }).click(); await page.reload(); await page.waitForFunction(() => window.__gw?.ready); await expect(workbench(page)).not.toHaveAttribute('data-layout', 'draw');
   });
 });

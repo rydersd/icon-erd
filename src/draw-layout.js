@@ -19,7 +19,7 @@ const TOOLS = { object: 'select', edge: 'edge', anchor: 'direct', draw: 'pen', e
 const STEPS = { count: { step: 1 }, rows: { of: ['grid'], step: 1 }, spacing: { of: ['row', 'grid'], step: SPACING_STEP }, sweep: { of: ['around'], step: ANGLE_STEP, unit: '°' } };
 const PULSE_STEPS = { pulseCount: { key: 'count', step: 1, unit: '' }, pulseRuns: { key: 'runs', step: 1, unit: '×' }, pulseGrow: { key: 'grow', step: .25, unit: '%' }, pulseLength: { key: 'length', step: .1, unit: '%' } };
 
-/** on by itself for a touch screen of iPad size, off once the full editor was chosen; `choice` is what was remembered */
+/** on by itself for a touch screen of iPad size and in the app, off once the full editor was chosen; `choice` is what was remembered */
 export const wantsDrawLayout = ({ fits, coarse, choice }) => fits && (choice ? choice === 'draw' : coarse);
 export const nextSnapStep = step => SNAP_STEPS[(SNAP_STEPS.indexOf(step) + 1) % SNAP_STEPS.length];
 /** snap marks as one dashed path: zero-length dashes with round caps are dots, so 9,409 dots cost 97 lines */
@@ -34,7 +34,7 @@ const store = (key, value) => { try { localStorage.setItem(key, value); } catch 
 
 export function createDrawLayout({ root, S, listen, api }) {
   const $ = id => root.querySelector(`#${id}`), button = action => root.querySelector(`[data-draw="${action}"]`);
-  const fits = matchMedia('(min-width: 700px) and (min-height: 600px)'), coarse = matchMedia('(pointer: coarse)'), touch = matchMedia('(any-pointer: coarse)');
+  const fits = matchMedia('(min-width: 700px) and (min-height: 600px)'), coarse = matchMedia('(pointer: coarse)');
   const saved = stored('gw-draw-snap', {}), known = kept => ({ step: [...SNAP_STEPS, TENTH].includes(kept?.step) ? kept.step : 1, on: kept?.on !== false }), snap = { ...known(saved), before: known(saved?.before) };
   const lines = { on: stored('gw-draw-lines', true) !== false };
   const SHAPES = ['pen', 'rect', 'triangle', 'ellipse'], shapeName = shape => ({ pen: 'Pencil', rect: 'Rectangle', triangle: 'Triangle', ellipse: 'Oval' })[shape];
@@ -45,8 +45,8 @@ export function createDrawLayout({ root, S, listen, api }) {
 
   /** follows the screen and the remembered choice; the editor calls it once before the first icon loads */
   function update() {
-    const next = wantsDrawLayout({ fits: fits.matches, coarse: coarse.matches, choice }) && !api.busy();
-    $('drawLayoutBtn').hidden = next || !touch.matches || !fits.matches;
+    const next = wantsDrawLayout({ fits: fits.matches, coarse: coarse.matches || !!globalThis.iconApp?.name, choice }) && !api.busy();
+    $('drawLayoutBtn').hidden = next || !fits.matches;
     if (next === on) return;
     on = next;
     if (on) { root.dataset.layout = 'draw'; fullSnap = S.snap; useSnap(); useLines(); } else { list.close(false); closeShapes(false); paste.close(); arrayOpen = mirrorOpen = colorOpen = pulsesOpen = false; strip.hidden = options.hidden = colorStrip.hidden = pulseStrip.hidden = true; corners.show(false); chip.hidden = true; root.removeAttribute('data-array'); root.removeAttribute('data-mirror-strip'); root.removeAttribute('data-corner-strip'); root.removeAttribute('data-color-strip'); delete root.dataset.layout; S.snap = fullSnap; }
@@ -275,7 +275,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   for (const action of ['undo', 'redo']) listen(button(action), 'animationend', () => button(action).removeAttribute('data-flash'));
 
   listen($('drawLayoutBtn'), 'click', () => choose('draw'));
-  for (const query of [fits, coarse, touch]) listen(query, 'change', update);
+  for (const query of [fits, coarse]) listen(query, 'change', update);
 
   const layout = {
     get on() { return on; }, get shape() { return currentShape(); }, get arrayOpen() { return on && arrayOpen; }, get pulsesOpen() { return on && pulsesOpen; }, get mirrorOpen() { return on && mirrorOpen; }, get cornersOpen() { return on && corners.open; }, array: syncArray, pulses: syncPulses, get pasting() { return paste.on; }, key: paste.key,

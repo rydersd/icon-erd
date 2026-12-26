@@ -40,3 +40,9 @@ test('in one color the area behind a line is lighter, and nothing else is', () =
 test('taking the fill or the line from a solid of one color leaves the other in that color', () => {
   for (const color of [{}, ACCENT]) for (const [part, paint] of [['fill', 'stroke'], ['line', 'fill']]) { const solid = layer({ paint: 'both', ...(color.color ? { color: color.color, colorToken: color.token } : {}) }); assert.equal(setColorPart(solid, part, null), true); assert.equal(solid.paint, paint); assert.deepEqual([solid.color, solid.colorToken], [color.color, color.token]); }
 });
+test('Outline and Solid lose no color and no gradient', async () => {
+  const { outlined, filled, twoColors } = await import('../src/layer-colors.js'), fillGradient = { type: 'linear', stops: [{ offset: 0, color: '#ff0000' }, { offset: 1, color: '#0000ff' }] };
+  for (const layer of [{ paint: 'fill', fillGradient }, { paint: 'fill', color: '#111111' }, { paint: 'both', color: '#111111', fillGradient }, { paint: 'both', strokeColor: '#ff0000', fillColor: '#0000ff' }, { paint: 'both', fillToken: 'icon.accent', fillColor: '#ff7900' }, { paint: 'both', color: '#111111' }]) { const now = structuredClone(layer); outlined(now); assert.equal(now.paint, 'stroke'); assert.equal(colorParts(now).fill, null); filled(now); assert.deepEqual(now, layer); }
+  const line = { paint: 'stroke', strokeColor: '#ff0000' }; filled(line); assert.deepEqual(colorParts(line).fill, { color: '#ff0000' });
+  assert.equal(twoColors({ paint: 'both', color: '#ff0000', fillColor: '#ff0000' }), false); assert.equal(twoColors({ paint: 'both', color: '#ff0000' }), false); assert.equal(twoColors({ paint: 'both', fillColor: '#ff0000' }), true); assert.equal(twoColors({ paint: 'fill', fillColor: '#ff0000' }), false);
+});

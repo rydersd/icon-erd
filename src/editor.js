@@ -50,7 +50,7 @@ import {variantSource,variantGlyphs,iconProblems} from './variant-export.js';
 import { mergeAnchorCorners } from './anchor-corner.js';
 import { anchorMarker } from './anchor-marker.js';
 import { applyTokenColors, colorTokenNames, colorTokens, COLOR_FIELDS, cssTokenName, missingColorTokens } from './color-tokens.js';
-import { colorParts, setColorPart } from './layer-colors.js';
+import { colorParts, filled, outlined, setColorPart, twoColors } from './layer-colors.js';
 import { roundableAnchor, sharpAnchors } from './anchor-rounding.js';
 import { clearOwn, cornerLook, cutBack, endLook, exceptionsOf, iconCorner, iconEnds, joinOf, setIconCorner, setIconEnds, setOwn } from './corner-treatment.js';
 import { pathEnclosedBy } from './selection-region.js';
@@ -4021,7 +4021,7 @@ function previewSVG(size, extraClass, glyph=S.glyph, resolved=S.resolved, mono=f
       if (S.rt.hint && size <= 20) { const h = core.hintD(d, size, w, part.fusion?'fill':L.paint); d = h.d; w = h.weight; }
       const stroke = !part.fusion && L.paint !== 'fill', fill = !!part.fusion || L.paint !== 'stroke';
       const style = core.strokeStyle(styled, S.rt, part);
-      const faint = fill && L.paint === 'both' && mono && (L.fillColor !== L.strokeColor || L.fillToken !== L.strokeToken) ? ' fill-opacity="0.35"' : '';
+      const faint = mono && fill && twoColors(L) ? ' fill-opacity="0.35"' : '';
       parts.push(`<path d="${d}" fill="${fill ? (part.fusion ? colors.stroke : colors.fill) : 'none'}"${faint}${stroke ? ` stroke="${colors.stroke}" style="stroke-width:${S.rt.hint && size <= 20 || L.strokeWidth!=null || designspace ? w : 'var(--icon-stroke-width)'};stroke-linecap:${style.runtimeCap};stroke-linejoin:${style.runtimeJoin}"` : ''}${L.opacity !== 1 ? ` opacity="${L.opacity}"` : ''}/>`);
       if (stroke) parts.push(core.strokeTipsSVG(styled, d, { mode: S.rt.hint && size <= 20 ? 'baked' : 'runtime', weight: w, fixedWidth:L.strokeWidth!=null || !!designspace, color: colors.stroke, opacity: L.opacity, layerIndex, part }));
     }
@@ -5184,9 +5184,7 @@ function toggleSolid() {
     const chosen = solid ? items : items.filter(item => encloses(layer, item)); if (!chosen.length) return false;
     // An outline keeps its outer edge as a solid, so it is filled and stroked. Artwork that was fill only goes back to that.
     for (const own of ownLayers(S.glyph, layer, chosen, core.rawBounds)) {
-      const parts = colorParts(own);
-      if (solid) { setColorPart(own, 'line', parts.line || parts.fill); setColorPart(own, 'fill', null); if (paint === 'fill') own.solidPaint = 'fill'; }
-      else { setColorPart(own, 'fill', parts.line); if (own.solidPaint === 'fill') setColorPart(own, 'line', null); delete own.solidPaint; }
+      (solid ? outlined : filled)(own);
     }
     return true;
   });
@@ -5758,8 +5756,10 @@ const copiedHere = () => !!copiedIcon && S.glyph?.name !== copiedIcon.name && !c
 const copyIcon = (glyph, selected = false) => { copiedIcon = { name: glyph.name, layers: copiedLayers(glyph, selected ? S.sel : null).layers, selected, drawing: isDrawn(glyph) ? clone(wholeDrawing(glyph)) : null, original: glyph.redrawReference ? clone(glyph.redrawReference) : null }; copyGeneration++; copyIgnored = 0; copyAnswered.clear(); };
 const iconNamed = name => name === S.glyph.name ? S.glyph : S.lib[idx(name)];
 const openIcon = name => { finishPen(); if (name !== S.glyph.name) selectLibraryIcon(name, {}); };
+const tooMany = count => { if (count > 128) status('This icon would have too many layers.', true); return count > 128; };
 function addCopiedLayers() {
   if (!copiedIcon) return;
+  if (tooMany((isDrawn(S.glyph) ? S.glyph.layers.length : 0) + copiedIcon.layers.length)) return;
   if (!isDrawn(S.glyph)) S.glyph.layers = []; const first = S.glyph.layers.length; S.glyph = pastedLayers(S.glyph, copiedIcon, () => crypto.randomUUID()); S.sel = copiedIcon.layers.map((_, index) => ({ l: first + index, p: null })); S.iso = null; S.anchor = null; S.selectedAnchors = [];
   answerCopiedHere(); commit(); refresh(true);
 }
@@ -5772,7 +5772,7 @@ function pasteStart() {
 }
 function startOriginal() {
   if (!S.glyph.redrawReference || isDrawn(S.glyph)) return;
-  const made = layersFromOriginal(S.glyph.redrawReference, () => crypto.randomUUID()); S.glyph.layers = made.layers; S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; answerCopiedHere(); commit(); refresh(true);
+  const made = layersFromOriginal(S.glyph.redrawReference, () => crypto.randomUUID()); if (tooMany(made.layers.length)) return; S.glyph.layers = made.layers; S.sel = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; answerCopiedHere(); commit(); refresh(true);
   notice(`${[[made.lines, 'line'], [made.solids, 'solid shape']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`).join(', ')}.`);
 }
 iconSheet = createIconSheet({ root, listen, api: {
@@ -5796,7 +5796,7 @@ iconSheet = createIconSheet({ root, listen, api: {
     let name = base, n = 1; while (idx(name) >= 0) name = `${base} ${++n}`; glyph.name = name; ensureLayerNames(glyph);
     const at = like ? idx(like) + 1 : S.lib.length; S.lib.splice(at, 0, glyph); if (S.cur >= at) S.cur++; renderLibrary(); selectLibraryIcon(name, {}); storeCurrent(); drawLayout.listChanged(); return name;
   },
-  rename(name, next) { openIcon(name); S.glyph.name = next; commit(); refresh(true); drawLayout.listChanged(); },
+  rename(name, next) { openIcon(name); S.glyph.name = next; if (copiedIcon?.name === name) copiedIcon.name = next; if (copyAnswered.has(name)) copyAnswered.set(next, copyAnswered.get(name)); commit(); refresh(true); drawLayout.listChanged(); },
   async remove(name) { finishPen(); librarySelection.clear(); librarySelection.add(name); await deleteLibraryIcons(); drawLayout.listChanged(); },
 } });
 drawLayout = createDrawLayout({ root, S, listen, api: {

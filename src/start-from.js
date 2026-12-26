@@ -54,7 +54,7 @@ export function layersFromOriginal(reference, newId) {
   nameItems(made); return { layers: made, lines, solids };
 }
 
-const pinned = node => { const next = clone(node); pinOrigin(next, core.rawBounds); return next; };
+const pinned = node => { const next = clone(node); pinOrigin(next, core.turnBounds); return next; };
 /** a shape deep in a group, inside groups that only place it where it is seen */
 function placed(item, path) {
   const line = [item]; for (const index of path) line.push(line.at(-1).children[index]);
@@ -70,6 +70,12 @@ function withMirror(node, item, layer, { symmetry }) {
   plain(node); if (!node.symmetry && !node.transform && !node.array && !node.pulses && !node.component) return { ...node, symmetry: own };
   return { op: 'union', ...(node.name ? { name: node.name } : {}), children: [node], symmetry: own };
 }
+/** Draw half cuts a layer as a whole, to the side that holds most of it, so its shapes get one mirror together. */
+function half(chosen, layer, glyph, copy) {
+  const mirrored = layer.symmetry === false ? [] : chosen.filter(({ item }) => !core.leftAlone(item, glyph.symmetry)); if (mirrored.length < 2) return chosen.map(one => withMirror(copy(one), one.item, layer, glyph));
+  const together = { op: 'union', ...(layer.name ? { name: layer.name } : {}), children: mirrored.map(one => plain(copy(one))) };
+  return [withMirror(together, mirrored[0].item, layer, glyph), ...chosen.filter(one => !mirrored.includes(one)).map(one => plain(copy(one)))];
+}
 /** Whole layers, or the selected shapes in layers of their own that look like the ones they came from. */
 export function copiedLayers(glyph, selections = null) {
   const picked = new Map(); for (const { l, p } of selections || glyph.layers.map((_, l) => ({ l, p: null }))) { if (!picked.has(l)) picked.set(l, []); picked.get(l).push(p); }
@@ -77,8 +83,10 @@ export function copiedLayers(glyph, selections = null) {
     const paths = picked.get(l); if (!paths || !layer.node) return [];
     const list = listsItems(layer), items = itemsOf(layer), whole = paths.some(p => p === null || list && !p.length), has = (path, other) => other.length < path.length && other.every((index, i) => path[i] === index);
     const chosen = whole ? items.map(item => ({ item, path: [] })) : paths.filter(path => !paths.some(other => has(path, other))).sort((a, b) => { const i = a.findIndex((index, n) => index !== b[n]); return i < 0 ? 0 : a[i] - b[i]; }).map(path => list ? { item: items[path[0]], path: path.slice(1) } : { item: layer.node, path });
-    const { symmetry, ...rest } = clone({ ...layer, node: null }), children = chosen.map(({ item, path }) => withMirror(placed(item, path), item, layer, glyph));
-    return children.length ? [{ ...rest, node: { ...(list ? clone({ ...layer.node, children: [] }) : { op: 'union' }), children } }] : [];
+    const { symmetry, ...rest } = clone({ ...layer, node: null }), holder = list ? pinned(layer.node) : { op: 'union' }, { transform } = holder, inside = core.hasTransform(transform) && !!glyph.symmetry && layer.symmetry !== false; if (inside) delete holder.transform; // the mirror of the icon works on the layer after it was turned
+    const copy = ({ item, path }) => { const node = placed(item, path); return inside ? { op: 'union', ...(node.name ? { name: node.name } : {}), transform: clone(transform), children: [plain(node)] } : node; };
+    const halved = !!glyph.symmetry?.half && !!glyph.symmetry.mirror, children = halved ? half(chosen, layer, glyph, copy) : chosen.map(one => withMirror(copy(one), one.item, layer, glyph));
+    return children.length ? [{ ...rest, node: { ...holder, children } }] : [];
   });
   return { layers };
 }

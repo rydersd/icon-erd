@@ -7,6 +7,7 @@ import {arrayMatrices, hasArray} from './array.js';
 import {pulseMatrices, pulseSpans, pulsing} from './pulses.js';
 import {cornerOf,cutBack,joinOf} from './corner-treatment.js';
 import {listsItems} from './layer-objects.js';
+import {twoColors} from './layer-colors.js';
 /* Shared Paper.js geometry evaluator for the editor and headless tests. */
 export function createGlyphCore(paper) {
   'use strict';
@@ -313,6 +314,8 @@ export function createGlyphCore(paper) {
   }
   /** Untransformed bounds of a node's own geometry (in its parent's space) as [x,y,w,h]. */
   function rawBounds(n) { const b = resultBounds(evalRaw(n)); return b ? [b.x, b.y, b.width, b.height] : null; }
+  /** the box a node turns around when it has no origin of its own: its geometry with its own mirror */
+  function turnBounds(n) { const b = resultBounds(evalNode({ ...n, transform: undefined, array: undefined, pulses: undefined, foldMatrix: undefined })); return b ? [b.x, b.y, b.width, b.height] : null; }
   const arrayOf = node => (arrayMatrices(node?.array) || [[1, 0, 0, 1, 0, 0]]).map(m => new paper.Matrix(...m));
   function applyArray(r, array) {
     const places = arrayMatrices(array); if (!places) return r;
@@ -1020,7 +1023,7 @@ export function createGlyphCore(paper) {
         const a = [`d="${part.d}"`];
         a.push(`fill="${fill ? esc(part.fusion ? paint.stroke : paint.fill) : 'none'}"`);
         if (fill) a.push('fill-rule="nonzero"');
-        if (fill && L.paint === 'both' && (opts.mono || glyph.output?.profile === 'menu-bar' || glyph.output?.colorMode === 'single') && (L.fillColor !== L.strokeColor || L.fillToken !== L.strokeToken)) a.push('fill-opacity="0.35"');
+        if (fill && (opts.mono || glyph.output?.profile === 'menu-bar' || glyph.output?.colorMode === 'single') && twoColors(L)) a.push('fill-opacity="0.35"');
         if (stroke) {
           a.push(`stroke="${esc(paint.stroke)}"`);
           const style = strokeStyle(styled, opts, part);
@@ -1059,5 +1062,5 @@ export function createGlyphCore(paper) {
   function scaleD(d, scale) { const cp = new paper.CompoundPath(d); cp.scale(scale, P(0,0)); return itemD(cp); }
   function translateD(d, dx, dy) { const cp = new paper.CompoundPath(d); cp.translate(P(dx, dy)); return itemD(cp); }
 
-  return { pulsesOf: node => pulsesOf(node).map(m => [m.a, m.b, m.c, m.d, m.tx, m.ty]), resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, settleMirror, mirroredPart, mirrorItems, mirrorMembers, mirrorOnly, leftAlone, ownPoints, pastMirror, middlePast, eachFold, foldNode, halfOf, evalLayer, cornerPoints, symMatrices, spaceOf: node => new paper.Matrix(...nodeMatrix(node)), toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
+  return { pulsesOf: node => pulsesOf(node).map(m => [m.a, m.b, m.c, m.d, m.tx, m.ty]), resolve, toSVG, strokeStyle, strokeTipsSVG, form, translateD, scaleD, nodeMatrix, rawBounds, turnBounds, hasTransform, hintD, symmetryGroup, symmetryMatrices, axisOf, oneSide, startOneSided, stopOneSided, settleMirror, mirroredPart, mirrorItems, mirrorMembers, mirrorOnly, leftAlone, ownPoints, pastMirror, middlePast, eachFold, foldNode, halfOf, evalLayer, cornerPoints, symMatrices, spaceOf: node => new paper.Matrix(...nodeMatrix(node)), toPen, insertPoint, evalNode, stats, ROLE_VARS, ROLE_DEFAULTS, itemD, shapeItems, version: 1 };
 }

@@ -11,6 +11,26 @@ export function colorParts(layer) {
   return { line, fill, linked: paint === 'both' && !layer.strokeColor && !layer.strokeToken && !layer.fillColor && !layer.fillToken };
 }
 
+/** true when the area has another color than the line around it */
+export const twoColors = layer => { const { line, fill } = colorParts(layer); return !!line && !!fill && !same(line, fill); };
+
+const FILLS = ['fillColor', 'fillToken', 'fillGradient'];
+/** Solid to Outline. The colors of the area stay in the layer, so that Solid brings them back. */
+export function outlined(layer) {
+  if (layer.paint === 'fill') {
+    layer.solidPaint = 'fill'; const { fill } = colorParts(layer);
+    if (layer.fillColor || layer.fillToken) { clear(layer); if (fill.color) layer.color = fill.color; if (fill.token) layer.colorToken = fill.token; }
+  }
+  layer.paint = 'stroke';
+}
+/** Outline to Solid: with the colors the area had, else in the color of the line. */
+export function filled(layer) {
+  const only = layer.solidPaint === 'fill'; delete layer.solidPaint;
+  if (only) layer.paint = 'fill';
+  else if (FILLS.some(key => layer[key])) layer.paint = 'both';
+  else setColorPart(layer, 'fill', colorParts(layer).line);
+}
+
 /** Store the smallest unambiguous representation after changing a line or fill color. */
 export function setColorPart(layer, part, choice) {
   if (!['line', 'fill'].includes(part)) return false;
