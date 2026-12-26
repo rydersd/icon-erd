@@ -693,8 +693,11 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-sizes span { display: grid; place-items: center; }
 .draw-sizes.light { background: var(--tile-light-bg); color: var(--tile-light-fg); }
 .draw-sizes.dark { background: var(--tile-dark-bg); color: var(--tile-dark-fg); }
+.in-text { grid-column: 1 / -1; align-self: center; margin: 0; font: 14px/20px system-ui, sans-serif; text-align: center; white-space: nowrap; }
+.in-text svg { display: inline-block; vertical-align: -3px; overflow: visible; } /* centered on the capitals */
 #drawMono { position: relative; }
 #drawMono[hidden] { display: none; }
+#drawMono .in-text { align-self: end; } /* under its caption */
 #drawMono > small { position: absolute; top: 3px; left: 6px; color: var(--text-2); font-size: 10px; }
 .draw-selection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .draw-selection :is([data-draw="group"], [data-draw="flatten"]) { flex: 1 0 100%; border-top: 1px solid var(--border); border-radius: 0; }

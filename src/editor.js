@@ -76,6 +76,7 @@ import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
 import { MOST_FRAMES, addFrame, inbetween, keyframes, moveFrame, removeFrame, samePulses, setAnimated, setTiming, showFrame, still, switches, wholeDrawing } from './icon-animation.js';
 import { createAppSync } from './app-sync.js';
 import { createIconSheet } from './icon-sheet.js';
+import { inText, isSmall, smallName } from './small-icon.js';
 import { copiedLayers, layersFromOriginal, pastedLayers } from './start-from.js';
 import { createKeyframeStrip } from './keyframe-strip.js';
 import { carryVariants, keepWork, saveVariant, shownVariants, showVariant, slotCount, withDrawings } from './icon-variants.js';
@@ -4108,19 +4109,19 @@ function renderPreviews() {
   root.setProperty('--icon-stroke-linejoin', S.rt.join);
   if (drawLayout?.on) { drawLayout.previews(); return; } // the panels below are closed; leaving the layout draws them
   renderVariantPreviews();
-  const output=S.libraryProperties?.output;let previews=[{glyph:S.glyph,resolved:S.resolved}];
+  const output=S.libraryProperties?.output;const small=isSmall(S.glyph.name);let previews=[{glyph:S.glyph,resolved:S.resolved}];
 
   const sizes=previewSizes();
-  const tiles=previews.map(({glyph,resolved})=>sizes.map(sz=>`<div class="pv">${previewSVG(sz,'',glyph,resolved)}<span>${sz}${previews.length>1 ? (glyph.generatedFrom?' solid':' outline') : ''}</span></div>`).join('')).join('');
+  const tiles=small?inText(previewSVG(16)):previews.map(({glyph,resolved})=>sizes.map(sz=>`<div class="pv">${previewSVG(sz,'',glyph,resolved)}<span>${sz}${previews.length>1 ? (glyph.generatedFrom?' solid':' outline') : ''}</span></div>`).join('')).join('');
   $('pvLight').innerHTML = tiles; $('pvDark').innerHTML = tiles;
   $('pvGrid').classList.toggle('rtl', S.rt.rtl);
   const ic = previewSVG(16), ic20 = previewSVG(20);
   const label = (S.glyph.name || 'icon').replace(/-outline$/, '').replace(/-/g, ' ');
   $('ctx').innerHTML = `<button class="cbtn" type="button" tabindex="-1">${ic}<span></span></button>
-    <div class="nav" aria-hidden="true"><div>${ic20}Home</div><div class="on">${ic20}<span></span></div><div>${ic20}Settings</div></div>
+    ${small ? '' : `<div class="nav" aria-hidden="true"><div>${ic20}Home</div><div class="on">${ic20}<span></span></div><div>${ic20}Settings</div></div>`}
     <span class="badge">${previewSVG(14)}<span>3 new</span></span>`;
   $('ctx').querySelector('.cbtn span').textContent = label.charAt(0).toUpperCase() + label.slice(1);
-  $('ctx').querySelector('.nav .on span').textContent = label;
+  if (!small) $('ctx').querySelector('.nav .on span').textContent = label;
   $('ctx').classList.toggle('rtl', S.rt.rtl);
   $('wRange').min=S.glyph.strokeOverride!=null?.1:.8;$('wRange').max=S.glyph.strokeOverride!=null?8:2;
   $('wVal').textContent = S.rt.weight.toFixed(1); $('wRange').value = S.rt.weight;
@@ -5739,6 +5740,7 @@ const layerActions = {
   canDropInto: (row, target) => canDropInto(S.glyph, row, target),
   dropInto: (row, target) => changeLayers(glyph => { const node = dropInto(glyph, row.node, target, core.rawBounds, insideOthers); return node && [node]; }),
   dropOut: (row, beside, above) => changeLayers(glyph => { const node = dropOut(glyph, row.node, beside, above, core.rawBounds, insideOthers); return node && [node]; }),
+  canMakeSmall: () => !isSmall(S.glyph.name), makeSmall: () => makeSmall(),
   duplicateRow: row => { S.iso = null; return changeLayers(glyph => duplicateRow(glyph, row)); },
   removeRow: row => { S.iso = null; return changeLayers(glyph => removeRow(glyph, row, core.rawBounds)); },
   canChange: row => !!row.id || canSeparate(S.glyph, row.node),
@@ -5837,7 +5839,7 @@ function renderMomentPreviews() {
   const boxes = drawLayout?.on ? [$('drawLight'), $('drawDark')] : [$('pvLight'), $('pvDark')];
   for (const box of boxes) box.style.setProperty('--icon-stroke-width', S.rt.weight);
   if (drawLayout?.on) { drawLayout.previews(); return; }
-  const tiles = previewSizes().map(size => `<div class="pv">${previewSVG(size)}<span>${size}</span></div>`).join(''); for (const box of boxes) box.innerHTML = tiles;
+  const tiles = isSmall(S.glyph.name) ? inText(previewSVG(16)) : previewSizes().map(size => `<div class="pv">${previewSVG(size)}<span>${size}</span></div>`).join(''); for (const box of boxes) box.innerHTML = tiles;
 }
 function startPlaying() {
   playing = { start: performance.now(), frame: 0 }; keyframeStrip.playing(true); drawLayout?.pulses();
@@ -5866,6 +5868,11 @@ const copiedHere = () => !!copiedIcon && S.glyph?.name !== copiedIcon.name && !c
 const copyIcon = (glyph, selected = false) => { copiedIcon = { name: glyph.name, layers: copiedLayers(glyph, selected ? S.sel : null).layers, selected, drawing: isDrawn(glyph) ? clone(wholeDrawing(glyph)) : null, original: glyph.redrawReference ? clone(glyph.redrawReference) : null }; copyGeneration++; copyIgnored = 0; copyAnswered.clear(); };
 const iconNamed = name => name === S.glyph.name ? S.glyph : S.lib[idx(name)];
 const openIcon = name => { finishPen(); if (name !== S.glyph.name) selectLibraryIcon(name, {}); };
+/** the small one of an icon is an icon of its own; when there is one already it is opened */
+function makeSmall(name = S.glyph.name) {
+  const small = smallName(name), there = idx(small) >= 0; if (there) openIcon(small); else iconSheet.create({ like: name, name: small });
+  drawLayout.closeList(); notice(there ? `“${small}” was already there.` : `Made “${small}”.`);
+}
 const tooMany = count => { if (count > 128) status('This icon would have too many layers.', true); return count > 128; };
 function addCopiedLayers() {
   if (!copiedIcon) return;
@@ -5886,7 +5893,8 @@ function startOriginal() {
   notice(`${[[made.lines, 'line'], [made.solids, 'solid shape']].filter(([count]) => count).map(([count, word]) => `${count} ${word}${count === 1 ? '' : 's'}`).join(', ')}.`);
 }
 iconSheet = createIconSheet({ root, listen, api: {
-  about(name) { const glyph = iconNamed(name), drawn = isDrawn(glyph); return { copied: copiedIcon, drawn, copyable: drawn || !!glyph.redrawReference, selected: name === S.glyph.name && S.sel.length > 0, removable: !glyph.source?.meaning && S.lib.length > 1 }; },
+  about(name) { const glyph = iconNamed(name), drawn = isDrawn(glyph); return { copied: copiedIcon, drawn, copyable: drawn || !!glyph.redrawReference, selected: name === S.glyph.name && S.sel.length > 0, removable: !glyph.source?.meaning && S.lib.length > 1, small: isSmall(name) ? '' : idx(smallName(name)) >= 0 ? 'open' : 'make' }; },
+  makeSmall,
   taken: name => idx(name) >= 0,
   copy(name) { finishPen(); copyIcon(iconNamed(name)); refresh(true); },
   copySelected(name) { finishPen(); copyIcon(iconNamed(name), true); notice(`Copied ${copiedIcon.layers.length} ${copiedIcon.layers.length === 1 ? 'layer' : 'layers'}.`); refresh(true); },
@@ -5900,8 +5908,8 @@ iconSheet = createIconSheet({ root, listen, api: {
     showDrawing({ ...iconOf(glyph), ...clone(drawing) });
   },
   /** a new icon, empty or like another one; it is the app's own only once it gets a key */
-  create({ like, group, tags }) {
-    finishPen(); const from = like && clone(iconNamed(like)), glyph = from || { ...TEMPLATES.blank(), provenance: 'hand-built', ...(group ? { group } : {}), ...(tags ? { tags: [...tags] } : {}) }, base = like ? `${like} copy` : 'New icon';
+  create({ like, group, tags, name: wanted }) {
+    finishPen(); const from = like && clone(iconNamed(like)), glyph = from || { ...TEMPLATES.blank(), provenance: 'hand-built', ...(group ? { group } : {}), ...(tags ? { tags: [...tags] } : {}) }, base = wanted || (like ? `${like} copy` : 'New icon');
     if (glyph.source) { delete glyph.source.meaning; delete glyph.source.locations; } delete glyph.published;
     let name = base, n = 1; while (idx(name) >= 0) name = `${base} ${++n}`; glyph.name = name; ensureLayerNames(glyph);
     const at = like ? idx(like) + 1 : S.lib.length; S.lib.splice(at, 0, glyph); if (S.cur >= at) S.cur++; renderLibrary(); selectLibraryIcon(name, {}); storeCurrent(); drawLayout.listChanged(); return name;

@@ -46,7 +46,7 @@ test('an icon still to draw gives its cyan original, and one with nothing cannot
 });
 
 test('Duplicate makes a second icon beside the first, without its key, and asks for its name', async ({ page }) => {
-  await boot(page); await button(page, 'Icon list').tap(); await hold(page, tile(page, 'Spray paint')); await item(page, 'Duplicate').tap(); const name = sheet(page).getByRole('textbox', { name: 'Icon name' });
+  await boot(page); await button(page, 'Icon list').tap(); await hold(page, tile(page, 'Spray paint')); await item(page, /^Duplicate$/).tap(); const name = sheet(page).getByRole('textbox', { name: 'Icon name' });
   await expect(name).toHaveValue('Spray paint copy'); await name.fill('Watercolor'); await name.press('Enter'); await expect(sheet(page)).toContainText('already'); await name.fill('Montana GOLD'); await name.press('Enter'); await expect(sheet(page)).toBeHidden();
   expect(await state(page)).toMatchObject({ open: 'Montana GOLD', names: ['Airbrush', 'Spray paint', 'Montana GOLD', 'Watercolor', 'Undo'], ys: [20] });
   expect(await page.evaluate(() => { const { S, idx, isEdited } = window.__gw, g = S.lib[idx('Montana GOLD')]; return [g.source.meaning, g.source.project, g.group, g.tags, isEdited(g), S.lib[idx('Spray paint')].source.meaning]; })).toEqual([undefined, 'app', 'Media', ['Media: Air'], true, 'medium.sprayPaint']);

@@ -7,6 +7,7 @@ import { createDrawList } from './draw-list.js';
 import { createPasteView } from './paste-view.js';
 import { createPointBar } from './point-bar.js';
 import { createSlider } from './slider-field.js';
+import { inText, isSmall } from './small-icon.js';
 
 export const PREVIEW_SIZES = [16, 20, 24, 32];
 export const SNAP_STEPS = [1, 0.5, 0.25];
@@ -326,8 +327,8 @@ export function createDrawLayout({ root, S, listen, api }) {
       $('drawSelection').querySelector('[data-slider="weight"]').hidden = picked?.weight == null; if (picked?.weight != null && !weight.sliding) weight.put(picked.weight, { from: picked.icon, least: Math.min(.25, picked.weight), most: 4, limit: 8 });
     },
     previews() {
-      const tiles = PREVIEW_SIZES.map(size => `<span>${api.preview(size)}</span>`).join(''); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles;
-      const mono = $('drawMono'); mono.hidden = !api.monochrome(); if (!mono.hidden) mono.innerHTML = `<small>One color</small>${PREVIEW_SIZES.map(size => `<span>${api.preview(size, true)}</span>`).join('')}`;
+      const show = mono => isSmall(S.glyph.name) ? inText(api.preview(16, mono)) : PREVIEW_SIZES.map(size => `<span>${api.preview(size, mono)}</span>`).join(''), tiles = show(); $('drawLight').innerHTML = tiles; $('drawDark').innerHTML = tiles;
+      const mono = $('drawMono'); mono.hidden = !api.monochrome(); if (!mono.hidden) mono.innerHTML = `<small>One color</small>${show(true)}`;
     },
     /** the selection or the shapes changed */
     layers() { if (!on || !S.glyph) return; if (layersOf !== S.glyph.name) { layersOf = S.glyph.name; layers.reset(); paste.close(); } this.sync(); syncArray(); syncChip(); layers.render(); button('group').hidden = !api.canGroup(); button('flatten').hidden = !api.canFlatten(); button('flatten').title = api.flattenTitle();
