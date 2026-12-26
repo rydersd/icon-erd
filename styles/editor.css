@@ -668,7 +668,9 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-shapes hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--border); }
 .draw-shapes label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; font-size: 14px; }
 .draw-shapes label > input { flex: none; width: 18px; min-width: 18px; height: 18px; padding: 0; }
-@media (max-height: 859px) { .workbench[data-layout="draw"] > .draw-rail { gap: 0; } :is(.draw-rail, #drawViewOptions) button { height: 44px; } :is(.draw-rail, #drawViewOptions) button svg { width: 20px; height: 20px; } .draw-rail hr { margin: 2px 0; } }
+@media (max-height: 700px) { .workbench[data-layout="draw"] > .draw-rail { gap: 0; } :is(.draw-rail, #drawViewOptions) button { height: 48px; } }
+/* pinned shapes make the rail longer: its buttons get lower, and the groups closer */
+@media (max-height: 859px) { .workbench[data-layout="draw"] > .draw-rail:has([data-draw^="shape-"]:not([hidden])) { gap: 0; } .draw-rail:has([data-draw^="shape-"]:not([hidden])) button { height: 44px; } .draw-rail:has([data-draw^="shape-"]:not([hidden])) svg { width: 20px; height: 20px; } .draw-rail:has([data-draw^="shape-"]:not([hidden])) hr { margin: 1px 0; } .draw-rail:has([data-draw^="shape-"]:not([hidden])) .draw-level { gap: 0; padding-block: 0; } }
 /* What belongs to the canvas, in its corner. Closed, it shows what is on. */
 .workbench[data-layout="draw"] > .draw-view { display: flex; flex-direction: column; grid-area: stage; place-self: start; z-index: 2; margin: 8px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg); }
 .workbench[data-layout="draw"] > .draw-start:not([hidden]) { grid-area: stage; place-self: end center; display: flex; gap: 8px; margin: 0 12px 12px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg); box-shadow: 0 4px 16px #0002; z-index: 3; }
