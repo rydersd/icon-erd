@@ -60,3 +60,9 @@ test('300 icons are done within 60 ms', () => {
   const many = Array.from({ length: 300 }, (_, i) => icon(`Icon ${i}`, ...Array.from({ length: 5 }, (_, k) => one('Pen path 1', Array.from({ length: 12 }, (_, n) => [n * 1.7, (n * 7 + i * 3 + k * 11) % 23, [-.5, 0], [.5, (i + k) % 3]]))))), a = icon('Icon x', ...copy(many[7].layers)); a.layers[0].name = a.layers[0].node.children[0].name = 'Flap';
   const best = run => Math.min(...[1, 2, 3].map(() => { const fresh = copy(many), t = performance.now(); run(fresh); return performance.now() - t; })); assert.ok(best(all => assert.ok(shareName(a, a.layers[0].node.children[0], all).length >= 1)) < 60); assert.ok(best(all => takeNames(copy(a), all)) < 60);
 });
+test('two parts that look the same keep names of their own: they are matched in order, or not at all', () => {
+  const eye = (id, name, x) => ({ id, name, paint: 'stroke', node: { op: 'union', children: [{ shape: 'pen', name, closed: false, pts: HOOK.map(([px, py]) => ({ x: px / 3 + x, y: py / 3 })) }] } }), eyes = (name, a, b) => icon(name, eye('a', a, 2), eye('b', b, 14)), called = glyph => glyph.layers.map(l => l.name);
+  const open = eyes('Face: b', 'Pen path 1', 'Pen path 2'); assert.equal(takeNames(open, [eyes('Face: a', 'Left eye', 'Right eye')]), 2); assert.deepEqual(called(open), ['Left eye', 'Right eye']);
+  const from = eyes('Face: a', 'Pen path 1', 'Right eye'), [now] = shareName(from, from.layers[1].node.children[0], [eyes('Face: c', 'Pen path 1', 'Pen path 2')]); assert.deepEqual(called(now), ['Pen path 1', 'Right eye']);
+  const one = icon('Face: d', eye('a', 'Left eye', 2)); assert.deepEqual(shareName(one, one.layers[0].node.children[0], [eyes('Face: c', 'Pen path 1', 'Pen path 2')]), [], 'which of the two is meant is not known'); const two = eyes('Face: e', 'Pen path 1', 'Pen path 2'); assert.equal(takeNames(two, [one]), 0);
+});

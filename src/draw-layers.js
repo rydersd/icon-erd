@@ -66,8 +66,8 @@ export function createDrawLayers({ root, listen, api }) {
     const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
     el.append(main, visible); return el;
   }
-  function reviewElement(item) {
-    const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name;
+  function reviewElement(item, at) {
+    const row = api.oddRow(item), el = document.createElement('div'); el.className = 'draw-name-review'; el.dataset.oddName = item.name; el.dataset.oddAt = at;
     const thumb = document.createElement('i'); thumb.className = 'draw-thumb'; if (row) thumb.innerHTML = api.rowPicture(row);
     const text = document.createElement('span'); text.textContent = item.proposal ? `${item.name} → ${item.proposal}` : item.name;
     const actions = document.createElement('span'); actions.className = 'draw-name-review-actions';
@@ -78,7 +78,7 @@ export function createDrawLayers({ root, listen, api }) {
   function render() {
     if (panel.hidden || dragging || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
     if (reviewing) {
-      const odd = api.oddNames(); if (!odd.length) { reviewing = false; render(); return; }
+      const odd = api.oddNames(true); if (!odd.length) { reviewing = false; render(); return; }
       const back = document.createElement('button'); back.type = 'button'; back.className = 'draw-name-back'; back.dataset.oddAction = 'back'; back.setAttribute('aria-label', 'Back to layers'); back.textContent = 'Layers';
       list.replaceChildren(back, ...odd.map(reviewElement)); $('drawSeveral').setAttribute('aria-pressed', 'false'); return;
     }
@@ -138,7 +138,7 @@ export function createDrawLayers({ root, listen, api }) {
     if (action === 'back') { reviewing = false; render(); return; }
     if (action === 'review') { reviewing = true; render(); return; }
     const item = event.target.closest('[data-odd-name]'); if (!item) return;
-    const odd = api.oddNames().find(value => value.name === item.dataset.oddName); if (!odd) return;
+    const odd = api.oddNames(true)[item.dataset.oddAt]; if (odd?.name !== item.dataset.oddName) return;
     if (action === 'use') api.useOdd(odd); else if (action === 'keep') api.keepOdd(odd); else { const row = api.oddRow(odd); reviewing = false; render(); if (row) rename(row); return; }
     render();
   });

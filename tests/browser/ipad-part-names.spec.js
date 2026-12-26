@@ -26,3 +26,7 @@ test('an icon that is opened takes the names it lacks, without an undo step', as
 test('correcting a name corrects it where it was carried to, never where it was typed', async ({ page }) => {
   await boot(page); await rename(page, 'Pen path 1', 'Arow'); await page.evaluate(() => { const g = window.__gw.S.lib[window.__gw.idx('Grow: up')]; g.layers[1].name = g.layers[1].node.children[0].name = 'Arow'; }); await rename(page, 'Arow', 'Arrow'); const all = await stored(page); expect(all['Grow: left'][0]).toEqual(['Arrow', 'Arrow']); expect(all['Grow: down'][0]).toEqual(['Arrow', 'Arrow']); expect(all['Grow: up']).toEqual([['Arrow', 'Arrow'], ['Arow', 'Arow']]);
 });
+test('a name taken when an icon was opened is corrected too, also after the icon got another name', async ({ page }) => {
+  const lib = [icon('Grow: left', one('a', 'Arow', HOOK), one('b', 'Sheet', ZIG)), LIB[1]]; await boot(page, lib, 1); expect(await rows(page)).toEqual(['Sheet', 'Arow']);
+  await page.evaluate(() => { const w = window.__gw; w.S.glyph.layers[0].node.children[0].pts[0].x += .01; w.S.glyph.name = 'Grow: south'; w.commit(); w.refresh(true); w.loadGlyph(w.idx('Grow: left')); }); await rename(page, 'Arow', 'Arrow'); expect((await stored(page))['Grow: south'][0]).toEqual(['Arrow', 'Arrow']);
+});

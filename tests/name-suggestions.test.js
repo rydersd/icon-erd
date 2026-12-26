@@ -40,3 +40,6 @@ test('Keep ends it for that name in that icon', () => { const now = icon('Dryer'
 test('each layer is listed once, in the order of Layers, and nothing is changed', () => {
   const now = icon('Set: a', 'Tools', one('grip', HOOK), one('Pen path 2', ZIG)), others = [icon('Set: b', 'Tools', one('Handle', HOOK)), icon('Set: c', 'Tools', one('Handle', HOOK), one('Body', STEP), one('Air', CUP), one('Detail', ZIG))], before = JSON.stringify([now, others]), rows = oddNames(now, others, []); assert.equal(new Set(rows.map(r => r.node)).size, rows.length); assert.deepEqual(rows.map(r => r.name), ['Pen path 2', 'grip'], 'the top layer first'); assert.equal(JSON.stringify([now, others]), before);
 });
+test('a circle in another icon says nothing about the name of this one', () => {
+  const circle = name => layer(name, { shape: 'circle', name, cx: 12, cy: 12, r: 4 }), eyes = [1, 2, 3].map(i => icon(`Face ${i}`, 'Tools', circle('Eye'))); assert.deepEqual(found(icon('Wheel', 'Tools', circle('Tire')), eyes), []); assert.deepEqual(found(icon('Face 1: left', 'Tools', circle('Tire')), [icon('Face 1: right', 'Tools', circle('Eye')), icon('Face 1: up', 'Tools', circle('Eye'))]), [['Tire', 'Eye', 'differs']]);
+});

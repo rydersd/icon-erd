@@ -177,17 +177,23 @@ function forgetCarried(glyph, row, name) {
   const key = glyph.name, path = `${row.l}:${(row.p || []).join('.')}`, kept = (carriedNames[key] || []).filter(entry => entry.name !== name || entry.path !== path);
   if (kept.length) carriedNames[key] = kept; else delete carriedNames[key]; writeNames('gw-carried-names', carriedNames);
 }
-function rememberCarried(before, after, name) {
+/** the parts that got a name from another icon; `name`: only that one */
+function rememberCarried(before, after, name = null) {
   const old = new Map(partRecords(before).map(part => [pathKey(part), partName(before, part)])), records = partRecords(after), list = carriedNames[after.name] || [];
-  for (const part of records) { const path = pathKey(part); if (old.get(path) !== name && partName(after, part) === name && !list.some(entry => entry.name === name && entry.path === path)) list.push({ name, path }); }
+  for (const part of records) { const path = pathKey(part), now = partName(after, part); if (old.get(path) !== now && (name === null || now === name) && !list.some(entry => entry.name === now && entry.path === path)) list.push({ name: now, path }); }
   if (list.length) carriedNames[after.name] = list; writeNames('gw-carried-names', carriedNames);
 }
 const peerIcons = () => S.lib.filter((_, index) => index !== S.cur).toSorted((a, b) => (savedAt.get(b.name) || 0) - (savedAt.get(a.name) || 0));
-let oddSnapshot = null, oddCache = [];
-function currentOddNames() {
-  const snapshot = JSON.stringify(S.glyph); if (snapshot !== oddSnapshot) { oddSnapshot = snapshot; oddCache = oddNames(S.glyph, peerIcons(), new Set(keptNames[S.glyph.name] || [])); }
-  return oddCache;
+let oddOf = null, oddSnapshot = null, oddCache = [], oddTimer = 0;
+/** The names to look at. They are worked out a moment after a change, so that no edit waits for them; `now`: at once. */
+function currentOddNames(now = false) {
+  const snapshot = JSON.stringify(S.glyph); if (oddOf === S.glyph && snapshot === oddSnapshot) return oddCache;
+  if (!now) { clearTimeout(oddTimer); oddTimer = setTimeout(() => { if (!S.glyph || !drawLayout?.on) return; const had = oddCache.length; if (currentOddNames(true).length !== had) drawLayout.layers(); }, 120); return oddCache; }
+  clearTimeout(oddTimer); oddOf = S.glyph; oddSnapshot = snapshot; return oddCache = oddNames(S.glyph, peerIcons(), new Set(keptNames[S.glyph.name] || []));
 }
+function forgetOddNames() { oddOf = null; oddCache = []; }
+/** an icon with a new name keeps what is known about its names */
+function moveNames(from, to) { for (const [key, all] of [['gw-carried-names', carriedNames], ['gw-kept-names', keptNames]]) if (all[from]) { all[to] = all[from]; delete all[from]; writeNames(key, all); } }
 const DB = createStorage();
 const pendingSave = new Set();
 const deletedIcons = new Set();
@@ -382,6 +388,7 @@ function storeCurrent() {
   // A synchronous single-glyph journal protects the last edit if reload beats the IDB debounce.
   try { localStorage.setItem('gw-open-pending-glyph', JSON.stringify(S.glyph)); } catch {}
   if (prev && prev !== S.glyph.name) {
+    moveNames(prev, S.glyph.name);
     if (ORIG.has(prev)) { ORIG.set(S.glyph.name, { ...clone(ORIG.get(prev)), name: S.glyph.name }); ORIG.delete(prev); }
     queueSave(prev); renderLibrary(); }
   if (!prev) renderLibrary();
@@ -629,7 +636,7 @@ function loadGlyph(i) {
   S.cur = i; S.glyph = tokenColored(clone(S.lib[i] || TEMPLATES.blank())); S.sel = []; penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
-  ensureLayerNames(S.glyph); takeNames(S.glyph, peerIcons()); lastSnap = JSON.stringify(S.glyph); oddSnapshot = null; alignIconTimeline();
+  ensureLayerNames(S.glyph); if (takeNames(S.glyph, peerIcons())) { const had = clone(S.lib[i]); ensureLayerNames(had); rememberCarried(had, S.glyph); } lastSnap = JSON.stringify(S.glyph); forgetOddNames(); alignIconTimeline();
   S.components = collectComponents(S.lib,core); renderComponents();
   S.rt.weight = strokeWeight(S.glyph);if(S.glyph.strokeCap)S.rt.cap=S.glyph.strokeCap;if(S.glyph.strokeJoin)S.rt.join=S.glyph.strokeJoin;
   renderAll(); markCurrent(); updateHistoryBtns(); updateGlyphTags(); status('');
@@ -5488,7 +5495,7 @@ function changeLayers(change) {
 }
 function renameLayer(row, name) {
   if (S.tool === 'pen') finishPen();
-  const before = clone(S.glyph), old = row.name;
+  const old = row.name;
   forgetCarried(S.glyph, row, old); renameRow(S.glyph, row, name);
   const history = [], peers = shareName(S.glyph, row.node, S.lib.filter((_, index) => index !== S.cur), { carried });
   for (const peer of peers) {
@@ -5664,7 +5671,7 @@ const layerActions = {
   oddNames: currentOddNames,
   oddRow: item => { const all = rows => rows.flatMap(row => [row, ...(row.rows ? all(row.rows) : [])]); return all(layerRows(S.glyph)).find(row => row.node === item.node); },
   useOdd(item) { const row = layerActions.oddRow(item); if (row && item.proposal) renameLayer(row, item.proposal); },
-  keepOdd(item) { const names = new Set(keptNames[S.glyph.name] || []); names.add(item.name); keptNames[S.glyph.name] = [...names]; writeNames('gw-kept-names', keptNames); oddSnapshot = null; },
+  keepOdd(item) { const names = new Set(keptNames[S.glyph.name] || []); names.add(item.name); keptNames[S.glyph.name] = [...names]; writeNames('gw-kept-names', keptNames); oddOf = null; },
   move: (siblings, from, to) => changeLayers(glyph => moveRow(glyph, siblings, from, to, core.rawBounds)),
   group: () => changeLayers(glyph => { const nodes = pickedObjects(), id = nodes && groupObjects(glyph, nodes, core.rawBounds); return id && groupNodes(id); }),
   newGroup: () => { if (canGroup()) layerActions.group(); else changeLayers(glyph => { addEmptyGroup(glyph); return true; }); },
