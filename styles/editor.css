@@ -846,6 +846,13 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-row > [data-layer="select"] { display: grid; place-items: center; height: 56px; border-radius: 0; }
 .draw-row > [data-layer="rename"] { flex: 1; display: flex; align-items: center; width: auto; min-width: 44px; height: 56px; padding: 0 4px; border-radius: 0; font-size: 13px; text-align: left; }
 .draw-row > input { flex: 1; min-width: 0; height: 40px; margin: 0 4px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; } /* smaller text makes Safari zoom in */
+.draw-name-suggestions { display: flex; height: 44px; gap: 6px; padding: 0 8px 0 50px; overflow: hidden; border-top: 1px solid var(--border); background: var(--panel); white-space: nowrap; }
+.draw-name-suggestions button { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0 12px; font-size: 13px; }
+.draw-name-note, .draw-name-back { width: 100%; min-height: 44px; padding: 0 14px; border-top: 1px solid var(--border); border-radius: 0; color: var(--text-2); font-size: 13px; text-align: left; }
+.draw-name-review { display: flex; align-items: center; min-height: 56px; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--bg); font-size: 13px; }
+.draw-name-review > span:not(.draw-name-review-actions) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.draw-name-review-actions { display: flex; flex: none; gap: 4px; }
+.draw-name-review-actions button { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 13px; }
 .draw-row > [data-layer="rename"] > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.2; overflow-wrap: anywhere; }
 .draw-row small { display: block; color: var(--text-2); font-size: 11px; }
 .draw-thumb { flex: none; width: 28px; height: 28px; pointer-events: none; }

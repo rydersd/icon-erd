@@ -67,6 +67,8 @@ import { createPositioner } from './shape-position.js';
 import { RADIUS as ERASER, createEraser } from './erase.js';
 import { addEmptyGroup, canDropInto, duplicateRow, removeRow, dropInto, dropOut, booleanOff, booleanOn, canSeparate, groupObjects, layerRows, leafRows, moveRow, renameRow, toggleRow, ungroupLayers } from './layer-groups.js';
 import { ensureLayerNames, canMoveTreeItem, moveTreeItem, useAsCutter } from './layer-tree.js';
+import { automaticName, partName, partRecords, shareName, takeNames } from './part-names.js';
+import { oddNames, suggestNames } from './name-suggestions.js';
 import { shapeLayers } from './pasted-picture.js';
 import { createRedrawReferenceResolver, REDRAW_REFERENCE_RUNTIME } from './redraw-reference.js';
 import { iconOf, knowDrawings, onNewDrawing } from './drawing-store.js';
@@ -164,6 +166,28 @@ function fullMatrix(s) { return mul(parentMatrix(s), core.nodeMatrix(getNode(s))
 const ORIG = new Map(LIBRARY.map(g => [g.name, clone(g)])); // Shipped and imported baselines; edits never mutate them.
 const SHIPPED = new Map(LIBRARY.map(g => [g.name, g]));
 const EDITS = new Map(); // name -> { name, glyph, thumb, savedAt } as stored
+const savedAt = new Map();
+const pathKey = part => `${part.layer}:${part.path.join('.')}`;
+const savedJSON = key => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; } };
+const savedNames = key => { const value = savedJSON(key); return value && typeof value === 'object' ? value : {}; };
+const writeNames = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+let carriedNames = savedNames('gw-carried-names'), keptNames = savedNames('gw-kept-names');
+const carried = (glyph, name, part) => (carriedNames[glyph?.name] || []).some(entry => entry.name === name && (!part || entry.path === pathKey(part)));
+function forgetCarried(glyph, row, name) {
+  const key = glyph.name, path = `${row.l}:${(row.p || []).join('.')}`, kept = (carriedNames[key] || []).filter(entry => entry.name !== name || entry.path !== path);
+  if (kept.length) carriedNames[key] = kept; else delete carriedNames[key]; writeNames('gw-carried-names', carriedNames);
+}
+function rememberCarried(before, after, name) {
+  const old = new Map(partRecords(before).map(part => [pathKey(part), partName(before, part)])), records = partRecords(after), list = carriedNames[after.name] || [];
+  for (const part of records) { const path = pathKey(part); if (old.get(path) !== name && partName(after, part) === name && !list.some(entry => entry.name === name && entry.path === path)) list.push({ name, path }); }
+  if (list.length) carriedNames[after.name] = list; writeNames('gw-carried-names', carriedNames);
+}
+const peerIcons = () => S.lib.filter((_, index) => index !== S.cur).toSorted((a, b) => (savedAt.get(b.name) || 0) - (savedAt.get(a.name) || 0));
+let oddSnapshot = null, oddCache = [];
+function currentOddNames() {
+  const snapshot = JSON.stringify(S.glyph); if (snapshot !== oddSnapshot) { oddSnapshot = snapshot; oddCache = oddNames(S.glyph, peerIcons(), new Set(keptNames[S.glyph.name] || [])); }
+  return oddCache;
+}
 const DB = createStorage();
 const pendingSave = new Set();
 const deletedIcons = new Set();
@@ -220,7 +244,7 @@ async function flushSaves() {
   try {
     await DB.run('readwrite', st => { let last; for (const r of recs) last = r.del ? st.delete(r.name) : st.put(r); return last; });
     if (disposed) { DB.db?.close(); return; }
-  for (const r of recs) { if (r.del) EDITS.delete(r.name); else EDITS.set(r.name, r); }
+  for (const r of recs) { if (r.del) { EDITS.delete(r.name); savedAt.delete(r.name); } else { EDITS.set(r.name, r); savedAt.set(r.name, r.savedAt || Date.now()); } }
     if (!pendingSave.size) { try { localStorage.removeItem('gw-open-pending-glyph'); localStorage.removeItem('gw-open-pending-components'); localStorage.removeItem('gw-open-pending-set-style'); } catch {} }
     setSaveState(pendingSave.size ? 'unsaved' : 'saved');
   } catch (e) { names.forEach(n => pendingSave.add(n)); setSaveState('error', e); }
@@ -236,11 +260,11 @@ async function loadSaved() {
   try { knowDrawings(await DB.run('readonly', st => st.getAll(IDBKeyRange.bound('variant-', 'variant-\uffff')), 'snapshots') || []); } catch (e) { setSaveState('error', e); }
   if (disposed) { DB.db?.close(); return; }
   for (const r of recs) {
-    if (r?.deleted) { deletedIcons.add(r.name); const at = idx(r.name); if(at >= 0)S.lib.splice(at,1); EDITS.set(r.name,r); continue; }
+    if (r?.deleted) { deletedIcons.add(r.name); const at = idx(r.name); if(at >= 0)S.lib.splice(at,1); EDITS.set(r.name,r); savedAt.set(r.name, r.savedAt || 0); continue; }
     if (!r || !r.glyph || !Array.isArray(r.glyph.layers)) continue;
     if (r.original) { try { ORIG.set(r.name, normalizeGlyph(r.original)); } catch {} }
     const i = idx(r.name); if (i >= 0) S.lib[i] = r.glyph; else S.lib.push(r.glyph);
-    EDITS.set(r.name, r);
+    EDITS.set(r.name, r); savedAt.set(r.name, r.savedAt || 0);
   }
 
   try { const definitions = await DB.run('readonly', store=>store.get('component-definitions'), 'snapshots'); if (definitions?.components) { S.components = new Map(definitions.components.map(c=>[c.id,c])); projectComponents(S.lib,S.components,core); } } catch {}
@@ -602,10 +626,10 @@ function loadGlyph(i) {
   if(guidedRepair?.active&&!insetApplyActive){status('Save or discard the repair draft before switching icons.',true);return;}
   areaPolygon=null;drag=null;$('anchorMarquee')?.remove();
   closeGroupReview();
-  S.cur = i; S.glyph = tokenColored(clone(S.lib[i] || TEMPLATES.blank())); S.sel = []; lastSnap = JSON.stringify(S.glyph); penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
+  S.cur = i; S.glyph = tokenColored(clone(S.lib[i] || TEMPLATES.blank())); S.sel = []; penDraft = null;penHover=null;penCloseHover=null;grabHover=null; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
   if(S.libraryProperties)S.glyph.setStyle=libraryStyle(S.glyph,tokenStyle(S.libraryProperties));
   if(S.libraryProperties?.output)S.glyph.output=clone(S.libraryProperties.output);
-  ensureLayerNames(S.glyph); lastSnap = JSON.stringify(S.glyph); alignIconTimeline();
+  ensureLayerNames(S.glyph); takeNames(S.glyph, peerIcons()); lastSnap = JSON.stringify(S.glyph); oddSnapshot = null; alignIconTimeline();
   S.components = collectComponents(S.lib,core); renderComponents();
   S.rt.weight = strokeWeight(S.glyph);if(S.glyph.strokeCap)S.rt.cap=S.glyph.strokeCap;if(S.glyph.strokeJoin)S.rt.join=S.glyph.strokeJoin;
   renderAll(); markCurrent(); updateHistoryBtns(); updateGlyphTags(); status('');
@@ -5462,6 +5486,19 @@ function changeLayers(change) {
   S.sel = (Array.isArray(result) ? result : picked).map(node => locate(S.glyph, node)).filter(Boolean); S.anchor = null; S.selectedAnchors = [];
   commit(); refresh(true); return result;
 }
+function renameLayer(row, name) {
+  if (S.tool === 'pen') finishPen();
+  const before = clone(S.glyph), old = row.name;
+  forgetCarried(S.glyph, row, old); renameRow(S.glyph, row, name);
+  const history = [], peers = shareName(S.glyph, row.node, S.lib.filter((_, index) => index !== S.cur), { carried });
+  for (const peer of peers) {
+    const at = idx(peer.name); if (at < 0) continue;
+    const previous = clone(S.lib[at]); history.push(previous); S.lib[at] = peer; rememberCarried(previous, peer, name);
+  }
+  commit(history); pruneSel(); refresh(true);
+  if (peers.length) notice(peers.length === 1 ? `Also named in ${peers[0].name}.` : `Also named in ${peers.length} similar icons.`);
+  return true;
+}
 const groupNodes = id => S.glyph.layers.filter(layer => layer.group?.id === id).flatMap(itemsOf);
 /** true when a shape lies fully inside the closed shapes below it */
 function insideOthers(node, below) {
@@ -5622,7 +5659,12 @@ const layerActions = {
   onlySelected: row => layerActions.isSelected(row) && S.sel.reduce((n, s) => n + (s.p === null ? itemsOf(S.glyph.layers[s.l]).length : 1), 0) === leafRows(row).length,
   deselect() { finishPen(); S.sel = []; S.edges = []; S.iso = null; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null; renderTree(); renderInspector(); renderSelection(); syncToggles(); },
   toggle: row => changeLayers(glyph => { toggleRow(glyph, row); return true; }),
-  rename: (row, name) => changeLayers(glyph => { renameRow(glyph, row, name); return true; }),
+  rename: renameLayer,
+  suggestions: row => suggestNames(S.glyph, row.node, peerIcons()),
+  oddNames: currentOddNames,
+  oddRow: item => { const all = rows => rows.flatMap(row => [row, ...(row.rows ? all(row.rows) : [])]); return all(layerRows(S.glyph)).find(row => row.node === item.node); },
+  useOdd(item) { const row = layerActions.oddRow(item); if (row && item.proposal) renameLayer(row, item.proposal); },
+  keepOdd(item) { const names = new Set(keptNames[S.glyph.name] || []); names.add(item.name); keptNames[S.glyph.name] = [...names]; writeNames('gw-kept-names', keptNames); oddSnapshot = null; },
   move: (siblings, from, to) => changeLayers(glyph => moveRow(glyph, siblings, from, to, core.rawBounds)),
   group: () => changeLayers(glyph => { const nodes = pickedObjects(), id = nodes && groupObjects(glyph, nodes, core.rawBounds); return id && groupNodes(id); }),
   newGroup: () => { if (canGroup()) layerActions.group(); else changeLayers(glyph => { addEmptyGroup(glyph); return true; }); },
