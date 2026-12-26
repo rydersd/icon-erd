@@ -154,3 +154,9 @@ test('a color moves between keyframes, and a token gives way to the color in bet
   const same = pair(tinted('#336699', { colorToken: 'icon.a' }), tinted('#336699', { colorToken: 'icon.a' })); assert.equal(inbetween(same, .25).layers[0].colorToken, 'icon.a'); const short = pair(tinted('#000'), tinted('#fff')); assert.equal(inbetween(short, .25).layers[0].color, '#808080');
   const from = pair(tinted(undefined), tinted('#ff0000')); assert.equal(inbetween(from, .25).layers[0].color, undefined, 'the default color has no value to start from, so it changes at the keyframe');
 });
+
+test('another keyframe than the one on the canvas can be copied or removed', () => {
+  const glyph = waves(), copied = addFrame(glyph, 0); assert.deepEqual(ys(copied), [10, 10, 14, 18]); assert.equal(keyframes(copied).at, 1); assert.equal(y(copied), 10);
+  const less = removeFrame(glyph, 0); assert.deepEqual(ys(less), [14, 18]); assert.equal(keyframes(less).at, 1); assert.equal(y(less), 18); assert.deepEqual(ys(removeFrame(glyph, 2)), [10, 14]);
+  const drawn = draw(glyph, 21); assert.deepEqual(ys(addFrame(drawn, 0)), [10, 10, 14, 21]); assert.equal(addFrame(glyph, 9), glyph); assert.equal(removeFrame(glyph, 9), glyph);
+});

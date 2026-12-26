@@ -44,6 +44,19 @@ test('keyframes move by hold and drag, or with Alt and an arrow, and can be remo
   await button(page, 'Remove keyframe').click(); await expect(tiles(page)).toHaveCount(1); await expect(button(page, 'Remove keyframe')).toBeDisabled(); await expect(button(page, 'Play')).toBeDisabled();
 });
 
+const sheet = page => page.getByRole('menu', { name: 'Keyframe actions' }), offer = (page, name) => sheet(page).getByRole('menuitem', { name });
+const hold = async (page, i) => { const box = await tiles(page).nth(i).boundingBox(); await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await page.waitForTimeout(600); await expect(sheet(page)).toBeHidden(); await page.mouse.up(); };
+for (const draw of [false, true]) test(`holding a keyframe offers Duplicate and Delete for that keyframe (${draw ? 'draw layout' : 'full editor'})`, async ({ page }) => {
+  await page.setViewportSize(draw ? IPAD : { width: 1500, height: 1000 }); await boot(page, draw); await two(page); const all = () => page.evaluate(() => { const { S, withDrawings } = window.__gw, whole = withDrawings(S.glyph); return whole.animation.frames.map(frame => (frame.drawing || whole).layers[0].node.children[0].pts[0].y); });
+  await hold(page, 0); await expect(sheet(page)).toBeVisible(); await expect(sheet(page).getByRole('heading')).toHaveText('Keyframe 1'); const { x, y: top, width, height } = await sheet(page).boundingBox(); expect(x).toBeGreaterThanOrEqual(0); expect(top).toBeGreaterThanOrEqual(0); expect(x + width).toBeLessThanOrEqual(page.viewportSize().width); expect(top + height).toBeLessThanOrEqual(page.viewportSize().height);
+  await expect(tiles(page).nth(1), 'holding does not show it').toHaveAttribute('aria-pressed', 'true'); await offer(page, 'Duplicate').click(); await expect(sheet(page)).toBeHidden(); expect(await all()).toEqual([6, 6, 18]); await expect(tiles(page).nth(1)).toHaveAttribute('aria-pressed', 'true'); expect(await y(page)).toBe(6);
+  await tiles(page).nth(2).click({ button: 'right' }); await expect(sheet(page).getByRole('heading')).toHaveText('Keyframe 3'); await offer(page, 'Delete').click(); expect(await all()).toEqual([6, 6]); await undo(page); expect(await all()).toEqual([6, 6, 18]);
+  await tiles(page).nth(0).focus(); await page.keyboard.press('Shift+F10'); await expect(sheet(page).getByRole('heading')).toHaveText('Keyframe 1'); await page.keyboard.press('Escape'); await expect(sheet(page)).toBeHidden(); await expect(tiles(page).nth(0)).toBeFocused();
+});
+test('the last keyframe cannot be deleted', async ({ page }) => {
+  await boot(page); await toggle(page).click(); await hold(page, 0); await expect(offer(page, 'Delete')).toBeDisabled(); await expect(offer(page, 'Duplicate')).toBeEnabled();
+});
+
 for (const draw of [false, true]) test(`Play moves the drawing and the small previews, and a touch brings the drawing back (${draw ? 'draw layout' : 'full editor'})`, async ({ page }) => {
   await page.setViewportSize(draw ? IPAD : { width: 1500, height: 1000 }); await boot(page, draw); await two(page); const before = await seen(page);
   const saved = await page.evaluate(() => JSON.stringify(window.__gw.S.lib[0])); await button(page, 'Play').click();
