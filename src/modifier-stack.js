@@ -5,6 +5,7 @@ import { lineDirection } from './mirror-line.js';
 
 export const LIMITS = { all: 6, each: 3, copies: 200 };
 const clone = value => structuredClone(value), r4 = value => Math.round(value * 1e4) / 1e4;
+const ownKeys = ['op', 'stack', 'children', 'symmetry', 'transform', 'array', 'pulses']; // of a wrapper itself; all else is about the whole
 const ownerKeys = ['name', 'edge', 'hidden', ...OPERAND_KEYS];
 
 /** Only these one-child unions are modifier wrappers. Ordinary groups stay ordinary groups. */
@@ -46,11 +47,11 @@ function stepsOf(node) {
 /** The shape with these steps, in as few nodes as possible: one node holds a mirror, a turn and an array, in that order. The shape itself stays the same object; `node` is used up. */
 function build(node, steps) {
   steps = clone(steps);
-  const owner = {}, take = at => { for (const key of ownerKeys) if (at[key] != null) { owner[key] ??= at[key]; delete at[key]; } if (at.pulses && !at.pulses.along) { owner.pulses ??= at.pulses; delete at.pulses; } };
-  let at = node; while (isStack(at)) { take(at); at = at.children[0]; } take(at); delete at.symmetry; delete at.transform; delete at.array;
+  const owner = {}, take = (at, keys) => { for (const key of keys) if (at[key] != null) { owner[key] ??= at[key]; delete at[key]; } if (at.pulses && !at.pulses.along) { owner.pulses ??= at.pulses; delete at.pulses; } };
+  let at = node; while (isStack(at)) { take(at, Object.keys(at).filter(key => !ownKeys.includes(key))); at = at.children[0]; } take(at, ownerKeys); delete at.symmetry; delete at.transform; delete at.array;
   for (const step of steps) {
     const key = { mirror: 'symmetry', turn: 'transform', array: 'array' }[step.kind];
-    if (step.kind === 'mirror' && step.counted && at.transform && !at.symmetry && !at.array && !unevenScale(at)) { at.symmetry = through(inv(matrixOf(at.transform)), step).value; continue; }
+    if (step.kind === 'mirror' && step.counted && at.transform && !at.symmetry && !at.array && !step.value.oneSided && !unevenScale(at)) { at.symmetry = through(inv(matrixOf(at.transform)), step).value; continue; }
     if (at.array || step.kind !== 'array' && at.transform || step.kind === 'mirror' && at.symmetry) at = { op: 'union', stack: true, children: [at] };
     at[key] = step.value;
   }
@@ -70,8 +71,14 @@ export function moveModifier(node, from, to) {
   steps.splice(at, 1); steps.splice(end, 0, step); return build(node, steps);
 }
 
-const copies = array => !array || array.off || array.kind === 'mirror' ? 1 : (array.kind === 'grid' ? array.count * (array.rows || 1) : array.count) || 1;
-export const copiesIn = node => stackOf(node).reduce((count, entry) => count * (entry.kind === 'array' ? copies(entry.value) : entry.value.off ? 1 : 2), 1);
+const copies = array => (array.kind === 'grid' ? array.count * (array.rows || 1) : array.count) || 1;
+/** hidden ones count too: their eye can show them at any time */
+export const copiesIn = node => stackOf(node).reduce((count, entry) => count * (entry.kind === 'array' ? copies(entry.value) : 2), 1);
+/** a wrapper that holds more than its shape, or nothing, is an ordinary group from then on */
+export function tidyStacks(glyph) {
+  const walk = node => { if (node?.stack && node.children?.length !== 1) delete node.stack; for (const child of node?.children || []) walk(child); };
+  for (const layer of glyph.layers) walk(layer.node);
+}
 export function whyFull(node, kind) {
   const all = stackOf(node), ofKind = all.filter(entry => entry.kind === kind).length;
   if (all.length >= LIMITS.all) return 'Six is the most.';

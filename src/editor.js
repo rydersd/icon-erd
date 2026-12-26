@@ -33,7 +33,7 @@ import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, tu
 import { pointReadout, rotationText } from './point-readout.js';
 import { createMirrorLine, lineDirection, lineEnds } from './mirror-line.js';
 import { itemMirror, legacySymmetry, localAxis, unevenScale } from './own-mirror.js';
-import { LIMITS, addModifier as addStackModifier, bodyOf, copiesIn, isStack, moveModifier as moveStackModifier, removeModifier as removeStackModifier, stackOf, whyFull } from './modifier-stack.js';
+import { LIMITS, addModifier as addStackModifier, bodyOf, copiesIn, isStack, moveModifier as moveStackModifier, removeModifier as removeStackModifier, stackOf, tidyStacks, whyFull } from './modifier-stack.js';
 import { canFlatten, createFlattener } from './flatten.js';
 
 import paper from 'paper';
@@ -340,7 +340,7 @@ const linkedColors = () => colorTokens(S.libraryProperties?.source?.document);
 const libraryColors = () => S.libraryProperties?.source ? linkedColors() : appColors;
 const tokenColored = glyph => applyTokenColors(glyph, linkedColors().colors);
 function publish(peerHistory, libraryBefore) {
-  S.glyph = samePulses(S.glyph);
+  S.glyph = samePulses(S.glyph); tidyStacks(S.glyph);
   if (penDraft) penDraft.turned = false;
   if (S.glyph.symmetry?.oneSided && !S.glyph.symmetry.off && !core.oneSide(S.glyph.symmetry)) core.stopOneSided(S.glyph); // it became another symmetry
   if(guidedRepair?.active){ensureLayerNames(S.glyph);guidedRepair.recordCommit();updateHistoryBtns();return;}
@@ -4524,7 +4524,7 @@ const clearMirrorMarks = node => { delete node.beforeMirror; for (const child of
 /** the outermost node of the stack a node is in; without a stack the node itself */
 const topOf = s => { let { p } = s; while (p.length && isStack(getNode({ l: s.l, p: p.slice(0, -1) }))) p = p.slice(0, -1); return { l: s.l, p }; };
 const stackAt = top => stackOf(getNode(top)).map((entry, index) => { let { p } = top, node = getNode(top); while (node !== entry.node) { p = [...p, 0]; node = node.children[0]; } return { ...entry, index, off: !!entry.value.off, s: { l: top.l, p } }; });
-const placeOf = top => JSON.stringify([S.glyph.name, top.l, top.p]);
+const placeOf = top => JSON.stringify([S.glyph.name, layerOf(top).id, top.p]);
 const chooseMember = (top, index) => { const entry = stackOf(getNode(top))[index]; S.modifier = entry ? { at: placeOf(top), kind: entry.kind, index } : null; };
 /** the mirror or array that the tools change: the one that was chosen, as long as its shape is, otherwise the last one */
 function currentMember(top, kind) {

@@ -1,13 +1,13 @@
 /** Flatten: shapes, Booleans, copies and mirrored halves become the plain paths that they draw. The drawing looks the same. */
 import { OPERAND_KEYS } from './boolean-ops.js';
-import { isStack } from './modifier-stack.js';
+import { bodyOf, isStack, stackOf } from './modifier-stack.js';
 import { listsItems, ownLayers } from './layer-objects.js';
 import { toPts } from './pen-slice.js';
 
 const ON = 1e-3, turns = sym => !!sym && !sym.off && (!!sym.mirror || (sym.rotate || 1) > 1), some = (node, test) => !!node && (test(node) || (node.children || []).some(child => some(child, test)));
 const joined = node => some(node, n => n.fusion);
 /** true when flattening makes a shape simpler; shapes that were fused keep their own controls */
-export const canFlatten = node => !!node && !joined(node) && !!(isStack(node) || node.children || node.array && !node.array.off || turns(node.symmetry) || node.deform?.length);
+export const canFlatten = node => !!node && !joined(node) && !!(isStack(node) ? stackOf(node).some(({ value }) => !value.off) || canFlatten(bodyOf(node)) : node.children || node.array && !node.array.off || turns(node.symmetry) || node.deform?.length);
 
 export function createFlattener(core, paper) {
   const close = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= ON;

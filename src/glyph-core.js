@@ -752,23 +752,21 @@ export function createGlyphCore(paper) {
     return out;
   }
   function joinOpen(paths, tol = 1e-3) {
-    const list = paths.slice();
+    const list = paths.slice(), endsOf = p => { const { point: a } = p.firstSegment, { point: b } = p.lastSegment; return [a.x, a.y, b.x, b.y]; }, near = (x, y, u, v) => Math.abs(x - u) <= tol && Math.hypot(x - u, y - v) <= tol, spots = list.map(endsOf); // read once: every pair is compared
     let changed = true;
     while (changed) {
       changed = false;
       outer: for (let i = 0; i < list.length; i++) for (let j = 0; j < list.length; j++) {
         if (i === j) continue;
+        const [x0, y0, x1, y1] = spots[i], [u0, v0, u1, v1] = spots[j]; if (!(near(x0, y0, u0, v0) || near(x0, y0, u1, v1) || near(x1, y1, u0, v0) || near(x1, y1, u1, v1))) continue;
         const a = list[i], b = list[j];
         if (a.closed || b.closed || (a.data.cap || '') !== (b.data.cap || '') || a.data.apart && a.data.apart === b.data.apart) continue; // halves that were not to merge
-        const ends = [a.firstSegment.point, a.lastSegment.point], bends = [b.firstSegment.point, b.lastSegment.point];
-        if (ends.some(e => bends.some(f => e.isClose(f, tol)))) {
-          const cap = a.data.cap, apart = a.data.apart || b.data.apart;
-          a.join(b, tol);
-          if (cap) a.data.cap = cap; if (apart) a.data.apart = apart;
-          list.splice(j, 1);
-          changed = true;
-          break outer;
-        }
+        const cap = a.data.cap, apart = a.data.apart || b.data.apart;
+        a.join(b, tol);
+        if (cap) a.data.cap = cap; if (apart) a.data.apart = apart;
+        spots[i] = endsOf(a); list.splice(j, 1); spots.splice(j, 1);
+        changed = true;
+        break outer;
       }
     }
     for (const p of list) {

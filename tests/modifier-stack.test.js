@@ -4,7 +4,8 @@ import paper from 'paper/dist/paper-core.js';
 import { createGlyphCore } from '../src/glyph-core.js';
 import { normalizeGlyph } from '../src/library-io.js';
 import { layerRows } from '../src/layer-groups.js';
-import { LIMITS, addModifier, bodyOf, copiesIn, moveModifier, removeModifier, stackOf, whyFull } from '../src/modifier-stack.js';
+import { canFlatten } from '../src/flatten.js';
+import { LIMITS, addModifier, bodyOf, copiesIn, moveModifier, removeModifier, stackOf, tidyStacks, whyFull } from '../src/modifier-stack.js';
 
 // Several mirrors and arrays on one shape: each works on the result of the one below it.
 new paper.Project(); const core = createGlyphCore(paper), copy = value => structuredClone(value), round = v => Math.round(v * 100) / 100;
@@ -62,4 +63,22 @@ test('a mirror keeps its cut and its merging when the order changes', () => {
 });
 test('a first mirror on a turned shape has its line where it was asked for', () => {
   const shape = line({ transform: { rotate: 90, origin: [4.5, 4.5] } }), made = addModifier(copy(shape), 'mirror', mirror('x')); const [a, b] = drawn(made); assert.deepEqual([a[0] + b[2], a[2] + b[0]], [24, 24]); assert.equal(made.stack, undefined);
+});
+test('hidden arrays count for the limit, because their eye can show them again', () => {
+  const made = stacked(line(), ['array', { ...row(20, 1), off: true }], ['array', row(10, 1, 90)]); assert.equal(copiesIn(made), 200); assert.equal(whyFull(made, 'array'), 'That would be more than 200 copies.');
+});
+test('a file with a stack past the limits is refused', () => {
+  const past = [[row(24, 1), row(24, 1), row(24, 1)], Array(4).fill(row(2, 1))].map(all => icon(stacked(line(), ...all.map(value => ['array', value])))); for (const glyph of past) assert.throws(() => normalizeGlyph(copy(glyph)), /too many/);
+});
+test('a wrapper that got more shapes, or none, is an ordinary group', () => {
+  const made = icon(stacked(line(), ['mirror', mirror('x')], ['mirror', mirror('y')])), top = made.layers[0].node.children[0]; top.children.push(line()); tidyStacks(made); assert.equal(top.stack, undefined); assert.doesNotThrow(() => normalizeGlyph(copy(made)));
+});
+test('what else the whole stack has stays with it', () => {
+  const made = { ...stacked(line(), ['mirror', mirror('x')], ['mirror', mirror('y')]), fusion: { gap: 1 } }; for (const next of [addModifier(copy(made), 'array', row(2, 1)), removeModifier(copy(made), 0), moveModifier(copy(made), 0, 1)]) assert.deepEqual(next.fusion, { gap: 1 });
+});
+test('a one-sided mirror from an older file on a turned shape is not cut on the wrong side', () => {
+  const base = line({ transform: { flipX: true, origin: [4.5, 4.5] } }), sided = { ...mirror('x'), oneSided: 'left' }, there = { op: 'union', stack: true, name: 'Blade', children: [copy(base)], symmetry: sided }; assert.deepEqual(drawn(addModifier(copy(base), 'mirror', sided)), drawn(there)); assert.equal(drawn(there).length, 2);
+});
+test('a stack with everything hidden has nothing to flatten', () => {
+  const off = way => ({ ...mirror(way), off: true }); assert.equal(canFlatten(stacked(line(), ['mirror', off('x')], ['mirror', off('y')])), false); assert.equal(canFlatten(stacked(line(), ['mirror', off('x')], ['mirror', mirror('y')])), true);
 });
