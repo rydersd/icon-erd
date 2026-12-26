@@ -120,7 +120,7 @@ const S = {
   sourceAnchor: null,
   selectedAnchors: [],
   anchor: null, // index of the selected anchor on the selected pen path
-  tool: 'select', hmode: 'shape', lockAspect: true,
+  tool: 'select', drawShape: 'pen', hmode: 'shape', lockAspect: true,
   areaMode: 'marquee', areaScope: 'anchors',
   rt: { weight: 1.2, cap: 'round', join: 'round', hint: false, rtl: false },
   undo: [], redo: [], iconHistories: {}, resolved: [],
@@ -1724,9 +1724,7 @@ const pointActions = {
     });
   },
   setKind: smooth => changePoints((node, i) => { if (isSmooth(node, i) !== smooth) (smooth ? makeSmooth : makeCorner)(node, i); }),
-  dropHandles: () => changePoints(makeCorner),
   round: () => changePoints((node, i, to, back, at) => { const tenth = v => Math.round(v * 10) / 10; for (const side of ['in', 'out']) if (node.pts[i][side]) node.pts[i][side] = back(tenths(to(node.pts[i][side]))).map(r4); movePoint(node, i, at, p => ({ x: tenth(p.x), y: tenth(p.y) })); }),
-  looks: () => rounding.state(), look: (change, live) => rounding.change('own', change, live), same: () => rounding.reset('own'), settle: () => rounding.settle(),
   remove() { deleteAnchor(); },
 };
 const pointAnchors = () => chosenPoints().map(({ s, i }) => ({ selection: s, index: i }));
@@ -1885,9 +1883,18 @@ function pullArm(node, { h, start }, pos, ev) {
   const next = turnArm(ev.altKey ? { ...at, broken: true } : at, h.side, local(to), SNAP_IN / pxPerUnit() / scale, local(pos)); if (!at.broken) delete next.broken;
   node.pts[h.of] = next;
 }
-/** a second tap on the same point opens its options when it lifts, so a tap followed by a drag still moves the point */
+/** a second tap on the same point retracts or restores its handles when it lifts, so a tap followed by a drag still moves the point */
 let tapped = null; // { s, i, turned, t, x, y }: the point tapped last
+const retractedHandles = new Map();
 const TAP_AGAIN = 400;
+const retractedKey = (s, i, node) => `${S.glyph.name}:${treeKey(s)}:${i}:${node.pts.length}`;
+function togglePointHandles() {
+  changePoints((node, i, to, back, { s }) => {
+    const point = node.pts[i], key = retractedKey(s, i, node);
+    if (point.in || point.out) { retractedHandles.set(key, { ...(point.in ? { in: clone(point.in) } : {}), ...(point.out ? { out: clone(point.out) } : {}), ...(point.broken ? { broken: true } : {}) }); makeCorner(node, i); return; }
+    const saved = retractedHandles.get(key); if (saved) Object.assign(point, clone(saved)); else makeSmooth(node, i);
+  });
+}
 function noteTap(own, ev) {
   const before = tapped, { start, press } = own, now = performance.now(); tapped = null;
   if (!drawLayout?.on || !['pen', 'direct'].includes(S.tool) || now - press.t > TAP_AGAIN || !restsAt(press, ev)) return;
@@ -1898,8 +1905,7 @@ function noteTap(own, ev) {
   const again = before && press.t - before.t <= TAP_AGAIN && same(before.s, at.s) && (penDraft?.turned && !before.turned ? getNode(at.s).pts.length - 1 - before.i : before.i) === at.i && Math.hypot(ev.clientX - before.x, ev.clientY - before.y) <= (ev.pointerType === 'touch' ? 24 : 14);
   if (!again) { tapped = { ...clone(at), turned: !!penDraft?.turned, t: now, x: ev.clientX, y: ev.clientY }; return; }
   let { s, i } = at; if (penDraft) { penDraft.turned ||= before.turned; if (penDraft.turned) i = 0; finishPen(); } // the first tap had begun to continue this path
-  S.sel = [clone(s)]; S.anchor = i; S.selectedAnchors = S.tool === 'direct' ? [{ selection: clone(s), index: i }] : []; renderTree(); renderInspector(); renderSelection();
-  const q = new DOMPoint(point.x, point.y).matrixTransform(cv.getScreenCTM()); drawLayout.pointOptions(chosenPoints()[0], q.x, q.y);
+  S.sel = [clone(s)]; S.anchor = i; S.selectedAnchors = S.tool === 'direct' ? [{ selection: clone(s), index: i }] : []; renderTree(); renderInspector(); renderSelection(); togglePointHandles();
 }
 function toUnits(ev) { const pt = cv.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; const q = pt.matrixTransform(cv.getScreenCTM().inverse()); return { x: q.x, y: q.y }; }
 /** a point of a shape that its mirror does not show */
@@ -2096,6 +2102,7 @@ function releaseHold() { if (!held) return; const { timer, remove } = held; clea
 function watchHold(ev) {
   releaseHold();
   if (!drawLayout?.on || gesture?.id !== ev.pointerId || ev.altKey || ev.shiftKey || guidedRepair?.active) return;
+  if (S.tool === 'pen' && drawLayout.shape !== 'pen') return;
   const bends = drag?.kind === 'handle' && drag.h.kind === 'ctrl' && getNodeOrNull(drag.s)?.pts?.[drag.h.of];
   if (bends) { if (isLinked(bends)) held = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, drag, timer: setTimeout(breakHandle, HOLD) }; return; }
   const pos = pointAt(ev), points = drag && ['pen', 'direct'].includes(S.tool) && (['stroke', 'move', 'anchor', 'anchors'].includes(drag.kind) || drag.kind === 'handle' && drag.h.kind === 'pt' && drag.h.ai != null), at = points && litAt(pos, ev, holdable());
@@ -2258,8 +2265,8 @@ listen(cv, 'pointerdown', ev => {
     drag = { kind: axh.kind, sc: axh.sc, sym, start: a, Mi: inv(axh.sc.M), from: pos, moved: false };
     cv.setPointerCapture(ev.pointerId); return;
   }
-  const freehand = drawLayout?.on && tool === 'pen' && !guidedRepair?.active, grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev, freehand ? inSelection : null);
-  if (freehand && (grab || penDraft || !hit)) { strokeDown(pos, ev); return; }
+  const freehand = drawLayout?.on && tool === 'pen' && !guidedRepair?.active, shapeDraw = freehand && drawLayout.shape !== 'pen', grab = tool === 'pen' && !ev.altKey && penGrab(pos, ev, freehand ? inSelection : null);
+  if (freehand && (shapeDraw || grab || penDraft || !hit)) { strokeDown(pos, ev); return; }
   if (grab) { startPenGrab(grab, pos, ev); return; }
   if (tool === 'pen' && (penDraft || !hit)) {
     if (!penDraft) { const o = hitOutline(pos); if (o) { insertAnchor(o, ev); return; } }
@@ -2350,14 +2357,14 @@ listen(cv, 'pointermove', ev => {
   if (!drag) {
     if (S.tool === 'edge') { const reach = grabReach(ev), touch = ev.pointerType === 'touch', [grip] = touch ? [] : gripsAt(pos, reach), lit = touch ? null : grip ? { grip: grip.at } : edgeAt(pos, reach), key = lit && JSON.stringify([lit.grip, lit.l, lit.p, lit.index]); if (key !== (edgeHover && edgeHover.key)) { edgeHover = lit && { ...lit, key }; renderSelection(); } return; }
     if(areaPolygon){areaPolygon.cursor=pos;renderArea([...areaPolygon.points,pos]);return;}
-    if (S.tool === 'pen') {
+    if (S.tool === 'pen' && (!drawLayout?.on || drawLayout.shape === 'pen')) {
       const lit = penGrab(pos, ev, ownOnly()), changed = lit?.x !== grabHover?.x || lit?.y !== grabHover?.y;
       grabHover = lit; if (changed && lit) status(lit.action === 'continue' ? 'End point: press to continue this path.' : `Anchor ${lit.i + 1}: press and drag to move it.`);
       if (lit) { penHover = penCloseHover = insertHover = null; cv.classList.remove('insert'); if (changed) renderSelection(); return; }
       if (changed) renderSelection();
     }
-    if (S.tool === 'pen' && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || drawPt(pos, penDraft.s);renderSelection(); }
-    else if (S.tool === 'pen') { const o = drawLayout?.on ? hitOutline(pos, grabReach(ev), inSelection) : hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y, ...(drawLayout?.on ? { f: o.f } : {}) } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
+    if (S.tool === 'pen' && (!drawLayout?.on || drawLayout.shape === 'pen') && penDraft) { const next=penClosingPoint(pos, ev);if(!!next!==!!penCloseHover)status(next?'Click the highlighted endpoint to close this path.':'Pen: click to add anchors; return to the first endpoint to close.');penCloseHover=next;penHover=next || drawPt(pos, penDraft.s);renderSelection(); }
+    else if (S.tool === 'pen' && (!drawLayout?.on || drawLayout.shape === 'pen')) { const o = drawLayout?.on ? hitOutline(pos, grabReach(ev), inSelection) : hitOutline(pos); const had = !!insertHover; insertHover = o ? { x: o.x, y: o.y, ...(drawLayout?.on ? { f: o.f } : {}) } : null; cv.classList.toggle('insert', !!o); if (o || had) renderSelection(); }
     return;
   }
   if(drag.kind==='area-selection') {
@@ -2626,7 +2633,23 @@ function strokeLit(pos, ev, only) {
   return { lit: null, at: pos };
 }
 /** A stroke takes hold only of what is selected; anywhere else it is a new object. Nothing changes until the Pencil lifts, except that a grabbed anchor follows it. */
+function shapeStroke(shape, from, to) {
+  const a = drawPt(from, null), b = drawPt(to, null), rawW = Math.abs(to.x - from.x), rawH = Math.abs(to.y - from.y);
+  let dx = b.x - a.x, dy = b.y - a.y;
+  if (Math.abs(rawW - rawH) <= .6 && Math.abs(rawW - rawH) <= Math.max(rawW, rawH) * .08) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    dx = (dx || to.x - from.x) < 0 ? -side : side; dy = (dy || to.y - from.y) < 0 ? -side : side;
+  }
+  if (shape === 'ellipse') return { shape, cx: r4(a.x + dx / 2), cy: r4(a.y + dy / 2), rx: r4(Math.abs(dx) / 2), ry: r4(Math.abs(dy) / 2) };
+  return { shape, x: r4(Math.min(a.x, a.x + dx)), y: r4(Math.min(a.y, a.y + dy)), w: r4(Math.abs(dx)), h: r4(Math.abs(dy)), r: shape === 'rect' ? [0, 0, 0, 0] : 0 };
+}
 function strokeDown(pos, ev) {
+  const shape = drawLayout?.shape;
+  if (shape && shape !== 'pen') {
+    const from = drawPt(pos, null);
+    drag = { kind: 'stroke', shape, from, rawFrom: pos, points: [from], node: shapeStroke(shape, pos, pos), selection: { sel: clone(S.sel), anchor: S.anchor, anchors: clone(S.selectedAnchors) }, begun: false, mode: 'new', press: { x: ev.clientX, y: ev.clientY }, reach: grabReach(ev) };
+    capture(ev); renderSelection(); return;
+  }
   const { lit, at, map } = strokeLit(pos, ev, inSelection), other = lit || penDraft ? null : strokeLit(pos, ev).lit; if (map) gesture.map = map;
   drag = { kind: 'stroke', lit, other, from: at, points: [at], begun: false, mode: 'new', press: { x: ev.clientX, y: ev.clientY }, still: { x: ev.clientX, y: ev.clientY }, reach: grabReach(ev), held: null };
   insertHover = lit?.action === 'reshape' ? { x: lit.x, y: lit.y, f: lit.f } : null; grabHover = lit && ['move', 'continue'].includes(lit.action) ? lit : null; penHover = null;
@@ -2644,6 +2667,7 @@ function strokeMove(ev) {
     if (d.lit) d.mode = d.lit.action;
     S.anchor = null; S.selectedAnchors = []; if (d.mode === 'new') S.sel = []; grabHover = null; renderSelection();
   }
+  if (d.shape) { d.node = shapeStroke(d.shape, d.rawFrom, pos); renderStroke(d); return; }
   if (d.held) { d.node = d.held.shape.node(d.held.from, pos) || d.node; renderStroke(d); return; }
   for (const each of ev.getCoalescedEvents?.() || []) d.points.push(strokePoint(each));
   d.points.push(pos);
@@ -2652,7 +2676,7 @@ function strokeMove(ev) {
 }
 /** the Pencil rests at the end of a stroke: it becomes the clean shape it is closest to, and can be dragged to size */
 function holdStroke(d) {
-  if (drag !== d || d.held) return;
+  if (drag !== d || d.held || d.shape) return;
   const shape = recognize(paper, d.points, { snap: p => drawPt(p, d.lit?.s || (d.lit?.f && { l: d.lit.f.l })), step: S.snap, open: d.mode !== 'new' }); if (!shape) return;
   const from = d.points.at(-1), node = shape.node(from, from); if (!node) return;
   d.held = { shape, from }; d.node = node; renderStroke(d);
@@ -2660,7 +2684,7 @@ function holdStroke(d) {
 function renderStroke(d) {
   const layer = $('gStroke'); layer.replaceChildren(); if (!d) return;
   const d0 = d.node ? core.form(d.node, []).d : 'M' + d.points.map(p => `${r4(p.x)} ${r4(p.y)}`).join('L'), width = strokeWeight(S.glyph), style = { d: d0, fill: 'none', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  const sym = S.glyph.symmetry, of = d.mode !== 'new' && (d.lit?.s || d.lit?.f); if (sym?.mirror && (of?.p ? !leftAlone(of.l, of.p) : !sym.only)) for (const m of core.symmetryMatrices(sym).slice(1)) el('path', { ...style, transform: `matrix(${m.join(' ')})`, stroke: 'currentColor', 'stroke-opacity': .3 }, layer);
+  const sym = S.glyph.symmetry, of = d.mode !== 'new' && (d.lit?.s || d.lit?.f); if (sym?.mirror && (d.node || (of?.p ? !leftAlone(of.l, of.p) : !sym.only))) for (const m of core.symmetryMatrices(sym).slice(1)) el('path', { ...style, transform: `matrix(${m.join(' ')})`, stroke: 'currentColor', 'stroke-opacity': .3 }, layer);
   el('path', { ...style, stroke: d.node ? 'var(--sel)' : 'currentColor', 'stroke-opacity': .8, 'data-stroke': d.held?.shape.kind || 'hand' }, layer);
   if (d.mode === 'new' && !d.node && closesAt(d.points, Math.max(.8, d.reach)) > 0) el('circle', { cx: d.from.x, cy: d.from.y, r: 10 / pxPerUnit(), fill: 'none', stroke: 'var(--sel)', 'stroke-width': 2, 'data-close-preview': 'true', ...NS }, layer);
 }
@@ -2668,9 +2692,9 @@ const mapPts = (pts, M) => pts.map(p => { const q = ap(M, p), next = { ...p, x: 
 function strokeUp(ev) {
   const d = drag; clearTimeout(d.timer); renderStroke(null); insertHover = grabHover = null; drag = null;
   if (ev?.type === 'pointercancel') { renderSelection(); return; }
-  if (!d.begun) { strokeTap(d, ev); return; }
+  if (!d.begun) { if (!d.shape) strokeTap(d, ev); else renderSelection(); return; }
   const before = clone(S.glyph), done = { new: newStroke, continue: continueStroke, reshape: reshapeStroke }[d.mode](d);
-  if (done) { if (S.sel.length === 1) trimAtMirror(S.sel[0]); commit(); refresh(true); } else { S.glyph = before; S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
+  if (done) { if (S.sel.length === 1) trimAtMirror(S.sel[0]); commit(); refresh(true); } else { S.glyph = before; if (d.shape) { S.sel = d.selection.sel; S.anchor = d.selection.anchor; S.selectedAnchors = d.selection.anchors; } else S.sel = S.sel.filter(s => s.p === null ? S.glyph.layers[s.l] : getNodeOrNull(s)); refresh(true); }
 }
 const getNodeOrNull = s => { try { return getNode(s); } catch { return null; } };
 /** a tap selects the shape under it; on the selected shape it takes hold of an anchor or adds one to the line; elsewhere it places the next point */
@@ -2682,6 +2706,7 @@ function strokeTap(d, ev) {
 }
 function newStroke(d) {
   let node = d.node;
+  if (d.shape && (node.shape === 'ellipse' ? node.rx * 2 < .2 || node.ry * 2 < .2 : node.w < .2 || node.h < .2)) return false;
   if (!node) {
     const end = closesAt(d.points, Math.max(.8, d.reach)), closed = end > 0, last = d.points.at(-1), meet = closed ? null : nearestTarget(formCache.filter(f => f.n.shape === 'pen' && !f.n.closed && !f.n.hidden && S.glyph.layers[f.l].visible !== false).flatMap(f => [f.n.pts[0], f.n.pts.at(-1)].map(q => ap(fullMatrix(f), q))), last, d.reach);
     const pts = fitStroke([...(closed ? d.points.slice(0, end + 1) : d.points.slice(0, -1)), ...(closed ? [] : [meet || last])], { closed, snap: p => meet && Math.hypot(p.x - meet.x, p.y - meet.y) < 1e-3 ? meet : drawPt(p, null) }); if (!pts) return false;
@@ -3431,6 +3456,7 @@ function setTool(t) {
   if (gesture?.deferred) cancelGesture();
   areaPolygon=null;$('anchorMarquee')?.remove();renderErase();
   if (S.tool === 'pen' && t !== 'pen') finishPen();
+  if (t !== 'pen') S.drawShape = 'pen';
   if (t === 'edge') { S.anchor = null; S.selectedAnchors = []; } S.edges = []; edgeHover = null;
   S.tool = t; if (t === 'direct') S.hmode = 'shape'; else if (t === 'select') { S.anchor = null; S.selectedAnchors = []; S.hmode = 'transform'; } else if (drawLayout?.on) S.hmode = 'shape';
   cv.classList.toggle('direct', t === 'direct'); cv.classList.toggle('pen', t === 'pen');cv.classList.toggle('area',t==='area'); syncToggles(); renderSelection();
@@ -3439,6 +3465,12 @@ function setTool(t) {
   if(t==='area')status(`${areaLabels[S.areaMode]} selection: ${S.areaScope}. Shift adds; Option/Alt subtracts. ${S.areaMode==='polygon'?'Click vertices; Return, double-click or click first vertex to finish; Escape cancels. Objects must be fully enclosed.':'Drag to select. Objects must be fully enclosed.'}`);
   const area=$('areaSelectBtn');area.classList.toggle('active',t==='area');area.setAttribute('aria-pressed',String(t==='area'));
   renderToolHint();
+}
+function setDrawShape(shape) {
+  const next = ['pen', 'rect', 'triangle', 'ellipse'].includes(shape) ? shape : 'pen';
+  if (S.tool === 'pen') finishPen();
+  S.drawShape = next;
+  if (S.tool !== 'pen') setTool('pen'); else { syncToggles(); renderSelection(); }
 }
 
 // Keyboard preferences are editor chrome, kept outside exported artwork.
@@ -5699,7 +5731,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
     touchRules.fingersSelect = on; if (!on) uprightCanvas();
     if (on) { setPlace('icon'); closeGroupReview(); closePopup(); }
     if (!S.glyph) return;
-    finishPen(); if (on) S.iso = null;
+    finishPen(); S.drawShape = 'pen'; if (on) S.iso = null;
     setTool(on && S.tool === 'area' ? 'select' : !on && S.tool === 'edge' ? 'direct' : S.tool); renderGrid(); refresh(true);
   },
   icons() {
@@ -5714,7 +5746,7 @@ drawLayout = createDrawLayout({ root, S, listen, api: {
   },
   open(name) { finishPen(); selectLibraryIcon(name, {}); $('zoomFit').onclick(); },
   undo, redo, canUndo: () => !$('undoBtn').disabled, canRedo: () => !$('redoBtn').disabled,
-  tool: setTool, area: chooseArea, areaShape, drafting: () => !!penDraft, finish: finishPen,
+  tool: setTool, drawShape: () => S.drawShape, setDrawShape, area: chooseArea, areaShape, drafting: () => !!penDraft, finish: finishPen,
   paint: toggleSolid, solid: isSolid, original: nextBehind, behind: shownBehind, pasted: {
     paper, picture: () => S.glyph.referenceImage || null, ready() { if (gesture) cancelGesture(); finishPen(); uprightCanvas(); }, notice: message => status(message, true),
     place: placePicture, editable: editPicture,

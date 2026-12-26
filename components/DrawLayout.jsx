@@ -15,6 +15,9 @@ const PATHS = {
   parallel: <path d="M8 20L12 4M13 20l4-16" />,
   square: <path d="M5 4v15h15M5 13.500h5.500V19" />,
   draw: <path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" />,
+  rect: <rect x="4" y="5" width="16" height="14" rx="1" />,
+  triangle: <path d="M12 4l8 16H4z" />,
+  oval: <ellipse cx="12" cy="12" rx="8" ry="5.5" />,
   erase: <path d="M8.500 19h11M4.500 14.500L14 5a1.800 1.800 0 0 1 2.500 0l3 3a1.800 1.800 0 0 1 0 2.500L11 19H8zM9 10l5.500 5.500" />,
   array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
   lines: <><path d="M4 20 20 4" /><circle cx="12" cy="12" r="2.6" /></>,
@@ -36,7 +39,7 @@ const PATHS = {
   thinner: <path d="M6 12h12" />,
   thicker: <path d="M6 12h12M12 6v12" />,
 };
-const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true">{PATHS[name]}</svg>;
+const Icon = ({ name, ...props }) => <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>{PATHS[name]}</svg>;
 const Bar = ({ action, label, icon = action }) => <button type="button" data-draw={action} aria-label={label}><Icon name={icon} /></button>;
 const Tool = ({ action, label }) => <button type="button" data-draw={action} aria-pressed="false"><Icon name={action} /><span>{label}</span></button>;
 
@@ -88,7 +91,10 @@ export function DrawLayout() {
       </div>
       <button type="button" data-draw="area" aria-pressed="false" title="Tap again to change between a box and a lasso"><Icon name="marquee" /><Icon name="lasso" /><span>Marquee</span></button>
       <hr />
-      <Tool action="draw" label="Draw" />
+      <div className="draw-level draw-shape-level" id="drawShapeLevel" role="group" aria-label="Draw tools">
+        <button type="button" data-draw="draw" aria-pressed="false" aria-label="Draw"><span className="draw-shape-icon"><Icon name="draw" data-shape-icon="pen" /><Icon name="rect" data-shape-icon="rect" /><Icon name="triangle" data-shape-icon="triangle" /><Icon name="oval" data-shape-icon="ellipse" /></span><span>Draw</span></button>
+        {[['rect', 'Rectangle'], ['triangle', 'Triangle'], ['ellipse', 'Oval']].map(([shape, label]) => <button key={shape} type="button" data-draw={`shape-${shape}`} aria-label={label} aria-pressed="false" hidden><Icon name={shape === 'ellipse' ? 'oval' : shape} /></button>)}
+      </div>
       <Tool action="erase" label="Erase" />
       <Tool action="paste" label="Paste" />
       <hr />
@@ -127,14 +133,12 @@ export function DrawLayout() {
         <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
       </div>
     </div>
-    <div className="point-options" id="pointOptions" role="dialog" aria-label="Point options" hidden>
-      <div className="point-choice"><Kind /></div>
-      <div className="point-choice point-shape">{STYLES.map(name => <button key={name} type="button" data-option={name.toLowerCase()} aria-pressed="false">{name}</button>)}</div>
-      <Slider name="point" label="Corner size" />
-      <div className="point-choice point-ends" role="group" aria-label="Line end">{ENDS.map(([end, name]) => <button key={end} type="button" data-option={`end-${end}`} aria-label={`${name} end`} aria-pressed="false">{name}</button>)}</div>
-      <button type="button" data-option="same">Same as icon</button>
-      <button type="button" data-option="handles">Remove handles</button>
-      <button type="button" data-option="delete" className="danger">Delete point</button>
+    <div className="icon-sheet draw-shapes" id="drawShapes" role="dialog" aria-label="Draw shapes" tabIndex={-1} hidden>
+      <div role="radiogroup" aria-label="Shape">
+        {[['pen', 'draw', 'Pencil'], ['rect', 'rect', 'Rectangle'], ['triangle', 'triangle', 'Triangle'], ['ellipse', 'oval', 'Oval']].map(([shape, icon, label]) => <button key={shape} type="button" data-draw-shape={shape} role="radio" aria-checked="false"><Icon name={icon} /><span>{label}</span></button>)}
+      </div>
+      <hr />
+      <label><input type="checkbox" /> <span>Pin shapes to toolbar</span></label>
     </div>
     <div className="draw-chip" id="drawChip" role="group" aria-label="What the new shape does" hidden>
       <button type="button" data-chip="join" aria-pressed="false">Join</button>

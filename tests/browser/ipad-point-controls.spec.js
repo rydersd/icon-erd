@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// The info bar, corner and smooth points, curve handles, the options of a point, and Undo in the draw layout.
+// The info bar, corner and smooth points, curve handles, a double tap on a point, and Undo in the draw layout.
 test.use({ viewport: { width: 1376, height: 1000 }, hasTouch: true });
 const LINE = { shape: 'pen', name: 'line', closed: false, pts: [{ x: 4, y: 12 }, { x: 12, y: 12, in: [-3, 0], out: [3, 0] }, { x: 20, y: 12 }] };
 const BOX = { shape: 'pen', name: 'box', closed: true, pts: [[4, 4], [20, 4], [20, 20], [4, 20]].map(([x, y]) => ({ x, y })) };
@@ -24,7 +24,6 @@ const field = (page, name) => bar(page).getByRole('textbox', { name, exact: true
 const values = async page => Promise.all(['X', 'Y', 'In angle', 'In length', 'Out angle', 'Out length'].map(name => field(page, name).inputValue()));
 const type = async (page, name, value) => { await field(page, name).fill(value); await page.keyboard.press('Enter'); };
 const palm = page => page.waitForTimeout(550); // fingers are ignored for half a second after the Pencil
-const options = page => page.getByRole('dialog', { name: 'Point options' });
 
 test('a handle dragged onto its point goes away and leaves the other one; dragging out again keeps it', async ({ page }) => {
   await boot(page); await tap(page, [12, 12]); const n = await steps(page);
@@ -64,20 +63,25 @@ test('Snap 0.1 rounds the point, sets the step for dragging, and gives the old s
   await pull(page, [16.2, 10.4], [15.43, 8.11]); const out = (await point(page)).out, tenth = v => Math.abs(v * 10 - Math.round(v * 10)); expect(tenth(Math.hypot(...out))).toBeLessThan(.02); expect((await values(page)).slice(4)).toEqual([expect.stringMatching(/^\d+(\.\d)?$/), expect.stringMatching(/^\d+(\.\d)?$/)]);
   await snap.tap(); expect(await page.evaluate(() => window.__gw.S.snap)).toBe(1); await expect(snap).not.toBeChecked(); await snap.tap(); await button(page, 'Snap grid').tap(); await expect(snap).not.toBeChecked();
 });
-test('a double tap on a point opens its options, with Draw and with Anchor', async ({ page }) => {
-  await boot(page, icon([BOX])); const n = await steps(page); await tap(page, [20, 4]); await tap(page, [20, 4]); await expect(options(page)).toBeVisible(); expect(await steps(page)).toBe(n);
-  const pick = name => options(page).getByRole('button', { name, exact: true }), own = () => page.evaluate(() => window.__gw.S.glyph.layers[0].node.children[0].pts[1].corner), size = options(page).getByRole('spinbutton', { name: 'Corner size' }); await pick('Round').tap(); expect(await own()).toEqual({ style: 'round', size: 1.5 }); await expect(pick('Round')).toHaveAttribute('aria-pressed', 'true');
-  await pick('Chamfer').tap(); await size.tap(); await size.fill('2'); await page.keyboard.press('Enter'); expect(await own()).toEqual({ style: 'chamfer', size: 2 }); expect(await steps(page)).toBe(n + 3); await pick('Same as icon').tap(); expect(await own()).toBeUndefined(); await expect(pick('Same as icon')).toBeHidden(); expect(await steps(page)).toBe(n + 4);
-  await pick('Smooth point').tap(); await expect(pick('Round')).toBeHidden(); expect((await point(page)).in).toHaveLength(2); await tap(page, [12, 23.5]); await expect(options(page)).toBeHidden();
-  await button(page, 'Anchor').tap(); const finger = { by: 'touch' }; await palm(page); await tap(page, [4, 20], finger); await tap(page, [4, 20], finger); await expect(options(page)).toBeVisible(); await pick('Delete point').tap(); await expect(options(page)).toBeHidden(); expect(await page.evaluate(() => window.__gw.S.glyph.layers[0].node.children[0].pts.length)).toBe(3);
+test('a double tap on a point retracts its handles, and another brings them back, with Draw and with Anchor', async ({ page }) => {
+  await boot(page); const had = await point(page), n = await steps(page), twice = async (at, more) => { await tap(page, at, more); await tap(page, at, more); await page.waitForTimeout(450); }; await twice([12, 12]); expect(await point(page)).toEqual({ x: 12, y: 12 }); expect(await steps(page)).toBe(n + 1); await expect(button(page, 'Draw')).toHaveAttribute('aria-pressed', 'true');
+  await twice([12, 12]); expect(await point(page)).toEqual(had); expect(await steps(page)).toBe(n + 2); await button(page, 'Undo').tap(); expect(await point(page)).toEqual({ x: 12, y: 12 }); await button(page, 'Undo').tap(); expect(await point(page)).toEqual(had);
+  await button(page, 'Anchor').tap(); const finger = { by: 'touch' }; await palm(page); await twice([12, 12], finger); expect(await point(page)).toEqual({ x: 12, y: 12 }); await pull(page, [12, 12], [12, 9]); await page.waitForTimeout(450); await twice([12, 9]); expect(await point(page), 'they come along when the point was moved').toEqual({ ...had, y: 9 });
 });
-test('a double tap on the end of a path leaves the path as it was; two slow taps and a tap followed by a drag open nothing', async ({ page }) => {
-  await boot(page); const before = await page.evaluate(() => JSON.stringify(window.__gw.S.glyph)); await tap(page, [4, 12]); await tap(page, [4, 12]); await expect(options(page)).toBeVisible(); expect(await page.evaluate(() => JSON.stringify(window.__gw.S.glyph))).toBe(before); expect((await values(page))[0]).toBe('4'); await expect(button(page, 'Draw')).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.press('Escape'); await expect(options(page)).toBeHidden(); await tap(page, [12, 12]); await page.waitForTimeout(450); await tap(page, [12, 12]); await expect(options(page)).toBeHidden();
-  await page.waitForTimeout(450); await tap(page, [12, 12]); await pull(page, [12, 12], [12, 10]); await expect(options(page)).toBeHidden(); expect((await point(page)).y).toBe(10);
+test('uneven or broken handles come back as they were, and the corner setting stays', async ({ page }) => {
+  const own = { x: 12, y: 12, in: [-1, 2], out: [3, 1], broken: true, corner: { style: 'round', size: 1 } }; await boot(page, icon([{ ...LINE, pts: [LINE.pts[0], own, LINE.pts[2]] }])); const twice = async at => { await tap(page, at); await tap(page, at); await page.waitForTimeout(450); };
+  await twice([12, 12]); const now = await point(page); expect([now.in, now.out]).toEqual([undefined, undefined]); expect(now.corner).toEqual(own.corner); await twice([12, 12]); expect(await point(page)).toEqual(own);
+});
+test('a point that never had handles becomes smooth; the settings of a corner are in the dock', async ({ page }) => {
+  await boot(page, icon([BOX])); await tap(page, [20, 4]); await tap(page, [20, 4]); const now = await point(page); expect(now.in).toHaveLength(2); expect(now.out).toHaveLength(2); await expect(bar(page).getByRole('button', { name: 'Smooth point' })).toHaveAttribute('aria-pressed', 'true'); await page.waitForTimeout(450); await tap(page, [20, 4]); await tap(page, [20, 4]); expect(await point(page)).toEqual({ x: 20, y: 4 });
+  await button(page, 'Corner rounding').tap(); await expect(page.locator('#drawCorners')).toBeVisible(); await expect(page.getByRole('dialog', { name: 'Point options' })).toHaveCount(0);
+});
+test('two slow taps and a tap followed by a drag leave the handles, and in a mirrored half the double tap works too', async ({ page }) => {
+  await boot(page); const had = await point(page); await tap(page, [12, 12]); await page.waitForTimeout(450); await tap(page, [12, 12]); expect(await point(page)).toEqual(had); await page.waitForTimeout(450); await tap(page, [12, 12]); await pull(page, [12, 12], [12, 10]); expect(await point(page)).toEqual({ ...had, y: 10 });
+  await boot(page, icon([{ ...LINE, pts: [{ x: 3, y: 4 }, { x: 6, y: 8, in: [0, -2], out: [0, 2] }, { x: 3, y: 14 }] }], { symmetry: { mirror: 'x', rotate: 1, axis: { x: 12, y: 12, angle: 0 } } })); await button(page, 'Anchor').tap(); await page.evaluate(() => { const w = window.__gw; w.S.sel = [{ l: 0, p: [0] }]; w.refresh(true); }); await tap(page, [18, 8]); await tap(page, [18, 8]); expect(await point(page)).toEqual({ x: 6, y: 8 });
 });
 test('placing points with quick taps still draws a path', async ({ page }) => {
-  await boot(page, icon([LINE])); for (const at of [[4, 4], [8, 4], [8, 8]]) await tap(page, at); await expect(options(page)).toBeHidden(); expect(await page.evaluate(() => window.__gw.S.glyph.layers.at(-1).node.children.at(-1).pts.length)).toBe(3);
+  await boot(page, icon([LINE])); for (const at of [[4, 4], [8, 4], [8, 8]]) await tap(page, at); expect(await page.evaluate(() => window.__gw.S.glyph.layers.at(-1).node.children.at(-1).pts.length)).toBe(3);
 });
 test('Undo and Redo are named, and two and three fingers tapped together do the same', async ({ page }) => {
   await boot(page); for (const name of ['Undo', 'Redo']) await expect(button(page, name).locator('span')).toHaveText(name); await tap(page, [12, 12]); await type(page, 'Y', '8');
