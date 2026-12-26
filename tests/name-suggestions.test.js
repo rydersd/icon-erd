@@ -6,6 +6,9 @@ const pen = (name, pts) => ({ shape: 'pen', name, closed: false, pts: pts.map(([
 const HOOK = [[4, 4], [4, 14], [9, 19], [20, 19]], ZIG = [[2, 2], [6, 3], [5, 9], [12, 11], [10, 20]], STEP = [[2, 20], [8, 20], [8, 12], [15, 12], [15, 3]], CUP = [[3, 5], [5, 17], [16, 18], [20, 6]], one = (name, pts) => layer(name, pen(name, pts)), first = glyph => glyph.layers[0].node.children[0];
 const found = (glyph, others = [], kept = []) => oddNames(glyph, others, kept).map(({ name, proposal, reason }) => [name, proposal, reason]);
 
+test('names of one word say nothing about a second word: only the first gets a capital', () => {
+  assert.equal(writingStyle(['Handle', 'Body', 'Air', 'Detail', 'Blade']), 'sentence'); assert.deepEqual(found(icon('Arrow', 'Tools', one('Canvas shape', HOOK)), [icon('Dryer', 'Tools', one('Handle', ZIG), one('Body', STEP), one('Air', CUP)), icon('Saw', 'Tools', one('Blade', ZIG), one('Grip', STEP))]), []);
+});
 test('how he writes names is learned from five names on, automatic ones do not count', () => {
   assert.equal(writingStyle(['Handle', 'Body', 'Air', 'Canvas shape', 'Pen path 3', 'Layer 2']), null); assert.equal(writingStyle(['Handle', 'Body', 'Air', 'Canvas shape', 'Directional arrow']), 'sentence'); assert.equal(writingStyle(['handle', 'body', 'air', 'canvas shape', 'Detail']), 'lower'); assert.equal(writingStyle(['Hair Dryer', 'Canvas Shape', 'Big Arrow', 'Body', 'Air']), 'title');
   assert.equal(writingStyle(['Handle', 'body', 'Air', 'canvas shape', 'Big Arrow', 'left']), null, 'no clear habit');
