@@ -9,11 +9,17 @@ const same = (a, b) => Math.abs(a - b) < 5e-5;
 function wave(node, M) {
   if (node?.shape !== 'pen' || node.closed || !Array.isArray(node.pts) || node.pts.length < 4 || !Array.isArray(M) || !inverse(M)) return null;
   const points = node.pts.map(point => shown(M, point)); if (points.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
-  const middle = points.reduce((all, point) => ({ x: all.x + point.x / points.length, y: all.y + point.y / points.length }), { x: 0, y: 0 });
-  let xx = 0, xy = 0, yy = 0; for (const point of points) { const x = point.x - middle.x, y = point.y - middle.y; xx += x * x; xy += x * y; yy += y * y; }
-  if (xx + yy < 1e-9) return null;
-  const turn = .5 * Math.atan2(2 * xy, xx - yy), raw = { x: Math.cos(turn), y: Math.sin(turn) }, line = { x: points.at(-1).x - points[0].x, y: points.at(-1).y - points[0].y };
-  if (raw.x * line.x + raw.y * line.y < 0) { raw.x = -raw.x; raw.y = -raw.y; }
+  const seen = ways(points).map(raw => measure(points, M, raw)).filter(Boolean).sort((a, b) => a.error - b.error); return seen[0] || null;
+}
+/** Directions the wave may run in. Crests lie on one line and troughs on another beside it, so each kind is measured by itself; ends that stop halfway are neither. */
+function ways(points) {
+  const line = { x: points.at(-1).x - points[0].x, y: points.at(-1).y - points[0].y }, fit = groups => {
+    let xx = 0, xy = 0, yy = 0; for (const group of groups) { const mx = group.reduce((sum, p) => sum + p.x, 0) / group.length, my = group.reduce((sum, p) => sum + p.y, 0) / group.length; for (const p of group) { const x = p.x - mx, y = p.y - my; xx += x * x; xy += x * y; yy += y * y; } }
+    if (xx + yy < 1e-9) return null; const turn = .5 * Math.atan2(2 * xy, xx - yy), way = { x: Math.cos(turn), y: Math.sin(turn) }; return way.x * line.x + way.y * line.y < 0 ? { x: -way.x, y: -way.y } : way;
+  }, kinds = list => [list.filter((_, i) => i % 2), list.filter((_, i) => i % 2 === 0)], size = Math.hypot(line.x, line.y);
+  return [fit(kinds(points.slice(1, -1))), fit(kinds(points)), size > 1e-6 ? { x: line.x / size, y: line.y / size } : null, fit([points])].filter(Boolean);
+}
+function measure(points, M, raw) {
   const angle = Math.atan2(raw.y, raw.x) * 180 / Math.PI, near = target => Math.abs((((angle - target) % 180) + 270) % 180 - 90) <= 10;
   const direction = near(0) ? { x: raw.x < 0 ? -1 : 1, y: 0 } : near(90) ? { x: 0, y: raw.y < 0 ? -1 : 1 } : raw, across = { x: -direction.y, y: direction.x };
   const along = points.map(point => point.x * direction.x + point.y * direction.y), offset = points.map(point => point.x * across.x + point.y * across.y);
@@ -34,7 +40,8 @@ function wave(node, M) {
   crest = mean('crest'); trough = mean('trough'); center = (crest + trough) / 2; amplitude = Math.abs(crest - trough) / 2;
   if (amplitude < 1e-6) return null;
   const units = points.slice(1).map((_, index) => (index === 0 && kinds[0] === 'crossing' || index === points.length - 2 && kinds.at(-1) === 'crossing') ? .5 : 1), gap = (along.at(-1) - along[0]) / units.reduce((sum, value) => sum + value, 0);
-  return { points, I: inverse(M), direction, across, along, offset, kinds, crest, trough, center, amplitude, gap, units };
+  const level = { crest, trough, crossing: center }, error = offset.reduce((sum, value, index) => sum + Math.abs(value - level[kinds[index]]), 0) / amplitude + (direction === raw ? .25 : 0); // of two that fit, the level or upright one
+  return { error, points, I: inverse(M), direction, across, along, offset, kinds, crest, trough, center, amplitude, gap, units };
 }
 
 export function isWave(node, M) { return !!wave(node, M); }

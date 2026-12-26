@@ -848,7 +848,9 @@ export function createGlyphCore(paper) {
   /** the shapes of a layer that its mirror repeats */
   const mirroredPart = (layer, glyph) => { const apart = leftOut(layer, glyph); return !apart || apart.made ? layer.node : apart.mirrored; };
 
+  const halves = sym => sym ? { ...sym, join: false } : sym, unjoined = node => ({ ...node, ...(node.symmetry ? { symmetry: halves(node.symmetry) } : {}), ...(node.children ? { children: node.children.map(unjoined) } : {}) });
   function evalLayer(layer, glyph) {
+    if (layer.travel && layer.node) { layer = { ...layer, node: unjoined(layer.node) }; glyph = { ...glyph, symmetry: halves(glyph.symmetry) }; } // each half of a mirror has a pulse of its own
     const apart = leftOut(layer, glyph); if (!apart) return cutTravel(evalWhole(layer, glyph), layer.travel);
     const { made, sym } = apart, holder = made && { ...made, transform: undefined };
     const kids = [evalWhole({ ...layer, node: made ? { ...holder, children: [apart.mirrored] } : apart.mirrored }, glyph), ...apart.alone.map(node => evalWhole({ ...layer, symmetry: false, node: made ? { ...holder, symmetry: false, symmetryStage: undefined, children: [node] } : node }, glyph))];

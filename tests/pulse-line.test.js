@@ -63,3 +63,7 @@ test('Flatten keeps the pulse on the line, and Erase on what is left', () => {
 test('a moment with 8 pulses is worked out within 4 ms', () => {
   const glyph = icon(line({ pts: [2, 7, 12, 17, 22].map((x, i) => ({ x, y: 12 + i % 2 * 3, in: [-2, 0], out: [2, 0] })), pulses: { ...ALONG, count: 8 } })), times = []; for (let i = 0; i < 60; i++) { const t = performance.now(); core.resolve(pulsesAt(glyph, i / 60)); times.push(performance.now() - t); } assert.ok(times.sort((a, b) => a - b)[30] < 4, `${times[30]}`);
 });
+test('on a line that begins on the mirror line each half has its own pulse, at the same place', () => {
+  const half = line({ pts: [{ x: 12, y: 12 }, { x: 20, y: 12 }], pulses: ALONG }), sym = { mirror: 'x', rotate: 1, half: true, axis: { x: 12, y: 12, angle: 0 } };
+  for (const glyph of [icon(half, { symmetry: sym }), icon({ ...half, symmetry: sym }), icon({ op: 'union', children: [half], symmetry: sym })]) { const had = structuredClone(glyph), [now] = running(glyph, .5); assert.deepEqual(pieces(now).sort((a, b) => a[0] - b[0]), [[6.8, 9.2], [14.8, 17.2]]); assert.deepEqual(glyph, had); assert.deepEqual(pieces(drawn(glyph)[0]), [[4, 20]], 'the still icon stays one line'); }
+});

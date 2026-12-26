@@ -63,8 +63,16 @@ export function createDrawLayout({ root, S, listen, api }) {
   const paste = createPasteView({ root, listen, api: { ...api.pasted, on: () => on, ready() { list.close(false); openMirror(false); corners.show(false); closeArray(); closePulses(); if (layers.open) actions.layers(); api.pasted.ready(); } } });
   let viewOpen = stored('gw-draw-view', false) === true, layersOf = null, arrayOpen = false, mirrorOpen = false, colorOpen = false, pulsesOpen = false; // mirrorOpen: 'icon' or 'own'
   const strip = $('drawArray'), pulseStrip = $('drawPulses'), options = $('drawMirror');
+  const start = $('drawStart');
   const shapes = $('drawShapes'), shapePin = shapes.querySelector('[type="checkbox"]'), shapeChoices = [...shapes.querySelectorAll('[data-draw-shape]')], shapeLevel = $('drawShapeLevel');
   let shapeSwallow = false;
+  const startName = name => name.length > 22 ? `${name.slice(0, 21)}…` : name;
+  function syncStart() {
+    const state = api.start?.(), blocked = !on || !state || state.busy || list.open || layers.open || paste.on || viewOpen || arrayOpen || mirrorOpen || colorOpen || pulsesOpen || alignOpen || corners.open;
+    start.hidden = blocked || (!state.paste && !state.original);
+    button('startPaste').hidden = !state?.paste; button('startOriginal').hidden = !state?.original; button('startLater').hidden = !state?.paste;
+    if (state?.paste) button('startPaste').textContent = `Paste ${state.layers} ${state.layers === 1 ? 'layer' : 'layers'} from ${startName(state.name)}`;
+  }
   const currentShape = () => SHAPES.includes(api.drawShape()) ? api.drawShape() : 'pen';
   function closeShapes(refocus = true) { if (shapes.hidden) return; shapes.hidden = true; if (refocus) button('draw').focus({ preventScroll: true }); }
   function syncShapes() {
@@ -236,7 +244,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     previous: () => { const name = previousIcon(api.icons()); if (name != null) { visited.pop(); api.open(name); } }, next: () => { const name = list.neighbour(api.icons(), 1); if (name != null) goTo(name); }, undo: api.undo, redo: api.redo, layers: () => { layers.toggle(); button('layers').setAttribute('aria-expanded', String(layers.open)); }, group: api.group, corner: () => corners.show(corners.open === 'own' ? false : 'own'), corners: () => corners.show(corners.open ? false : 'icon'), full: () => choose('full'),
     object: () => api.tool('select'), edge: () => api.tool('edge'), anchor: () => api.tool('direct'), lines: () => { lines.on = !lines.on; useLines(); api.grid(); }, parallel: api.edges.parallel, square: api.edges.square, erase: () => api.tool('erase'),
     mirrorCut: () => api.setMirrorCut(button('mirrorCut').getAttribute('aria-pressed') !== 'true'), mirrorDetach: () => api.detach(), mirrorDone: () => openMirror(false), mirrorMerge: () => api.mergeAtMirror(button('mirrorMerge').getAttribute('aria-pressed') !== 'true', mirrorOpen), mirrorStraight: () => { api.straightenMirror(mirrorOpen); api.arrayView(); }, mirrorFlatten: () => { if (mirrorOpen === 'icon') api.flattenMirror(); else api.flatten(); openMirror(false); }, flatten: api.flatten,
-    newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); },
+    newGroup: api.newGroup, area: () => api.area(), view: () => { viewOpen = !viewOpen; store('gw-draw-view', viewOpen); layout.sync(); }, startPaste: api.startPaste, startOriginal: api.startOriginal, startLater: api.startLater,
     paint: api.paint, original: api.original, paste: paste.toggle, guides: api.guides, fit: api.fit,
     array: () => { if (arrayOpen) { closeArray(); return; } closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; if (!api.array()?.array || api.array()?.array?.kind === 'mirror') api.startArray(); else if (api.array().array.off) api.setArray({}); else api.arrayView(); syncArray(); }, arrayOff: () => { closeArray(); api.setArray(null); }, arrayDone: () => closeArray(),
     pulses: () => { if (pulsesOpen) { closePulses(); return; } closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = alignOpen = false; const state = api.pulses(); if (!state?.pulses || state.pulses.off || !state.animated || state.line && !state.pulses.along) api.setPulses({}); else api.arrayView(); syncArray(); }, pulsesOff: () => { closePulses(); api.setPulses(null); }, pulsesDone: () => closePulses(), pulsesPlay: () => { api.pulsePlay(); syncPulses(); },
@@ -274,7 +282,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     update, closeList: () => list.close(false), listChanged: list.changed, point: pointBar.show, flash,
     openModifier(kind, scope) {
       if (kind === 'mirror') openMirror(scope);
-      else if (kind === 'pulses') { closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = false; }
+      else if (kind === 'pulses') { closeCorners(); pulsesOpen = true; arrayOpen = mirrorOpen = colorOpen = false; const state = api.pulses(); if (state?.line && state.pulses && !state.pulses.along && !state.pulses.off) api.setPulses({}); }
       else { closeCorners(); arrayOpen = true; mirrorOpen = colorOpen = pulsesOpen = false; }
       syncArray(); api.arrayView();
     },
@@ -282,7 +290,7 @@ export function createDrawLayout({ root, S, listen, api }) {
     sync() {
       if (!on || !S.glyph) return;
       const icons = api.icons(), at = icons.findIndex(icon => icon.name === S.glyph.name), press = (action, value) => button(action).setAttribute('aria-pressed', String(!!value));
-      syncShapes();
+      syncShapes(); syncStart();
       const done = icons.filter(icon => icon.drawn).length, togo = icons.length - done;
       $('drawName').textContent = S.glyph.name; $('drawCount').textContent = !icons.length ? '' : togo ? `${done} done · ${togo} to go` : `All ${done} done`; $('drawQuarters').style.setProperty('--done', icons.length ? done / icons.length : 0);
       button('previous').disabled = previousIcon(icons) == null; button('next').disabled = list.neighbour(icons, 1) == null;
