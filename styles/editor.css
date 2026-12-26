@@ -831,6 +831,21 @@ button.glyph-tag { background: transparent; cursor: pointer; }
 .draw-row > [data-layer="operation"] { width: 58px; font-size: 11px; }
 .draw-row > [data-layer="operation"] svg { width: 18px; height: 18px; }
 .draw-row > [data-layer="grip"] { color: var(--text-2); cursor: grab; touch-action: none; }
+.draw-modifiers, .draw-modifier { position: relative; box-sizing: border-box; min-height: 44px; padding-left: calc(6px + 14px * var(--depth)); border-top: 1px solid var(--border); background: var(--bg); touch-action: pan-y; }
+.draw-modifiers { display: flex; align-items: center; width: 100%; gap: 8px; padding-right: 12px; border-radius: 0; font-size: 13px; text-align: left; }
+.draw-modifiers > svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: rotate .15s; }
+.draw-modifiers[aria-expanded="true"] > svg { rotate: 90deg; }
+.draw-modifier { display: flex; align-items: center; translate: var(--slide, 0) 0; }
+.draw-modifier[data-slid]:not([data-sliding]) { transition: translate .18s ease-out; }
+.draw-modifier > button { min-height: 44px; }
+.draw-modifier > [data-layer="modifier"] { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px; border-radius: 0; text-align: left; }
+.draw-modifier > [data-layer="modifier"] svg, .draw-modifier > [data-layer="modifierVisible"] svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.draw-modifier > [data-layer="modifier"] span { min-width: 0; }
+.draw-modifier > [data-layer="modifier"] small { display: block; color: var(--text-2); font-size: 11px; }
+.draw-modifier > [data-layer="modifierVisible"] { flex: none; width: 44px; padding: 0; }
+:is(.draw-modifiers, .draw-modifier)[data-off] { opacity: .45; }
+.draw-modifier[data-full] [data-layer="modifierDelete"] { flex-grow: 1; border: 0; }
+.draw-slide [data-layer="modifierDelete"], .draw-slide [data-layer="modifierDelete"]:active { background: var(--danger); color: var(--bg); }
 .draw-more { display: flex; gap: 8px; padding: 0 8px 8px calc(6px + 14px * var(--depth)); }
 .draw-more button { display: flex; flex: 1; align-items: center; justify-content: space-between; padding: 0 12px; border: 1px solid var(--border-strong); font-size: 13px; }
 .draw-more [data-layer="ungroup"] { flex: 0 0 auto; }

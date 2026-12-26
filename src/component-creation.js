@@ -1,5 +1,5 @@
 import {formsIn,makeComponent} from './shared-forms.js';
-const active=sym=>sym && sym!==false && (sym.mirror || sym.rotate>1);
+const active=sym=>sym && sym!==false && !sym.off && (sym.mirror || sym.rotate>1);
 const nodeAt=(glyph,s)=>s.p.reduce((node,i)=>node.children[i],glyph.layers[s.l].node);
 export function componentTarget(glyph,selection,core) {
   if(!selection || !glyph.layers[selection.l])return null;

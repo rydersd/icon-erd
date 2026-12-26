@@ -93,6 +93,7 @@ export function DrawLayout() {
       <Tool action="paste" label="Paste" />
       <hr />
       <button type="button" data-draw="mirror" aria-label="Mirror" aria-pressed="false" title="Hold for its options"><Icon name="mirror" /><span>Mirror</span><small id="drawMirrorShown" aria-hidden="true">…</small></button>
+      <button type="button" data-draw="array" aria-label="Array" aria-expanded="false" aria-controls="drawArray" aria-pressed="false"><Icon name="array" /><span>Array</span></button>
       <button type="button" data-draw="corners" aria-label="Corners" aria-expanded="false" aria-controls="drawCorners"><Icon name="corner" /><span>Corners</span><small id="drawExceptions" aria-hidden="true" /></button>
       <button type="button" data-draw="paint"><Icon name="paint" /><span id="drawPaint">Outline</span></button>
     </div>
@@ -121,7 +122,6 @@ export function DrawLayout() {
         <Slider name="weight" label="Thickness" />
         <button type="button" data-draw="color" aria-expanded="false" aria-controls="drawColors"><i aria-hidden="true" /><span id="drawColorName" /></button>
         <button type="button" data-draw="corner" aria-expanded="false" aria-controls="drawCorners" hidden><Icon name="corner" /><span /></button>
-        <button type="button" data-draw="array" aria-expanded="false" aria-controls="drawArray"><Icon name="array" /><span>Array</span></button>
         <button type="button" data-draw="group" hidden>Group</button>
         <button type="button" data-draw="flatten" title="Turn it into plain paths" hidden>Flatten</button>
       </div>
@@ -142,13 +142,15 @@ export function DrawLayout() {
     </div>
     <div className="draw-array" id="drawArray" role="group" aria-label="Array" hidden>
       <div className="draw-kinds" role="group" aria-label="Arrangement">
-        <button type="button" data-kind="row" aria-pressed="false">Row</button>
+        <button type="button" data-kind="row" aria-pressed="false">Linear</button>
         <button type="button" data-kind="grid" aria-pressed="false">Grid</button>
         <button type="button" data-kind="around" aria-pressed="false">Around</button>
       </div>
-      <Step value="count" label="Count" /><Step value="rows" label="Rows" /><Step value="spacing" label="Spacing" /><Step value="angle" label="Angle" /><Step value="sweep" label="Angle" />
+      <div className="draw-kinds draw-two" id="drawArrayDirection" role="group" aria-label="Direction"><button type="button" data-array-angle="0" aria-pressed="false">Horizontal</button><button type="button" data-array-angle="90" aria-pressed="false">Vertical</button></div>
+      <output id="drawArrayAngle" hidden />
+      <Step value="count" label="Count" /><Step value="rows" label="Rows" /><Step value="spacing" label="Spacing" /><Step value="sweep" label="Spread" />
       <span className="spacer" />
-      <button type="button" data-draw="arrayOff">Off</button>
+      <button type="button" data-draw="arrayOff">Remove</button>
       <button type="button" data-draw="arrayDone">Done</button>
     </div>
     <div className="draw-array" id="drawAlign" role="group" aria-label="Align" hidden>

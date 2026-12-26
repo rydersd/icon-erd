@@ -20,7 +20,7 @@ const omit = (node, keys) => Object.fromEntries(Object.entries(node).filter(([ke
 export function createEraser(glyph, core, paper, radius = RADIUS) {
   const matrix = m => new paper.Matrix(...m), identity = () => new paper.Matrix(), stroke = [], units = []; let onFused = false; const fused = [];
   const pathOf = node => penPath(paper, node);
-  const images = node => node.symmetry && (node.symmetry.mirror || node.symmetry.rotate > 1) ? core.symmetryMatrices(node.symmetry).map(matrix) : [identity()];
+  const images = node => node.symmetry && !node.symmetry.off && (node.symmetry.mirror || node.symmetry.rotate > 1) ? core.symmetryMatrices(node.symmetry).map(matrix) : [identity()];
   /** every place where the inside of a node shows, from its own space to the canvas */
   const inside = (node, places) => { const own = matrix(core.nodeMatrix(node)), copies = images(node), repeats = (arrayMatrices(node.array) || [[1, 0, 0, 1, 0, 0]]).map(matrix); return places.flatMap(place => repeats.flatMap(repeat => copies.map(copy => place.clone().append(repeat).append(own).append(copy)))); };
   const plain = node => omit(node, ['transform', 'symmetry', 'symmetryStage', 'array']);

@@ -24,6 +24,7 @@ function validateSymmetry(sym) {
   if (sym.only != null && sym.only !== true) throw new Error('Invalid mirror choice');
   if (sym.oneSided != null && !['left', 'right', 'top', 'bottom'].includes(sym.oneSided)) throw new Error('Invalid mirror drawing side');
   if (sym.join != null && typeof sym.join !== 'boolean') throw new Error('Invalid mirror merge setting');
+  if (sym.off != null && typeof sym.off !== 'boolean') throw new Error('Invalid mirror setting');
   if (sym.rotate != null && (!Number.isInteger(sym.rotate) || sym.rotate < 1 || sym.rotate > 32)) throw new Error('Radial copies must be an integer from 1 to 32');
 }
 

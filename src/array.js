@@ -32,7 +32,7 @@ export function middleOf(node) {
 
 /** one matrix [a, b, c, d, tx, ty] for each place, the original first; null when there is nothing to repeat */
 export function arrayMatrices(array) {
-  if (!array) return null;
+  if (!array || array.off) return null;
   const out = [], { kind, count = 1, rows = 1, spacing = 0, angle = 0, sweep = 360, x = 12, y = 12, axis = 'x' } = array;
   if (kind === 'mirror') {
     if (!angle) return [[1, 0, 0, 1, 0, 0], axis === 'y' ? [1, 0, 0, -1, 0, 2 * y] : [-1, 0, 0, 1, 2 * x, 0]];
@@ -64,6 +64,7 @@ export function validateArray(array) {
   const whole = (v, most) => Number.isInteger(v) && v >= 1 && v <= most;
   if (typeof array !== 'object' || !ARRAY_KINDS.includes(array.kind) || !whole(array.count, MOST.count) || array.rows != null && !whole(array.rows, MOST.rows)) throw Error('invalid array');
   if (array.kind === 'mirror' && !['x', 'y'].includes(array.axis)) throw Error('invalid array');
+  if (array.off != null && typeof array.off !== 'boolean') throw Error('invalid array');
   for (const key of ['spacing', 'angle', 'sweep', 'x', 'y']) if (array[key] != null && !Number.isFinite(array[key])) throw Error('invalid array');
   if (array.kind === 'grid' && array.count * (array.rows ?? 1) > MOST.copies) throw Error('an array has too many copies');
 }

@@ -4,12 +4,13 @@ import { lineDirection } from './mirror-line.js';
 const r4 = value => Math.round(value * 1e4) / 1e4;
 
 /** A simple mirror owned by one item. Rotation symmetries remain full-editor group symmetry. */
-export const itemMirror = node => {
+export const itemMirror = (node, includeOff = false) => {
   const sym = node?.symmetry;
-  if (sym && ['x', 'y'].includes(sym.mirror) && (sym.rotate || 1) <= 1 && node.symmetryStage !== 'layer') return { sym, legacy: false };
+  if (sym && ['x', 'y'].includes(sym.mirror) && (sym.rotate || 1) <= 1 && node.symmetryStage !== 'layer') return !sym.off || includeOff ? { sym, legacy: false } : null;
   const array = node?.array;
   if (array?.kind !== 'mirror') return null;
-  return { sym: { mirror: array.axis, rotate: 1, axis: { x: array.x ?? 12, y: array.y ?? 12, angle: array.angle || 0 } }, legacy: true };
+  if (array.off && !includeOff) return null;
+  return { sym: { mirror: array.axis, rotate: 1, axis: { x: array.x ?? 12, y: array.y ?? 12, angle: array.angle || 0 }, ...(array.off ? { off: true } : {}) }, legacy: true };
 };
 
 /** True when a node's own transform would turn a shape-space reflection into a skewed canvas reflection. */

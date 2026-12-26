@@ -12,7 +12,7 @@ export function lineEnds({ x, y }, dir, by = .3) {
 }
 
 export function createMirrorLine(core, paper) {
-  const mirrored = (glyph, layer) => layer.symmetry !== false && !!glyph.symmetry?.mirror && (glyph.symmetry.rotate || 1) <= 1;
+  const mirrored = (glyph, layer) => layer.symmetry !== false && !!glyph.symmetry?.mirror && !glyph.symmetry.off && (glyph.symmetry.rotate || 1) <= 1;
   /** for each line of the mirror, the signed distance of a point from it */
   const distances = sym => { const a = core.axisOf(sym); return [...sym.mirror].map(way => { const d = lineDirection(way, a.angle), n = { x: -d.y, y: d.x }; return { n, of: p => (p.x - a.x) * n.x + (p.y - a.y) * n.y }; }); };
   /** the point on the line when it is closer than `reach`, otherwise the same point */
@@ -70,7 +70,7 @@ export function createMirrorLine(core, paper) {
   }
   /** Joints for one item's raw form. `matrix` maps that form's mirror space to the canvas. */
   function itemJoints(node, sym, matrix, reach) {
-    if (!sym?.mirror || (sym.rotate || 1) > 1) return { merged: [], apart: [], near: [] };
+    if (!sym?.mirror || sym.off || (sym.rotate || 1) > 1) return { merged: [], apart: [], near: [] };
     const source = { ...node, symmetry: undefined, transform: undefined, array: undefined }, lines = distances(sym), on = [], near = [], M = new paper.Matrix(...matrix);
     const half = core.halfOf(core.evalNode(source), sym), cut = itemCut(node, sym, matrix);
     for (const path of half.open) {

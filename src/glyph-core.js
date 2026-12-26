@@ -490,6 +490,7 @@ export function createGlyphCore(paper) {
 
   // ---------- symmetry ----------
   function symmetryGroup(sym) {
+    if (sym?.off) return [[1, 0, 0, 1]];
     const rotations = Math.max(1, Math.min(32, Math.round(Number(sym?.rotate) || 1)));
     const mirror = sym?.mirror;
     // Two perpendicular mirrors add a half-turn. For odd rotation counts the closure has 2n rotations.
@@ -537,7 +538,7 @@ export function createGlyphCore(paper) {
   // nothing shows twice. The recipe keeps every form where it was drawn. Forms marked beforeMirror were already on the
   // other side when the mirror was turned on; they are cut away instead, and return when it is turned off.
   const SIDES = { x: ['left', 'right'], y: ['top', 'bottom'] };
-  function oneSide(sym) { return sym && (sym.rotate || 1) <= 1 && !sym.half && SIDES[sym.mirror]?.includes(sym.oneSided) ? sym.oneSided : null; }
+  function oneSide(sym) { return sym && !sym.off && (sym.rotate || 1) <= 1 && !sym.half && SIDES[sym.mirror]?.includes(sym.oneSided) ? sym.oneSided : null; }
   const across = sym => sym.mirror === 'y' ? 'y' : 'x', beyond = side => side === 'left' || side === 'top' ? 1 : -1;
   /** signed distance from the mirror line: negative on its left, or above it */
   function fromAxis(sym, point) { return axisFrame(sym).inverted().transform(P(point.x, point.y))[across(sym)]; }
@@ -739,7 +740,7 @@ export function createGlyphCore(paper) {
     // A baked radius puts more points in the path, so the anchors are found without it.
     if (node.shape === 'pen' && node.pts.some(point => point.r > 0)) { const [x, y, w, h] = rawBounds(node); node = { ...node, ...(hasTransform(node.transform) ? { transform: { origin: [x + w / 2, y + h / 2], ...node.transform } } : {}), pts: node.pts.map(point => ({ ...point, r: 0 })) }; }
     // The anchors are those of the shape as drawn; its own symmetry and array repeat them.
-    const mirrored = symmetryGroup(node.symmetry).length > 1, places = node.array && arrayOf(node);
+    const mirrored = symmetryGroup(node.symmetry).length > 1, places = node.array && !node.array.off && arrayOf(node);
     const result = mirrored ? evalRaw(node) : evalNode(places ? { ...node, array: null } : node);
     let points = [...(result.closed ? result.closed.children || [result.closed] : []), ...result.open].flatMap(path => path.segments.map(segment => segment.point.clone()));
     points = points.map((point, index) => ({ point, value: valueOf(index) })).filter(({ value }) => value !== undefined);
@@ -833,7 +834,7 @@ export function createGlyphCore(paper) {
       }
     }
     if (useSym && glyph.symmetry && symmetryGroup(glyph.symmetry).length > 1) ({ closed, open } = applySym(base, glyph.symmetry));
-    if (!(useSym && glyph.symmetry?.mirror && glyph.symmetry.join === false)) open = joinOpen(open); // its halves stay apart
+    if (!(useSym && glyph.symmetry?.mirror && !glyph.symmetry.off && glyph.symmetry.join === false)) open = joinOpen(open); // its halves stay apart
     const images = layer.symmetry === false ? null : symMatrices(glyph.symmetry), copies = points => images ? points.flatMap(point => images.map(matrix => matrix.transform(point))) : points, repeat = marks => images ? marks.flatMap(mark => images.map(matrix => ({ ...mark, point: matrix.transform(mark.point) }))) : marks;
     if (rounds && open.length) { const at = policy(repeat(own), copies(excluded), copies(tagged)); open = open.map(path => filletCurves(path, at)); }
     // An exception that joins in another way than the rest, and an end of its own, are drawn as pieces; see strokeTipsSVG.

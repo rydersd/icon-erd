@@ -3,10 +3,10 @@ import { OPERAND_KEYS } from './boolean-ops.js';
 import { listsItems, ownLayers } from './layer-objects.js';
 import { toPts } from './pen-slice.js';
 
-const ON = 1e-3, turns = sym => !!sym && (!!sym.mirror || (sym.rotate || 1) > 1), some = (node, test) => !!node && (test(node) || (node.children || []).some(child => some(child, test)));
+const ON = 1e-3, turns = sym => !!sym && !sym.off && (!!sym.mirror || (sym.rotate || 1) > 1), some = (node, test) => !!node && (test(node) || (node.children || []).some(child => some(child, test)));
 const joined = node => some(node, n => n.fusion);
 /** true when flattening makes a shape simpler; shapes that were fused keep their own controls */
-export const canFlatten = node => !!node && !joined(node) && !!(node.children || node.array || turns(node.symmetry) || node.deform?.length);
+export const canFlatten = node => !!node && !joined(node) && !!(node.children || node.array && !node.array.off || turns(node.symmetry) || node.deform?.length);
 
 export function createFlattener(core, paper) {
   const close = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= ON;
@@ -38,7 +38,7 @@ export function createFlattener(core, paper) {
   /** `nodes` take the place of a node, in the space of its parent; copies become shapes of their own unless `whole`. `loops`: see separate */
   function flat(node, whole = false) {
     const keep = Object.fromEntries([...OPERAND_KEYS, 'edge'].filter(key => node[key] != null).map(key => [key, node[key]]));
-    const made = pieces(core.evalNode(node), cornersOf(node), { name: node.name, apart: !whole && (!!node.array || turns(node.symmetry)), keep: whole ? {} : keep });
+    const made = pieces(core.evalNode(node), cornersOf(node), { name: node.name, apart: !whole && (!!node.array && !node.array.off || turns(node.symmetry)), keep: whole ? {} : keep });
     if (!whole) return made; if (made.nodes.length === 1) return { nodes: [Object.assign(made.nodes[0], structuredClone(keep))], loops: [] };
     return { nodes: made.nodes.length ? [{ op: 'union', ...(node.name ? { name: node.name } : {}), children: made.nodes, ...structuredClone(keep) }] : [], loops: [] };
   }

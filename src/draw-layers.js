@@ -15,15 +15,19 @@ const ICON = {
   grip: '<path d="M7 8h10M7 12h10M7 16h10"/>',
   duplicate: '<rect x="4" y="4" width="11" height="11" rx="2"/><path d="M18.500 8.500a1.500 1.500 0 0 1 1.500 1.500v8a2 2 0 0 1-2 2h-8a1.500 1.500 0 0 1-1.500-1.500"/>',
   delete: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  mirror: '<path d="M12 3v18M9 6l-4 6 4 6M15 6l4 6-4 6"/>',
+  array: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
 };
 const ACTIONS = 152; // px, as in the stylesheet: the width of Duplicate and Delete
 const svg = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
 
 export function createDrawLayers({ root, listen, api }) {
-  const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set();
+  const $ = id => root.querySelector(`#${id}`), panel = $('drawLayers'), list = $('drawRows'), closed = new WeakSet(), closedGroups = new Set(), openModifiers = new WeakSet(), openModifierGroups = new Set();
   let several = false, more = null, shown = new Map(), dragging = null, focus = null, naming = null; // naming: { key, row, input, pressed }
   let slide = null, opened = null, swallow = false, stale = false; // opened: the row that shows its actions; swallow: the click that ends a slide or closes one is not a tap
   const identity = row => row.id || row.node, isOpen = row => !(row.id ? closedGroups.has(row.id) : closed.has(row.node));
+  const modifierOpen = row => row.id ? openModifierGroups.has(row.id) : openModifiers.has(row.node);
+  const modifierKey = (row, modifier) => `modifier:${row.id || `${row.l}:${row.p.join('.')}`}:${modifier.kind}`;
 
   function make(name, label, content, attributes = {}) {
     const button = document.createElement('button'); button.type = 'button'; button.dataset.layer = name; button.setAttribute('aria-label', label); button.innerHTML = content;
@@ -37,7 +41,6 @@ export function createDrawLayers({ root, listen, api }) {
     const main = make('select', `Select ${row.name}`, `<i class="draw-thumb">${api.rowPicture(row)}</i>`, { 'aria-pressed': api.isSelected(row) }), name = make('rename', several ? `Select ${row.name} by name` : `Rename ${row.name}`, '<span></span>');
     name.lastElementChild.textContent = row.name;
     if (row.rows) { const note = document.createElement('small'); note.textContent = row.boolean ? 'Boolean on' : !row.rows.length ? 'Empty: drag layers here' : `${row.rows.length} ${row.rows.length === 1 ? 'shape' : 'shapes'}`; name.lastElementChild.append(note); }
-    const mirror = api.mirrorNote(row); if (mirror) { const note = document.createElement('small'); note.textContent = mirror; name.lastElementChild.append(note); }
     el.append(main, name);
     if (row.operation) el.append(make('operation', `${row.name}: ${LABEL[row.operation]}`, `${svg(row.operation)}<span>${LABEL[row.operation]}</span>`, row.operation === 'base' ? { disabled: '' } : {}));
     el.append(make('visible', `${row.hidden ? 'Show' : 'Hide'} ${row.name}`, svg(row.hidden ? 'hidden' : 'shown')));
@@ -50,25 +53,40 @@ export function createDrawLayers({ root, listen, api }) {
     const boolean = make('boolean', 'Boolean', '<span>Boolean</span><i></i>', { role: 'switch', 'aria-checked': row.boolean }), ungroup = make('ungroup', 'Ungroup', '<span>Ungroup</span>');
     if (row.rows.length) el.append(boolean); el.append(ungroup); if (api.canFlattenRow(row)) el.append(make('flatten', 'Flatten', '<span>Flatten</span>')); return el;
   }
+  function modifierSummary(row, depth, modifiers) {
+    const el = document.createElement('button'); el.type = 'button'; el.className = 'draw-modifiers'; el.dataset.layer = 'modifiers'; el.style.setProperty('--depth', depth); el.setAttribute('aria-label', `Modifiers of ${row.name}`); el.setAttribute('aria-expanded', String(modifierOpen(row))); el.toggleAttribute('data-off', !modifiers.some(modifier => !modifier.off));
+    el.innerHTML = `${svg('open')}<span>${modifiers.map(modifier => modifier.kind === 'mirror' ? 'Mirror' : 'Array').join(', ')}</span>`;
+    return el;
+  }
+  function modifierLine(row, depth, modifier) {
+    const name = modifier.icon ? 'whole icon' : row.name, title = modifier.kind === 'mirror' ? 'Mirror' : 'Array', el = document.createElement('div'); el.className = 'draw-modifier'; el.style.setProperty('--depth', depth); el.setAttribute('role', 'group'); el.setAttribute('aria-label', `${title} of ${name}`); el.toggleAttribute('data-off', modifier.off);
+    const main = make('modifier', `${title} of ${name}`, `${svg(modifier.kind)}<span>${title}<small>${api.modifierNote(modifier)}</small></span>`), visible = make('modifierVisible', `${modifier.off ? 'Show' : 'Hide'} ${title} of ${name}`, svg(modifier.off ? 'hidden' : 'shown'));
+    el.append(main, visible); return el;
+  }
   function render() {
     if (panel.hidden || dragging || naming) return; if (slide?.moved) { stale = true; return; } stale = false;
-    const active = document.activeElement?.closest?.('.draw-row, .draw-more'), kept = focus || (active && list.contains(active) ? { key: identity(shown.get(active).row), action: document.activeElement.dataset.layer } : null);
+    const active = document.activeElement?.closest?.('.draw-row, .draw-more, .draw-modifier, .draw-modifiers'), activeEntry = active && shown.get(active), kept = focus || (activeEntry && list.contains(active) ? { key: activeEntry.key || identity(activeEntry.row), action: document.activeElement.dataset.layer } : null);
     focus = null; shown = new Map(); const out = [];
-    const walk = (rows, depth) => {
+    const iconModifiers = api.iconModifiers(), iconRow = { id: '__whole-icon__', name: 'whole icon' };
+    if (iconModifiers.length) { const summary = modifierSummary(iconRow, 0, iconModifiers); shown.set(summary, { row: iconRow, modifiers: true, menu: true }); out.push(summary); if (modifierOpen(iconRow)) for (const modifier of iconModifiers) { const line = modifierLine(iconRow, 1, modifier); shown.set(line, { row: iconRow, depth: 1, modifier, menu: true, key: `modifier:icon:${modifier.kind}` }); out.push(line); } }
+    const walk = (rows, depth, covered = new Set()) => {
       for (const row of rows.toReversed()) {
         const el = element(row, depth, rows); shown.set(el, { row, siblings: rows, depth }); out.push(el);
         if (row.rows && more === identity(row) && api.canChange(row)) { const menu = options(row, depth); shown.set(menu, { row, siblings: rows, depth, menu: true }); out.push(menu); }
-        if (row.rows && isOpen(row)) walk(row.rows, depth + 1);
+        const modifiers = api.modifiers(row).filter(modifier => !covered.has(modifier.kind));
+        if (modifiers.length) { const summary = modifierSummary(row, depth, modifiers); shown.set(summary, { row, siblings: rows, depth, modifiers: true, menu: true }); out.push(summary); if (modifierOpen(row)) for (const modifier of modifiers) { const line = modifierLine(row, depth + 1, modifier); shown.set(line, { row, siblings: rows, depth: depth + 1, modifier, menu: true, key: modifierKey(row, modifier) }); out.push(line); } }
+        const next = new Set(covered); for (const modifier of modifiers) if (modifier.all) next.add(modifier.kind);
+        if (row.rows && isOpen(row)) walk(row.rows, depth + 1, next);
       }
     };
     walk(api.rows(), 0);
     if (!out.length) { const empty = document.createElement('p'); empty.textContent = 'Nothing drawn yet.'; out.push(empty); }
     list.replaceChildren(...out);
     $('drawSeveral').setAttribute('aria-pressed', String(several));
-    const still = opened && find(opened); if (still) place(still[0], still[1].row, -ACTIONS); else opened = null;
-    if (kept) for (const [el, { row }] of shown) { const target = identity(row) === kept.key && el.querySelector(`[data-layer="${kept.action}"]:not(:disabled)`); if (target) { target.focus({ preventScroll: true }); break; } }
+    const still = opened && find(opened); if (still) place(still[0], still[1], -ACTIONS); else opened = null;
+    if (kept) for (const [el, entry] of shown) { const target = (entry.key || identity(entry.row)) === kept.key && el.querySelector(`[data-layer="${kept.action}"]:not(:disabled)`); if (target) { target.focus({ preventScroll: true }); break; } }
   }
-  const find = key => [...shown].find(([, entry]) => !entry.menu && identity(entry.row) === key);
+  const find = key => [...shown].find(([, entry]) => (!entry.menu || entry.modifier) && (entry.key || identity(entry.row)) === key);
   /** A real text field, so the iPad's keyboard comes with its microphone and the Pencil can write in it. The list waits while it is open. */
   function rename(row) {
     const key = identity(row); api.select(row, false); render();
@@ -91,8 +109,9 @@ export function createDrawLayers({ root, listen, api }) {
   }
   listen(root, 'pointerdown', event => { if (!naming) return; if (list.contains(event.target)) naming.pressed = true; else endNaming(true); }, { capture: true });
   // A slide to the left shows Duplicate and Delete, about two thirds of the row deletes. A row opens and closes without the list being drawn again, so that it can move.
-  function place(el, row, x, full = false) {
-    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; actions.append(...[['duplicate', 'Duplicate'], ['delete', 'Delete']].map(([name, label]) => make(name, `${label} ${row.name}`, `${svg(name)}<span>${label}</span>`))); el.append(actions); }
+  function place(el, entry, x, full = false) {
+    const { row, modifier } = entry;
+    if (!el.querySelector('.draw-slide')) { const actions = document.createElement('span'); actions.className = 'draw-slide'; const items = modifier ? [['modifierDelete', 'Remove']] : [['duplicate', 'Duplicate'], ['delete', 'Delete']]; const name = modifier ? `${modifier.kind === 'mirror' ? 'Mirror' : 'Array'} of ${modifier.icon ? 'whole icon' : row.name}` : row.name; actions.append(...items.map(([action, label]) => make(action, `${label} ${name}`, `${svg(action === 'modifierDelete' ? 'delete' : action)}<span>${label}</span>`))); el.append(actions); }
     el.style.setProperty('--slide', `${x}px`); el.toggleAttribute('data-slid', true); el.toggleAttribute('data-full', full);
   }
   function shut(el) { if (!el?.hasAttribute('data-slid')) return; el.removeAttribute('data-full'); el.style.setProperty('--slide', '0px'); setTimeout(() => { if (el.style.getPropertyValue('--slide') !== '0px' || slide?.el === el) return; el.querySelector('.draw-slide')?.remove(); el.removeAttribute('data-slid'); }, 200); }
@@ -102,8 +121,8 @@ export function createDrawLayers({ root, listen, api }) {
     swallow = list.contains(event.target); if (!find(opened)?.[0].contains(event.target)) closeActions();
   }, { capture: true });
   function startSlide(event) {
-    const el = event.target.closest('.draw-row'), entry = el && shown.get(el); if (!entry || slide || naming || event.button || event.target.closest('input')) return;
-    slide = { id: event.pointerId, key: identity(entry.row), el, entry, x: event.clientX, y: event.clientY, from: 0, at: 0, moved: false, full: false, last: [event.timeStamp, event.clientX], speed: 0, action: !!event.target.closest('.draw-slide') };
+    const el = event.target.closest('.draw-row, .draw-modifier'), entry = el && shown.get(el); if (!entry || slide || naming || event.button || event.target.closest('input')) return;
+    slide = { id: event.pointerId, key: entry.key || identity(entry.row), el, entry, x: event.clientX, y: event.clientY, from: 0, at: 0, moved: false, full: false, last: [event.timeStamp, event.clientX], speed: 0, action: !!event.target.closest('.draw-slide') };
   }
   function moveSlide(event) {
     if (slide?.id !== event.pointerId) return;
@@ -115,13 +134,13 @@ export function createDrawLayers({ root, listen, api }) {
       Object.assign(slide, { el: now[0], entry: now[1], moved: true, x: event.clientX, from: opened === slide.key ? -ACTIONS : 0 }); list.setPointerCapture(event.pointerId); slide.el.toggleAttribute('data-sliding', true);
     }
     const width = slide.el.clientWidth, [time, x] = slide.last; if (event.timeStamp > time) { slide.speed = (event.clientX - x) / (event.timeStamp - time); slide.last = [event.timeStamp, event.clientX]; }
-    slide.at = Math.max(-width, Math.min(0, slide.from + event.clientX - slide.x)); slide.full = slide.at < -Math.min(width * .65, 300); place(slide.el, slide.entry.row, slide.at, slide.full);
+    slide.at = Math.max(-width, Math.min(0, slide.from + event.clientX - slide.x)); slide.full = slide.at < -Math.min(width * .65, 300); place(slide.el, slide.entry, slide.at, slide.full);
   }
   function endSlide(event, commit) {
     if (slide?.id !== event.pointerId) return; const { key, el, entry, moved, at, full, speed, action, from } = slide; slide = null; el.removeAttribute('data-sliding');
     if (!moved) { if (!action && opened === key) closeActions(); return; }
-    swallow = true; if (commit && full) { act.delete(entry); return; }
-    const open = commit ? Math.abs(speed) > .4 ? speed < 0 && at < 0 : at < -ACTIONS * .4 : from < 0; opened = open ? key : null; if (open) place(el, entry.row, -ACTIONS); else shut(el); if (stale) render();
+    swallow = true; if (commit && full) { (entry.modifier ? act.modifierDelete : act.delete)(entry); return; }
+    const open = commit ? Math.abs(speed) > .4 ? speed < 0 && at < 0 : at < -ACTIONS * .4 : from < 0; opened = open ? key : null; if (open) place(el, entry, -ACTIONS); else shut(el); if (stale) render();
   }
   const step = operation => OPERATIONS[(OPERATIONS.indexOf(operation) + 1) % OPERATIONS.length];
   const act = {
@@ -136,10 +155,14 @@ export function createDrawLayers({ root, listen, api }) {
     duplicate: ({ row }) => { opened = null; api.duplicateRow(row); render(); },
     delete: ({ row, siblings }) => { const i = siblings.indexOf(row), next = siblings[i - 1] || siblings[i + 1]; opened = null; if (next) focus = { key: identity(next), action: 'select' }; api.removeRow(row); render(); },
     flatten: ({ row }) => { more = null; api.flattenRow(row); render(); },
+    modifiers: ({ row }) => { const set = row.id ? openModifierGroups : openModifiers, key = row.id || row.node; if (set.has(key)) set.delete(key); else set.add(key); render(); },
+    modifier: entry => api.openModifier(entry.row, entry.modifier),
+    modifierVisible: entry => api.toggleModifier(entry.row, entry.modifier),
+    modifierDelete: entry => { opened = null; api.removeModifier(entry.row, entry.modifier); render(); (list.querySelector('.draw-modifier [data-layer="modifier"], .draw-row [data-layer="select"]'))?.focus({ preventScroll: true }); },
   };
   listen(list, 'click', event => {
     if (swallow && event.detail) { swallow = false; return; }
-    const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more'));
+    const button = event.target.closest('[data-layer]'), entry = button && shown.get(button.closest('.draw-row, .draw-more, .draw-modifier, .draw-modifiers'));
     if (!entry) return;
     const action = button.dataset.layer; if (!naming) { act[action]?.(entry); return; }
     endNaming(true); const now = entry.menu ? null : find(identity(entry.row)); if (now) act[action]?.(now[1]);
@@ -200,10 +223,10 @@ export function createDrawLayers({ root, listen, api }) {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); // the button is pressed, not the canvas
     const beside = { ArrowRight: 'nextElementSibling', ArrowLeft: 'previousElementSibling' }[event.key], action = event.target.closest('.draw-slide button');
     if (action && beside) { event.preventDefault(); event.stopPropagation(); action[beside]?.focus({ preventScroll: true }); return; } // Safari's Tab passes buttons by
-    const el = event.target.closest('.draw-row'), entry = shown.get(el), leave = opened && ['Escape', 'ArrowRight'].includes(event.key);
+    const el = event.target.closest('.draw-row, .draw-modifier'), entry = shown.get(el), leave = opened && ['Escape', 'ArrowRight'].includes(event.key);
     if (entry && !slide && !dragging && event.target.tagName !== 'INPUT' && (leave || event.key === 'ArrowLeft')) {
-      event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector('[data-layer="select"]').focus({ preventScroll: true }); return; }
-      opened = identity(entry.row); place(el, entry.row, -ACTIONS); el.querySelector('[data-layer="duplicate"]').focus({ preventScroll: true }); return;
+      event.preventDefault(); event.stopPropagation(); closeActions(); if (leave) { el.querySelector(entry.modifier ? '[data-layer="modifier"]' : '[data-layer="select"]').focus({ preventScroll: true }); return; }
+      opened = entry.key || identity(entry.row); place(el, entry, -ACTIONS); el.querySelector(entry.modifier ? '[data-layer="modifierDelete"]' : '[data-layer="duplicate"]').focus({ preventScroll: true }); return;
     }
     const grip = event.target.closest('[data-layer="grip"]'), by = { ArrowUp: 1, ArrowDown: -1 }[event.key]; if (!grip || !by || dragging) return;
     event.preventDefault(); event.stopPropagation(); const { row, siblings } = shown.get(grip.closest('.draw-row')), from = siblings.indexOf(row), to = from + by;
