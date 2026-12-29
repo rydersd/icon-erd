@@ -22,6 +22,7 @@ const PATHS = {
   array: <path d="M3 9h4v6H3zM10 9h4v6h-4zM17 9h4v6h-4z" />,
   lines: <><path d="M4 20 20 4" /><circle cx="12" cy="12" r="2.6" /></>,
   snap: <><path d="M5 5h.01M12 5h.01M19 5h.01M5 12h.01M19 12h.01M5 19h.01M12 19h.01M19 19h.01" /><circle cx="12" cy="12" r="2.6" /></>,
+  nudge: <path d="M12 4v16M4 12h16M9.500 6.500L12 4l2.500 2.500M9.500 17.500L12 20l2.500-2.500M6.500 9.500L4 12l2.500 2.500M17.500 9.500L20 12l-2.500 2.500" />,
   mirror: <><path d="M12 3v18" strokeDasharray="2 3" /><path d="M9 7L3 18h6zM15 7l6 11h-6z" /></>,
   paint: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" /></>,
   view: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>,
@@ -110,6 +111,7 @@ export function DrawLayout() {
         <Tool action="original" label="Original" />
         <button type="button" data-draw="snap" aria-pressed="false" title="Hold to change the step"><Icon name="snap" /><span>Snap grid</span><small id="drawSnapStep" aria-hidden="true" /></button>
         <Tool action="lines" label="Snap lines" />
+        <button type="button" data-draw="nudge" aria-label="Nudge step" title="Arrow keys move by this; Shift is ten times that"><Icon name="nudge" /><span>Nudge</span><small id="drawNudgeStep" aria-hidden="true" /></button>
       </div>
     </div>
     <div className="draw-start" id="drawStart" role="group" aria-label="Start" hidden>

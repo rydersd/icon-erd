@@ -1759,14 +1759,14 @@ function renderReadout() {
 }
 // ---------- what the info bar and a point's options change ----------
 const chosenPoints = () => (readoutState().chosen || []).filter(({ s, i }) => getNodeOrNull(s)?.pts?.[i]);
-/** runs change(node, i, to, back) for each chosen point of a path, as one undo step; `to` and `back` turn a handle into what the canvas shows, and back */
-function changePoints(change) {
+/** runs change(node, i, to, back) for each chosen point of a path and then after(), as one undo step; `to` and `back` turn a handle into what the canvas shows, and back */
+function changePoints(change, after) {
   const list = chosenPoints().filter(({ s }) => getNode(s).shape === 'pen'); if (!list.length) return;
   for (const { s, i } of list) {
     const node = getNode(s); for (const own of [...ancestorsOf(s), node]) pinOrigin(own, core.rawBounds);
     const M = fullMatrix(s), Mi = inv(M), by = m => v => { const q = apv(m, { x: v[0], y: v[1] }); return [q.x, q.y]; }; change(node, i, by(M), by(Mi), { M, Mi, s });
   }
-  commit(); refresh(true);
+  after?.(); commit(); refresh(true);
 }
 const movePoint = (node, i, { M, Mi }, change) => { const q = ap(Mi, change(ap(M, node.pts[i]))); node.pts[i].x = r4(q.x); node.pts[i].y = r4(q.y); };
 const pointActions = {
@@ -2582,6 +2582,7 @@ function mergeDraggedAnchors() {
   return merged;
 }
 function endDrag(ev) {
+  if (drag?.kind) readoutState(); // a tap chooses the handle or point under it, like a drag
   if (!drag) return; cv.classList.remove('panning');
   if (drag.kind === 'erase') { finishErase(ev); return; }
   if (drag.kind === 'stroke') { strokeUp(ev); return; }
@@ -3519,14 +3520,27 @@ function del() {
   S.glyph.layers = S.glyph.layers.filter(layer => !layer.node?.boolean || layer.node.children.length); // a Boolean group without shapes is gone
   S.sel = []; commit(); refresh(true);
 }
+/** arrow keys: they move the handle that is chosen, otherwise the chosen points, otherwise the selected shapes; false when nothing is selected */
 function nudge(dx, dy) {
-  const selected = primarySel(), node = selected?.p !== null && selected && getNode(selected);
-  if ((S.tool === 'direct' || S.tool === 'edge' || S.tool==='area' && S.areaScope==='anchors') && S.selectedAnchors.length) {
-    for (const anchor of S.selectedAnchors) { const point = getNode(anchor.selection)?.pts?.[anchor.index]; if (!point) continue; const delta = apv(inv(fullMatrix(anchor.selection)), { x: dx, y: dy }); point.x = r4(point.x+delta.x); point.y = r4(point.y+delta.y); }
-    commit(); refresh(true); return true;
+  const byPoint = ['direct', 'edge', 'pen'].includes(S.tool) || S.tool === 'area' && S.areaScope === 'anchors', { side } = byPoint ? readoutState() : {}, chosen = byPoint ? chosenPoints() : [];
+  if (side && chosen.length === 1 && Array.isArray(getNode(chosen[0].s).pts[chosen[0].i][side])) {
+    changePoints((node, i, to, back) => { const [x, y] = to(node.pts[i][side]), arm = back([x + dx, y + dy]).map(r4); if (arm.some(Boolean)) node.pts[i] = turnArm(node.pts[i], side, arm); }); // on its point a handle would be gone: it stops before
+    return true;
+  }
+  if (chosen.length) {
+    changePoints((node, i, to, back, at) => movePoint(node, i, at, p => ({ x: p.x + dx, y: p.y + dy })), () => { if (!penDraft && !S.proximityMerge) for (const { s } of chosen.filter(({ s }, i) => chosen.findIndex(other => same(other.s, s)) === i)) trimAtMirror(s); });
+    return true;
   }
   const nodes = S.sel.filter(s => s.p !== null); if (!nodes.length) return false;
   nodes.forEach(s => translateSel(s, dx, dy, nodes.length > 1)); commit(); refresh(true); return true;
+}
+let nudgeStep = null; // the undo step of the arrow key that is held down
+/** a held key repeats: what it moves is one step to undo */
+function joinNudges(repeated, before) {
+  const last = S.undo.at(-1), first = repeated ? nudgeStep : null; if (last === before) { nudgeStep = first; return; } // nothing moved
+  if (!first || S.undo.at(-2) !== first) { nudgeStep = last; return; }
+  S.undo.pop(); const had = new Set(first.peers.map(({ name }) => name)); first.peers.push(...last.peers.filter(({ name }) => !had.has(name)));
+  const timeline = iconTimeline(); if (timeline.position > 1) { timeline.states.splice(timeline.position - 1, 1); timeline.position--; } updateHistoryBtns();
 }
 const TOOL_HINTS = {
   select: 'Drag to move · double-click isolates · arrows nudge',
@@ -5216,11 +5230,11 @@ listen(document, 'keydown', e => {
     S.sel = []; S.anchor = null; S.selectedAnchors = []; S.sourceAnchor = null;
     refresh(true); status('Selection cleared.'); return;
   }
-  if (document.activeElement === document.body) return; // page-level Select All/Escape must not turn navigation arrows into nudges
-  const step = (S.snap || 0.1) * (e.shiftKey ? 10 : 1);
+  if (e.defaultPrevented || (drawLayout?.on ? drawLayout.covered : document.activeElement === document.body)) return; // page-level Select All/Escape must not turn navigation arrows into nudges
+  const step = (drawLayout?.on ? drawLayout.nudge : S.snap || 0.1) * (e.shiftKey ? 10 : 1);
   const dirs = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
   if (dirs[e.key] && t && t.getAttribute && t.getAttribute('role') === 'treeitem' && !S.sel.some(s => s.p !== null)) return;
-  if (dirs[e.key] && nudge(...dirs[e.key])) e.preventDefault();
+  const before = S.undo.at(-1); if (dirs[e.key] && !mod && !e.altKey && !drag && nudge(...dirs[e.key])) { e.preventDefault(); joinNudges(e.repeat, before); }
 });
 // ---------- iPad draw layout: the actions behind its controls ----------
 const layerWeight = layer => layer.paint === 'fill' ? null : layer.strokeWidth ?? strokeWeight(S.glyph);

@@ -14,6 +14,8 @@ export const SNAP_STEPS = [1, 0.5, 0.25];
 /** the step of the info bar's checkbox; it is not one of the steps that holding Snap goes through */
 export const TENTH = 0.1;
 export const HOLD = 500;
+/** what an arrow key moves by; Shift is ten times that */
+export const NUDGES = [0.1, 0.25, 0.5, 1];
 const STEP_LABEL = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '.1' };
 const TOOLS = { object: 'select', edge: 'edge', anchor: 'direct', draw: 'pen', erase: 'erase' };
 /** the numbers of the Array strip: which arrangements have it, its step and its unit */
@@ -38,6 +40,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   const fits = matchMedia('(min-width: 700px) and (min-height: 600px)'), coarse = matchMedia('(pointer: coarse)');
   const saved = stored('gw-draw-snap', {}), known = kept => ({ step: [...SNAP_STEPS, TENTH].includes(kept?.step) ? kept.step : 1, on: kept?.on !== false }), snap = { ...known(saved), before: known(saved?.before) };
   const lines = { on: stored('gw-draw-lines', true) !== false };
+  let nudge = NUDGES.includes(stored('gw-draw-nudge')) ? stored('gw-draw-nudge') : NUDGES[0]; // how far an arrow key moves the selection
   const SHAPES = ['pen', 'rect', 'triangle', 'ellipse'], shapeName = shape => ({ pen: 'Pencil', rect: 'Rectangle', triangle: 'Triangle', ellipse: 'Oval' })[shape];
   let pins = stored('gw-draw-pins', false) === true;
   let on = false, fullSnap = 0;
@@ -284,6 +287,8 @@ export function createDrawLayout({ root, S, listen, api }) {
   tapOrHold('draw', () => { closeShapes(false); if (api.drafting()) api.finish(); else setShape('pen'); }, openShapes);
   for (const kind of SHAPES.slice(1)) listen(button(`shape-${kind}`), 'click', () => setShape(currentShape() === kind ? 'pen' : kind));
 
+  listen(button('nudge'), 'click', () => { nudge = NUDGES[(NUDGES.indexOf(nudge) + 1) % NUDGES.length]; store('gw-draw-nudge', nudge); layout.sync(); });
+
   const tenths = () => snap.on && snap.step === TENTH;
   const pointBar = createPointBar({ root, listen, api: { ...api.points, tenths, setTenths(on) { if (on === tenths()) return; if (on) { changeSnap({ before: { step: snap.step, on: snap.on }, step: TENTH, on: true }); api.points.round(); } else changeSnap(snap.before); } } });
   /** shows which button a tap with two or three fingers stood for */
@@ -294,7 +299,7 @@ export function createDrawLayout({ root, S, listen, api }) {
   for (const query of [fits, coarse]) listen(query, 'change', update);
 
   const layout = {
-    get on() { return on; }, get shape() { return currentShape(); }, get arrayOpen() { return on && arrayOpen; }, get pulsesOpen() { return on && pulsesOpen; }, get mirrorOpen() { return on && mirrorOpen; }, get cornersOpen() { return on && corners.open; }, array: syncArray, pulses: syncPulses, get pasting() { return paste.on; }, key: paste.key,
+    get on() { return on; }, get nudge() { return nudge; }, /** a list or menu is over the canvas */ get covered() { return list.open || !shapes.hidden; }, get shape() { return currentShape(); }, get arrayOpen() { return on && arrayOpen; }, get pulsesOpen() { return on && pulsesOpen; }, get mirrorOpen() { return on && mirrorOpen; }, get cornersOpen() { return on && corners.open; }, array: syncArray, pulses: syncPulses, get pasting() { return paste.on; }, key: paste.key,
     update, closeList: () => list.close(false), listChanged: list.changed, point: pointBar.show, flash,
     openModifier(kind, scope) {
       if (kind === 'mirror') openMirror(scope);
@@ -313,7 +318,7 @@ export function createDrawLayout({ root, S, listen, api }) {
       button('undo').disabled = !api.canUndo(); button('redo').disabled = !api.canRedo();
       for (const [action, tool] of Object.entries(TOOLS)) if (action !== 'draw') press(action, S.tool === tool); for (const level of ['object', 'edge', 'anchor']) button(level).toggleAttribute('data-level', api.level() === level);
       button('draw').querySelector(':scope > span:last-child').textContent = api.drafting() ? 'Finish' : 'Draw';
-      press('snap', S.snap); press('lines', S.lines); pointBar.again(); $('drawSnapStep').textContent = STEP_LABEL[snap.step];
+      press('snap', S.snap); press('lines', S.lines); pointBar.again(); $('drawSnapStep').textContent = STEP_LABEL[snap.step]; $('drawNudgeStep').textContent = STEP_LABEL[nudge]; button('nudge').setAttribute('aria-label', `Nudge step, ${nudge}`);
       const mirror = api.mirrorState(ownMirror()), way = mirror?.sym.off ? null : mirror?.way || null; press('mirror', way); $('drawMirrorShown').textContent = [...(way || '…')].join(' ').toUpperCase(); press('guides', S.show.keylines);
       const behind = api.behind(); button('original').disabled = !behind; press('original', behind?.shown); button('original').querySelector('span').textContent = behind?.name || 'Original';
       const seen = { guides: S.show.keylines, original: behind?.shown, snap: S.snap, lines: S.lines }, names = Object.keys(seen).filter(name => seen[name]), view = button('view'); $('drawViewOptions').hidden = !viewOpen; $('drawView').toggleAttribute('data-open', viewOpen); view.setAttribute('aria-expanded', String(viewOpen));
