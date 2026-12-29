@@ -29,7 +29,7 @@ import { between, edgeCount, edgeEnds, edgeLine, extend, makeParallel, makeSquar
 import { itemsOf, objectPath, ownLayers, pinOrigin, listsItems, locate } from './layer-objects.js';
 import { alignMoves } from './align.js';
 import { GRAB_REACH, nearestTarget, reversePath } from './pen-target.js';
-import { isLinked, isSmooth, makeCorner, makeSmooth, setArm, sidesOf, tenths, turnArm } from './point-kind.js';
+import { isLinked, isSmooth, makeCorner, makeSmooth, overAnchor, setArm, sidesOf, tenths, turnArm } from './point-kind.js';
 import { pointReadout, rotationText } from './point-readout.js';
 import { createMirrorLine, lineDirection, lineEnds } from './mirror-line.js';
 import { itemMirror, legacySymmetry, localAxis, unevenScale } from './own-mirror.js';
@@ -401,7 +401,7 @@ function restoreHistory(from,to) {
   if(guidedRepair?.active){guidedRepair.history(from===S.redo);updateHistoryBtns();return;}
   if(!from.length)return;
   if(insetApplyActive)return;
-  penDraft=null;
+  const choosePoints=keepPoints();penDraft=null;
   const entry=from[from.length-1];
   if(entry.kind==='library-icon'){restoreLibraryIconHistory(from,to).catch(error=>status(error.message,true));return;}
   if(entry.kind==='library-properties') {
@@ -426,7 +426,7 @@ function restoreHistory(from,to) {
   const restoredWeight=strokeWeight(S.glyph);
   if(oldWeight!==restoredWeight)S.rt.weight=restoredWeight;
   journalSharedChanges(entry.peers.map(g=>g.name));
-  alignIconTimeline();pruneSel();renderAll();markCurrent();saveHistory();updateHistoryBtns();
+  alignIconTimeline();pruneSel();choosePoints();renderAll();markCurrent();saveHistory();updateHistoryBtns();
 }
 function undo() {stepHistory(S.undo,S.redo);}
 function redo() {stepHistory(S.redo,S.undo);}
@@ -621,6 +621,16 @@ function updateHistoryBtns() {
   const description = `${position} of ${total} · ${S.glyph?.name || ''}${position === total ? ' · latest' : ''}`;
   slider.setAttribute('aria-valuetext', description); $('historyPosition').textContent = description;
   drawLayout?.sync();
+}
+let pointsGone = null; // the selection whose points Undo or Redo took away: the arrows leave the shape alone until something is chosen
+/** remembers the chosen points while a step is undone or redone; the result, called after it, chooses those that are still there */
+function keepPoints() {
+  const shape = s => { const node = getNodeOrNull(s); return node?.pts && JSON.stringify([S.glyph.name, S.glyph.layers[s.l].id, node.name, node.pts.length]); };
+  const chosen = chosenPoints(), was = chosen.map(({ s }) => shape(s)), { anchor, selectedAnchors } = S, drafted = penDraft && chosen.length === 1 ? chosen[0] : null;
+  return () => {
+    if (!chosen.length) return; if (!chosen.every(({ s }, k) => shape(s) === was[k])) { pointsGone = selectionKey(); return; }
+    S.anchor = drafted ? drafted.i : anchor; S.selectedAnchors = selectedAnchors; if (drafted) S.sel = [drafted.s];
+  };
 }
 function pruneSel() {
   S.sel = S.sel.filter(s => { try { return s.l < S.glyph.layers.length && (s.p === null || getNode(s)); } catch (e) { return false; } });
@@ -1759,14 +1769,14 @@ function renderReadout() {
 }
 // ---------- what the info bar and a point's options change ----------
 const chosenPoints = () => (readoutState().chosen || []).filter(({ s, i }) => getNodeOrNull(s)?.pts?.[i]);
-/** runs change(node, i, to, back) for each chosen point of a path and then after(), as one undo step; `to` and `back` turn a handle into what the canvas shows, and back */
-function changePoints(change, after) {
+/** runs change(node, i, to, back) for each chosen point of a path, as one undo step; `to` and `back` turn a handle into what the canvas shows, and back */
+function changePoints(change) {
   const list = chosenPoints().filter(({ s }) => getNode(s).shape === 'pen'); if (!list.length) return;
   for (const { s, i } of list) {
     const node = getNode(s); for (const own of [...ancestorsOf(s), node]) pinOrigin(own, core.rawBounds);
     const M = fullMatrix(s), Mi = inv(M), by = m => v => { const q = apv(m, { x: v[0], y: v[1] }); return [q.x, q.y]; }; change(node, i, by(M), by(Mi), { M, Mi, s });
   }
-  after?.(); commit(); refresh(true);
+  commit(); refresh(true);
 }
 const movePoint = (node, i, { M, Mi }, change) => { const q = ap(Mi, change(ap(M, node.pts[i]))); node.pts[i].x = r4(q.x); node.pts[i].y = r4(q.y); };
 const pointActions = {
@@ -2582,7 +2592,7 @@ function mergeDraggedAnchors() {
   return merged;
 }
 function endDrag(ev) {
-  if (drag?.kind) readoutState(); // a tap chooses the handle or point under it, like a drag
+  pointsGone = null; if (drag?.kind) readoutState(); // a tap chooses the handle or point under it, like a drag
   if (!drag) return; cv.classList.remove('panning');
   if (drag.kind === 'erase') { finishErase(ev); return; }
   if (drag.kind === 'stroke') { strokeUp(ev); return; }
@@ -3524,13 +3534,15 @@ function del() {
 function nudge(dx, dy) {
   const byPoint = ['direct', 'edge', 'pen'].includes(S.tool) || S.tool === 'area' && S.areaScope === 'anchors', { side } = byPoint ? readoutState() : {}, chosen = byPoint ? chosenPoints() : [];
   if (side && chosen.length === 1 && Array.isArray(getNode(chosen[0].s).pts[chosen[0].i][side])) {
-    changePoints((node, i, to, back) => { const [x, y] = to(node.pts[i][side]), arm = back([x + dx, y + dy]).map(r4); if (arm.some(Boolean)) node.pts[i] = turnArm(node.pts[i], side, arm); }); // on its point a handle would be gone: it stops before
+    changePoints((node, i, to, back) => { const from = to(node.pts[i][side]), next = [from[0] + dx, from[1] + dy]; if (!overAnchor(from, next)) node.pts[i] = turnArm(node.pts[i], side, back(next).map(r4)); }); // it stops at its point
     return true;
   }
-  if (chosen.length) {
-    changePoints((node, i, to, back, at) => movePoint(node, i, at, p => ({ x: p.x + dx, y: p.y + dy })), () => { if (!penDraft && !S.proximityMerge) for (const { s } of chosen.filter(({ s }, i) => chosen.findIndex(other => same(other.s, s)) === i)) trimAtMirror(s); });
+  if (chosen.length) { // the end of a line stops at the mirror line, and the points chosen with it
+    const by = { x: dx, y: dy }, room = penDraft || S.proximityMerge ? 1 : Math.min(...chosen.map(({ s }) => mirrorLine.room(getNode(s), chosen.filter(other => same(other.s, s)).map(({ i }) => i), cutOf(s), fullMatrix(s), by)));
+    changePoints((node, i, to, back, at) => movePoint(node, i, at, p => ({ x: p.x + dx * room, y: p.y + dy * room })));
     return true;
   }
+  if (byPoint && pointsGone === selectionKey()) return false;
   const nodes = S.sel.filter(s => s.p !== null); if (!nodes.length) return false;
   nodes.forEach(s => translateSel(s, dx, dy, nodes.length > 1)); commit(); refresh(true); return true;
 }

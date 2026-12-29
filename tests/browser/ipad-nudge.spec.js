@@ -79,3 +79,33 @@ test('in All tools the arrows move the chosen handle too, by the Snap step', asy
   await boot(page); await button(page, 'All tools').tap(); await page.locator('#canvas').focus(); await press(page, 'a'); const at = async (x, y) => page.evaluate(([x, y]) => { const q = new DOMPoint(x, y).matrixTransform(document.querySelector('#canvas').getScreenCTM()); return [q.x, q.y]; }, [x, y]);
   await page.mouse.click(...await at(12, 12)); await page.mouse.click(...await at(15, 12)); const step = await page.evaluate(() => window.__gw.S.snap || .1); await press(page, 'ArrowRight'); const [, now] = await points(page); expect(now).toMatchObject({ x: 12, y: 12, in: [-3, 0] }); expect(now.out[0]).toBeCloseTo(3 + step, 4);
 });
+const HALF = { ...LINE, pts: [{ x: 5, y: 6 }, { x: 8, y: 9 }, { x: 11.8, y: 12 }] }, MIRRORED = { ...icon(HALF), symmetry: { mirror: 'x', rotate: 1, oneSided: 'left', axis: { x: 12, y: 12, angle: 0 } } };
+const holdKey = async (page, key, times) => { for (let i = 0; i < times; i++) await page.keyboard.down(key); await page.keyboard.up(key); };
+for (const tool of ['Draw', 'Anchor']) {
+  test(`${tool}: an end stops at the mirror line and stays chosen, also with a held key`, async ({ page }) => {
+    await boot(page, MIRRORED, tool); await tap(page, [11.8, 12]); const n = await steps(page); await holdKey(page, 'ArrowRight', 5); expect(await points(page)).toEqual([...HALF.pts.slice(0, 2), { x: 12, y: 12 }]); expect(await steps(page)).toBe(n + 1);
+    await press(page, 'ArrowRight', 'Shift+ArrowRight'); expect(await points(page)).toEqual([...HALF.pts.slice(0, 2), { x: 12, y: 12 }]); expect(await steps(page)).toBe(n + 1); await press(page, 'ArrowUp', 'ArrowLeft'); expect(await points(page)).toEqual([...HALF.pts.slice(0, 2), { x: 11.9, y: 11.9 }]);
+    await button(page, 'Undo').tap(); await button(page, 'Undo').tap(); await button(page, 'Undo').tap(); expect(await points(page)).toEqual(HALF.pts);
+  });
+  test(`${tool}: after Undo and Redo the same point stays chosen`, async ({ page }) => {
+    await boot(page, undefined, tool); await tap(page, [12, 12]); await press(page, 'ArrowUp'); await button(page, 'Undo').tap(); expect(await points(page)).toEqual(LINE.pts); await press(page, 'ArrowDown'); expect(await points(page)).toEqual([START, { ...LINE.pts[1], y: 12.1 }, END]);
+    await button(page, 'Undo').tap(); await button(page, 'Redo').tap(); await press(page, 'ArrowDown'); expect(await points(page)).toEqual([START, { ...LINE.pts[1], y: 12.2 }, END]);
+  });
+  test(`${tool}: after Undo and Redo the same handle stays chosen`, async ({ page }) => {
+    await boot(page, undefined, tool); await tap(page, [12, 12]); await tap(page, [15, 12]); await press(page, 'ArrowRight'); await button(page, 'Undo').tap(); await press(page, 'ArrowRight', 'ArrowRight'); expect(await points(page)).toEqual([START, { ...LINE.pts[1], out: [3.2, 0] }, END]);
+    await button(page, 'Undo').tap(); await button(page, 'Redo').tap(); await press(page, 'ArrowLeft'); expect(await points(page)).toEqual([START, { ...LINE.pts[1], out: [3.1, 0] }, END]);
+  });
+}
+test('several points stop at the mirror line together', async ({ page }) => {
+  await boot(page, MIRRORED, 'Anchor'); await tap(page, [11.8, 12]); await page.evaluate(() => { const { S, refresh } = window.__gw, selection = S.sel[0]; S.anchor = null; S.selectedAnchors = [1, 2].map(index => ({ selection, index })); refresh(true); });
+  await press(page, 'Shift+ArrowRight'); expect(await points(page)).toEqual([HALF.pts[0], { x: 8.2, y: 9 }, { x: 12, y: 12 }]);
+});
+test('when Undo takes the chosen point away, the arrows wait for a new choice', async ({ page }) => {
+  await boot(page); for (const at of [[4, 4], [8, 4], [8, 8]]) { await tap(page, at); await page.waitForTimeout(450); } const drawn = () => page.evaluate(() => window.__gw.S.glyph.layers.map(layer => layer.node.children.map(({ pts }) => pts.map(({ x, y }) => [x, y]))));
+  await press(page, 'ArrowDown'); await button(page, 'Undo').tap(); await button(page, 'Undo').tap(); const left = await drawn(); expect(left.flat().at(-1)).toEqual([[4, 4], [8, 4]]); await press(page, 'ArrowDown'); expect(await drawn()).toEqual(left);
+  await button(page, 'Object').tap(); await press(page, 'ArrowDown'); expect((await drawn()).flat().at(-1)).toEqual([[4, 4.1], [8, 4.1]]);
+});
+test('a step past its point does not turn a handle over', async ({ page }) => {
+  await boot(page, icon({ ...LINE, pts: [START, { x: 12, y: 12, in: [-3, 0], out: [1.5, 0] }, END] })); await tap(page, [12, 12]); await tap(page, [13.5, 12]); await press(page, 'Shift+ArrowLeft', 'Shift+ArrowLeft'); expect((await points(page))[1]).toEqual({ x: 12, y: 12, in: [-3, 0], out: [.5, 0] });
+  await press(page, 'Shift+ArrowUp', 'Shift+ArrowLeft'); expect((await points(page))[1].out).toEqual([-.5, -1]);
+});

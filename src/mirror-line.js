@@ -35,6 +35,14 @@ export function createMirrorLine(core, paper) {
     const from = past[0] ? crossings[0] : 0, to = past[1] ? crossings.at(-1) : path.curves.length, { pts, tags, length } = slicePen(paper, path, node.roundingAnchors, from, to); if (!(length > .05)) return false;
     node.pts = carryLooks(node.pts, pts); if (Array.isArray(node.roundingAnchors)) node.roundingAnchors = tags; return true;
   }
+  /** how much of the move `by`, from 0 to 1, the ends of an open path among `indices` can make before one of them meets the line */
+  function room(node, indices, cut, matrix, by) {
+    if (!cut || node?.shape !== 'pen' || node.closed || hasArray(node)) return 1; const m = new paper.Matrix(...matrix);
+    return Math.min(1, ...[0, node.pts.length - 1].filter(i => indices.includes(i)).map(i => {
+      const p = m.transform(new paper.Point(node.pts[i].x, node.pts[i].y)), past = t => cut({ x: p.x + by.x * t, y: p.y + by.y * t }); if (past(0) > ON || past(1) <= ON) return 1;
+      let low = 0, high = 1; for (let k = 0; k < 40; k++) { const mid = (low + high) / 2; if (past(mid) > 0) high = mid; else low = mid; } return low;
+    }));
+  }
   function roots(f) {
     const out = [], N = 32; let a = 0, fa = f(0);
     for (let k = 1; k <= N; k++) {
@@ -97,5 +105,5 @@ export function createMirrorLine(core, paper) {
     if (!chosen) return null;
     const Mi = new paper.Matrix(...matrix).inverted(); return point => -chosen * lines[0].of(Mi.transform(new paper.Point(point.x, point.y)));
   }
-  return { land, cutOff, trim, joints, itemJoints, itemCut };
+  return { land, cutOff, trim, room, joints, itemJoints, itemCut };
 }

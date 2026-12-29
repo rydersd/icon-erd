@@ -22,6 +22,9 @@ export function turnArm(start, side, v, near = 0, at = v) {
   return point;
 }
 
+/** whether the step from v to `next` goes over the anchor itself, which would turn the handle over */
+export const overAnchor = (v, next) => { const step = [next[0] - v[0], next[1] - v[1]]; return v[0] * next[0] + v[1] * next[1] <= 0 && Math.abs(v[0] * next[1] - v[1] * next[0]) < .05 * size(step); };
+
 const neighbour = (node, i, side) => node.pts[(i + (side === 'in' ? -1 : 1) + node.pts.length) % node.pts.length];
 const toward = (node, i, side) => { const next = neighbour(node, i, side), at = node.pts[i]; return [next.x - at.x, next.y - at.y]; };
 function untag(node, i) { delete node.pts[i].r; delete node.pts[i].corner; if (!Array.isArray(node.roundingAnchors)) return; node.roundingAnchors = node.roundingAnchors.filter(index => index !== i); }

@@ -75,3 +75,9 @@ test('a Boolean group, a shape with copies and a turned group become plain paths
   const row = icon([{ ...pen([3, 4], [3, 9]), name: 'tick', array: { kind: 'row', count: 3, spacing: 4 } }]); assert.deepEqual(flattener.flat(kids(row)[0]).nodes.map(n => [n.name, n.pts[0].x]), [['tick', 3], ['tick 2', 7], ['tick 3', 11]]); const [cut] = flattener.flat({ ...kids(row)[0], combine: 'cut' }, true).nodes; assert.deepEqual([cut.op, cut.combine, cut.children.length], ['union', 'cut', 3]);
   assert.equal(canFlatten(pen([1, 1], [2, 2])), false); assert.equal(canFlatten(group), true); assert.equal(canFlatten({ op: 'union', fusion: {}, children: [] }), false);
 });
+test('an end has room up to the mirror line, for Y and for a turned line too; what is not an end, or moves away, has all of it', () => {
+  const same = [1, 0, 0, 1, 0, 0], y = start(icon([pen([5, 6], [8, 9], [10, 11.8])]), 'y'), node = kids(y)[0], cut = line.cutOff(y, y.layers[0], node), room = (indices, by, matrix = same) => +line.room(node, indices, cut, matrix, by).toFixed(4);
+  assert.equal(room([2], { x: 0, y: .4 }), .5); assert.equal(room([1, 2], { x: 0, y: 1 }), .2); assert.equal(room([1], { x: 0, y: 9 }), 1); assert.equal(room([2], { x: 5, y: 0 }), 1); assert.equal(room([2], { x: 0, y: -3 }), 1); assert.equal(room([2], { x: 0, y: .4 }, [1, 0, 0, 1, 0, .2]), 0);
+  const turned = icon([pen([4, 10], [8, 10])], { mirror: 'x', rotate: 1, axis: { x: 12, y: 12, angle: 45 }, oneSided: 'left' }), end = kids(turned)[0], past = line.cutOff(turned, turned.layers[0], end); assert.equal(+line.room(end, [1], past, same, { x: 12, y: 0 }).toFixed(4), .5);
+  assert.equal(line.room({ ...node, closed: true }, [2], cut, same, { x: 0, y: 1 }), 1); assert.equal(line.room(node, [2], null, same, { x: 0, y: 1 }), 1);
+});
